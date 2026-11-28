@@ -269,6 +269,14 @@ final class ATC_Insights {
 				if ( $p ) {
 					$lat = $p['lat'];
 					$lng = $p['lng'];
+				} else {
+					// Older searches: the address misses kept their location.
+					global $wpdb;
+					$d = $wpdb->get_row( $wpdb->prepare( 'SELECT lat, lng FROM ' . self::t( 'demand' ) . " WHERE kind = 'address' AND airport_id = %d AND term = %s AND lat IS NOT NULL LIMIT 1", $aid, mb_substr( (string) $r['dest'], 0, 190 ) ), ARRAY_A ); // phpcs:ignore
+					if ( $d ) {
+						$lat = (float) $d['lat'];
+						$lng = (float) $d['lng'];
+					}
 				}
 			}
 			if ( null === $lat ) {
