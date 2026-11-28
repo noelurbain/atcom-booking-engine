@@ -185,7 +185,29 @@ final class ATC_Search {
 	}
 
 	/** Offers at the address: providers' own zones first, then ours for everyone else. Each offer keeps its zone. */
-	private static function offers_at( int $airport_id, ?int $shared_zone, array $own, string $direction ): array {
+	/**
+	 * Every shared zone containing the address: the destination's zone first, then the others from the smallest.
+	 * Zones overlap (one provider draws the city, another the whole region): each provider is priced by
+	 * the first of these it prices, so nobody's prices disappear behind someone else's zone.
+	 */
+	private static function shared_zones_at( int $airport_id, float $lat, float $lng, int $main ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, polygon FROM ' . self::t( 'zones' ) . " WHERE airport_id = %d AND status = 'active' AND party_id IS NULL AND id <> %d", $airport_id, $main ), ARRAY_A );
+		$more = array();
+		foreach ( $rows as $z ) {
+			$poly = json_decode( (string) $z['polygon'], true );
+			if ( ! is_array( $poly ) || count( $poly ) < 3 || ! ATC_Geo::point_in_polygon( $lat, $lng, $poly ) ) {
+				continue;
+			}
+			$la = array_column( $poly, 0 );
+			$ln = array_column( $poly, 1 );
+			$more[ (int) $z['id'] ] = ( max( $la ) - min( $la ) ) * ( max( $ln ) - min( $ln ) );
+		}
+		asort( $more );
+		return array_merge( array( $main ), array_keys( $more ) );
+	}
+
+	private static function offers_at( int $airport_id, array $shared_zones, array $own, string $direction ): array {
 		$out  = array();
 		$seen = array();
 		foreach ( $own as $pid => $z ) {
@@ -197,12 +219,13 @@ final class ATC_Search {
 				}
 			}
 		}
-		if ( $shared_zone ) {
-			foreach ( self::raw_offers( $airport_id, $shared_zone, $direction ) as $o ) {
+		foreach ( $shared_zones as $shared_zone ) {
+			foreach ( self::raw_offers( $airport_id, (int) $shared_zone, $direction ) as $o ) {
 				// A provider with its own zone here prices this address by that zone only.
 				if ( ! isset( $seen[ (int) $o['service_id'] ] ) && ! isset( $own[ (int) $o['party_id'] ] ) ) {
-					$o['zone_id'] = $shared_zone;
-					$out[]        = $o;
+					$o['zone_id']                    = (int) $shared_zone;
+					$out[]                           = $o;
+					$seen[ (int) $o['service_id'] ] = true;
 				}
 			}
 		}
@@ -323,7 +346,7 @@ final class ATC_Search {
 		$pax       = (int) $q['adults'] + (int) $q['children'];
 		$now       = time();
 		$lead      = null === $utc ? null : ( strtotime( $utc . ' UTC' ) - $now ) / 60;
-		$raw       = self::offers_at( (int) $airport['id'], $at['zone_id'] ? (int) $at['zone_id'] : null, $own, $direction );
+		$raw       = self::offers_at( (int) $airport['id'], $at['zone_id'] ? self::shared_zones_at( (int) $airport['id'], $lat, $lng, (int) $at['zone_id'] ) : array(), $own, $direction );
 		$offers    = array();
 		$blocked   = null === $utc ? array() : ATC_Blocks::covering( array_column( $raw, 'party_id' ), (string) $utc );
 		$too_small = 0;
