@@ -35,6 +35,7 @@ final class ATC_Book {
 			'ATCBook',
 			array(
 				'airports' => esc_url_raw( rest_url( 'atc/v1/airports/search' ) ),
+				'places'   => esc_url_raw( rest_url( 'atc/v1/places/suggest' ) ),
 				'mapsKey'  => ATC_Settings::maps_browser_key(),
 				'pages'    => esc_url_raw( rest_url( 'wp/v2/pages' ) ),
 				'api'      => esc_url_raw( rest_url( 'atc/v1/' ) ),

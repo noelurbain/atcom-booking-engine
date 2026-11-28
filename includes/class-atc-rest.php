@@ -32,6 +32,17 @@ final class ATC_REST {
 			)
 		);
 
+		// Hotels we already know near an airport, for the booking form's "To" box (before asking Google).
+		register_rest_route(
+			self::NS,
+			'/places/suggest',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'place_suggest' ),
+			)
+		);
+
 		register_rest_route(
 			self::NS,
 			'/status',
@@ -119,6 +130,62 @@ final class ATC_REST {
 
 	private static function out( $res ) {
 		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * Our own hotels matching what the traveler types, near the airport picked: name, address, location and Google id.
+	 * Each word typed must appear in the name ("hilton rome" finds "Rome Cavalieri, a Waldorf Astoria… Hilton").
+	 * Names that start with the text come first, then shorter names. The zone is not sent: the search works it
+	 * out from the location, so a zone redrawn later still prices correctly. Cached 6 hours per airport and text.
+	 */
+	public static function place_suggest( WP_REST_Request $r ): WP_REST_Response {
+		global $wpdb;
+		$q    = mb_substr( trim( preg_replace( '/\s+/', ' ', sanitize_text_field( (string) $r['q'] ) ) ), 0, 80 );
+		$resp = array( 'results' => array() );
+		if ( mb_strlen( $q ) < 2 || '' === (string) $r['airport'] ) {
+			return rest_ensure_response( $resp );
+		}
+		$airport = ATC_Search::find_airport( (string) $r['airport'] );
+		if ( ! $airport ) {
+			return rest_ensure_response( $resp );
+		}
+		$key = 'atc_psug_' . md5( (int) $airport['id'] . '|' . mb_strtolower( $q ) );
+		$hit = get_transient( $key );
+		if ( is_array( $hit ) ) {
+			return rest_ensure_response( array( 'results' => $hit ) );
+		}
+		$words = array_slice( array_filter( explode( ' ', $q ), static fn( $w ) => mb_strlen( $w ) > 1 ), 0, 5 );
+		if ( ! $words ) {
+			return rest_ensure_response( $resp );
+		}
+		$where = array();
+		$args  = array( (int) $airport['id'] );
+		foreach ( $words as $w ) {
+			$where[] = 'name LIKE %s';
+			$args[]  = '%' . $wpdb->esc_like( $w ) . '%';
+		}
+		$args[] = $wpdb->esc_like( $q ) . '%';
+		$rows   = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT name, address, lat, lng, google_place_id FROM ' . ATC_Schema::table( 'places' ) . "
+				WHERE airport_id = %d AND status = 'active' AND lat IS NOT NULL AND lng IS NOT NULL AND " . implode( ' AND ', $where ) . '
+				ORDER BY name LIKE %s DESC, CHAR_LENGTH(name), name LIMIT 6',
+				...$args
+			),
+			ARRAY_A
+		); // phpcs:ignore
+		$out = array();
+		foreach ( $rows as $row ) {
+			$out[] = array(
+				'name'    => $row['name'],
+				'address' => (string) $row['address'],
+				'lat'     => (float) $row['lat'],
+				'lng'     => (float) $row['lng'],
+				'pid'     => (string) $row['google_place_id'],
+			);
+		}
+		set_transient( $key, $out, 6 * HOUR_IN_SECONDS );
+		return rest_ensure_response( array( 'results' => $out ) );
 	}
 
 	public static function airport_search( WP_REST_Request $r ): WP_REST_Response {

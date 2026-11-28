@@ -138,7 +138,47 @@
     var lat = form.querySelector('input[name=lat]'), lng = form.querySelector('input[name=lng]'), pid = form.querySelector('input[name=pid]');
     var token = null;
     to.addEventListener('input', function () { lat.value = ''; lng.value = ''; pid.value = ''; });
+    // Hotels we already know at this airport come first, from our own list: no Google call for them.
+    // Google is asked only when we have no match, or when the traveler asks for every address.
+    var allAddresses = false;
+    function ours(v) {
+      var code = (fromCode.value || from.value || '').trim();
+      if (!C.places || allAddresses || !code || code.indexOf('g:') === 0) return Promise.resolve([]);
+      return fetch(C.places + (C.places.indexOf('?') > -1 ? '&' : '?') + 'airport=' + encodeURIComponent(code) + '&q=' + encodeURIComponent(v))
+        .then(function (r) { return r.ok ? r.json() : { results: [] }; })
+        .then(function (d) { return d.results || []; })
+        .catch(function () { return []; });
+    }
     suggest(to, to.parentNode.querySelector('.ab-list'), function (v) {
+      return ours(v).then(function (mine) {
+        if (mine.length) {
+          var rows = mine.map(function (p) { return { label: p.name, sub: p.address, own: p }; });
+          rows.push({ label: 'Not here? Search every address', sub: '', more: true });
+          return { rows: rows, note: '' };
+        }
+        allAddresses = false;
+        return googlePlaces(v);
+      });
+    }, function (r) {
+      if (r.more) {
+        // Ask Google for the same text.
+        allAddresses = true;
+        to.focus();
+        to.dispatchEvent(new Event('input'));
+        return;
+      }
+      to.value = r.label + (r.sub ? ', ' + r.sub : '');
+      if (r.own) {
+        lat.value = r.own.lat; lng.value = r.own.lng; pid.value = r.own.pid || '';
+        return;
+      }
+      var place = r.pred.toPlace();
+      place.fetchFields({ fields: ['location', 'id'] }).then(function () {
+        lat.value = place.location.lat(); lng.value = place.location.lng(); pid.value = place.id;
+        token = null;
+      }).catch(function () {});
+    });
+    function googlePlaces(v) {
       return airportCenter().then(function (c) {
         if (!c) return { rows: [], note: 'Choose your airport first, so we can find places near it.' };
         return loadMaps().then(function () { return google.maps.importLibrary('places'); }).then(function (lib) {
@@ -157,14 +197,7 @@
           });
         });
       });
-    }, function (r) {
-      to.value = r.label + (r.sub ? ', ' + r.sub : '');
-      var place = r.pred.toPlace();
-      place.fetchFields({ fields: ['location', 'id'] }).then(function () {
-        lat.value = place.location.lat(); lng.value = place.location.lng(); pid.value = place.id;
-        token = null;
-      }).catch(function () {});
-    });
+    }
 
     // Passengers: Adults and Children.
     var btn = form.querySelector('[data-ab-paxbtn]'), pop = form.querySelector('.ab-paxpop');
