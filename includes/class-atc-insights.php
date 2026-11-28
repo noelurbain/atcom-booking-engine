@@ -13,6 +13,64 @@ final class ATC_Insights {
 		return ATC_Schema::table( $n );
 	}
 
+	public static function init(): void {
+		// Search, checkout and booking pages are not for robots (they also cost us a lookup each).
+		add_filter(
+			'robots_txt',
+			static function ( $out ) {
+				return rtrim( (string) $out ) . "\nDisallow: /search/\nDisallow: /checkout/\n";
+			},
+			20
+		);
+		add_action( 'atc_booking_confirmed', array( __CLASS__, 'paid' ), 30 );
+		add_action(
+			'rest_api_init',
+			static function () {
+				// The results page tells us a person is there (a scroll, a tap, a key): robots never do.
+				register_rest_route(
+					'atc/v1',
+					'/insights/seen',
+					array(
+						'methods'             => 'POST',
+						'permission_callback' => '__return_true',
+						'callback'            => static function ( WP_REST_Request $r ) {
+							$p = (array) $r->get_json_params();
+							self::seen( (int) ( $p['sid'] ?? $r['sid'] ?? 0 ) );
+							return rest_ensure_response( array( 'ok' => true ) );
+						},
+					)
+				);
+			}
+		);
+	}
+
+	/** Funnel steps a search can reach: 1 chose a vehicle, 2 filled in the details (booking started), 3 paid. */
+	const STAGES = array( 1 => 'selected', 2 => 'started', 3 => 'paid' );
+
+	public static function seen( int $sid ): void {
+		global $wpdb;
+		if ( $sid < 1 || ! ATC_Partner::rate_ok( 'insights_seen', 120 ) ) {
+			return;
+		}
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'searches' ) . ' SET human = 1 WHERE id = %d AND created_at >= %s', $sid, gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ) ) ); // phpcs:ignore
+	}
+
+	/** A search moved on: reaching checkout also proves a person. */
+	public static function stage( int $sid, int $stage ): void {
+		global $wpdb;
+		if ( $sid < 1 || ! isset( self::STAGES[ $stage ] ) ) {
+			return;
+		}
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'searches' ) . ' SET stage = GREATEST(stage, %d), human = 1 WHERE id = %d', $stage, $sid ) ); // phpcs:ignore
+	}
+
+	public static function paid( int $booking_id ): void {
+		global $wpdb;
+		$snap = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT snapshot FROM ' . self::t( 'bookings' ) . ' WHERE id = %d', $booking_id ) );
+		$snap = json_decode( $snap, true );
+		self::stage( (int) ( $snap['search']['sid'] ?? 0 ), 3 );
+	}
+
 	/** Same person, same month: same id. Rotates monthly and can't be turned back into an IP. */
 	public static function visitor(): string {
 		$ip = isset( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ? (string) $_SERVER['HTTP_CF_CONNECTING_IP'] : (string) ( $_SERVER['REMOTE_ADDR'] ?? '' ); // phpcs:ignore
@@ -26,20 +84,20 @@ final class ATC_Insights {
 	}
 
 	/** A results page was shown. Our team and robots don't count; a reload within 30 minutes doesn't either. */
-	public static function log( array $res ): void {
+	public static function log( array $res ): int {
 		global $wpdb;
 		if ( self::is_bot() || ( is_user_logged_in() && current_user_can( 'atc_manage' ) ) ) {
-			return;
+			return 0;
 		}
 		$q    = (array) $res['query'];
 		$vis  = self::visitor();
 		$dest = mb_substr( trim( (string) ( $res['destination']['label'] ?? $q['to'] ?? '' ) ), 0, 190 );
 		$air  = (int) ( $res['airport']['id'] ?? 0 );
 		$key  = 'atc_s_' . md5( $vis . '|' . $air . '|' . $q['airport'] . '|' . $dest . '|' . $q['date'] );
-		if ( get_transient( $key ) ) {
-			return;
+		$again = (int) get_transient( $key );
+		if ( $again ) {
+			return $again; // the same search reloaded: keep following the first one
 		}
-		set_transient( $key, 1, 30 * MINUTE_IN_SECONDS );
 		$lead = null;
 		if ( ! empty( $q['date'] ) ) {
 			$lead = (int) floor( ( strtotime( $q['date'] . ' 12:00 UTC' ) - time() ) / DAY_IN_SECONDS );
@@ -65,11 +123,16 @@ final class ATC_Insights {
 				'lead_days'    => $lead,
 				'visitor'      => $vis,
 				'affiliate_id' => $aff,
+				'lat'          => isset( $res['destination']['lat'] ) ? (float) $res['destination']['lat'] : null,
+				'lng'          => isset( $res['destination']['lng'] ) ? (float) $res['destination']['lng'] : null,
 			)
 		);
+		$id = (int) $wpdb->insert_id;
+		set_transient( $key, $id ?: 1, 30 * MINUTE_IN_SECONDS );
 		if ( class_exists( 'ATC_Analytics' ) ) {
 			ATC_Analytics::server_event( 'atcom_transfer_searched', $vis, array( 'airport' => (string) ( $res['airport']['iata'] ?? $q['airport'] ), 'zone' => (string) ( $res['destination']['zone'] ?? '' ), 'direction' => (string) ( $q['dir'] ?? 'from_airport' ), 'trip' => (string) $q['trip'], 'passengers' => (int) $q['adults'] + (int) $q['children'], 'days_before_trip' => $lead, 'results_count' => count( (array) $res['offers'] ), 'no_result_reason' => (string) $res['reason'] ) );
 		}
+		return $id;
 	}
 
 	/** The range from the screen: 7, 30, 90 or 365 days, or two dates. */
@@ -92,8 +155,15 @@ final class ATC_Insights {
 		[ $from, $to, $a, $b ] = self::range( $in );
 		$s  = self::t( 'searches' );
 		$ap = self::t( 'airports' );
+		// People only (a scroll, tap or key on the results page, or reaching checkout), or everything logged.
+		$who = 'all' === ( $in['who'] ?? '' ) ? 'all' : 'people';
+		$hw  = 'people' === $who ? ' AND human = 1' : '';
+		$hx  = 'people' === $who ? ' AND x.human = 1' : '';
 
-		$tot = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) n, COUNT(DISTINCT visitor) v, SUM(results = 0) none FROM {$s} WHERE created_at BETWEEN %s AND %s", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$tot = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) n, COUNT(DISTINCT visitor) v, SUM(results = 0) none FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw}", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$robots = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$s} WHERE created_at BETWEEN %s AND %s AND human = 0", $a, $b ) ); // phpcs:ignore
+		$since  = (string) $wpdb->get_var( "SELECT DATE(MIN(created_at)) FROM {$s} WHERE human = 1" ); // phpcs:ignore
+		$steps  = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) n, SUM(stage >= 1) sel, SUM(stage >= 2) st, SUM(stage >= 3) paid FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw}", $a, $b ), ARRAY_A ); // phpcs:ignore
 
 		// Providers that can quote at each airport: a live service of a live provider with at least one price.
 		$ready = $wpdb->get_results(
@@ -101,21 +171,28 @@ final class ATC_Insights {
 			OBJECT_K
 		); // phpcs:ignore
 
-		$airports = $wpdb->get_results( $wpdb->prepare( "SELECT x.airport_id, a.iata, a.name, a.city, COUNT(*) n, SUM(x.results = 0) none, COUNT(DISTINCT x.visitor) v FROM {$s} x JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.airport_id > 0 GROUP BY x.airport_id ORDER BY n DESC LIMIT 60", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$airports = $wpdb->get_results( $wpdb->prepare( "SELECT x.airport_id, a.iata, a.name, a.city, COUNT(*) n, SUM(x.results = 0) none, COUNT(DISTINCT x.visitor) v, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) paid FROM {$s} x JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.airport_id > 0{$hx} GROUP BY x.airport_id ORDER BY n DESC LIMIT 60", $a, $b ), ARRAY_A ); // phpcs:ignore
 		$no_prov  = 0;
 		foreach ( $airports as &$r ) {
 			$r['ready'] = isset( $ready[ $r['airport_id'] ] ) ? (int) $ready[ $r['airport_id'] ]->n : 0;
 			if ( ! $r['ready'] ) {
 				++$no_prov;
 			}
-			$r = array( 'id' => (int) $r['airport_id'], 'iata' => (string) $r['iata'], 'name' => $r['name'], 'searches' => (int) $r['n'], 'none' => (int) $r['none'], 'visitors' => (int) $r['v'], 'ready' => $r['ready'] );
+			$r = array( 'id' => (int) $r['airport_id'], 'iata' => (string) $r['iata'], 'name' => $r['name'], 'searches' => (int) $r['n'], 'none' => (int) $r['none'], 'visitors' => (int) $r['v'], 'ready' => $r['ready'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'paid' => (int) $r['paid'] );
 		}
 		unset( $r );
 
-		$dests = $wpdb->get_results( $wpdb->prepare( "SELECT x.dest, a.iata, COUNT(*) n, SUM(x.results = 0) none FROM {$s} x LEFT JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.dest <> '' GROUP BY x.dest, a.iata ORDER BY n DESC LIMIT 25", $a, $b ), ARRAY_A ); // phpcs:ignore
-		$unserved = $wpdb->get_results( $wpdb->prepare( "SELECT airport_text t, COUNT(*) n FROM {$s} WHERE created_at BETWEEN %s AND %s AND airport_id = 0 AND airport_text <> '' GROUP BY airport_text ORDER BY n DESC LIMIT 25", $a, $b ), ARRAY_A ); // phpcs:ignore
-		$reasons  = $wpdb->get_results( $wpdb->prepare( "SELECT COALESCE(reason, 'ok') r, COUNT(*) n FROM {$s} WHERE created_at BETWEEN %s AND %s GROUP BY r ORDER BY n DESC", $a, $b ), OBJECT_K ); // phpcs:ignore
-		$per_day  = $wpdb->get_results( $wpdb->prepare( "SELECT DATE(created_at) d, COUNT(*) n, COUNT(DISTINCT visitor) v FROM {$s} WHERE created_at BETWEEN %s AND %s GROUP BY d ORDER BY d", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$dests = $wpdb->get_results( $wpdb->prepare( "SELECT x.dest, a.iata, COUNT(*) n, SUM(x.results = 0) none FROM {$s} x LEFT JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.dest <> ''{$hx} GROUP BY x.dest, a.iata ORDER BY n DESC LIMIT 25", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$unserved = $wpdb->get_results( $wpdb->prepare( "SELECT airport_text t, COUNT(*) n FROM {$s} WHERE created_at BETWEEN %s AND %s AND airport_id = 0 AND airport_text <> ''{$hw} GROUP BY airport_text ORDER BY n DESC LIMIT 25", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$reasons  = $wpdb->get_results( $wpdb->prepare( "SELECT COALESCE(reason, 'ok') r, COUNT(*) n FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw} GROUP BY r ORDER BY n DESC", $a, $b ), OBJECT_K ); // phpcs:ignore
+		$per_day  = $wpdb->get_results( $wpdb->prepare( "SELECT DATE(created_at) d, COUNT(*) n, COUNT(DISTINCT visitor) v FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw} GROUP BY d ORDER BY d", $a, $b ), ARRAY_A ); // phpcs:ignore
+
+		// By zone: what each destination area gets, and how far its searches go.
+		$zones = $wpdb->get_results( $wpdb->prepare( "SELECT x.zone_id, a.iata, z.name, COUNT(*) n, SUM(x.results = 0) none, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) paid FROM {$s} x JOIN " . self::t( 'zones' ) . " z ON z.id = x.zone_id JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.zone_id IS NOT NULL{$hx} GROUP BY x.zone_id ORDER BY n DESC LIMIT 40", $a, $b ), ARRAY_A ); // phpcs:ignore
+
+		// Searches with nothing to sell: why, and whether the same search would sell now.
+		$fails = $wpdb->get_results( $wpdb->prepare( "SELECT x.airport_id, a.iata, x.airport_text, x.dest, COALESCE(x.reason, 'none') reason, MAX(x.lat) lat, MAX(x.lng) lng, COUNT(*) n, MAX(x.created_at) last FROM {$s} x LEFT JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.results = 0{$hx} GROUP BY x.airport_id, x.airport_text, x.dest, reason ORDER BY n DESC, last DESC LIMIT 30", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$fails = array_map( array( __CLASS__, 'fail_now' ), $fails );
 
 		// Bookings in the same range (paid ones), for the top lists and the funnel.
 		$bk  = self::t( 'bookings' );
@@ -143,7 +220,84 @@ final class ATC_Insights {
 			'top_affiliates' => array_map( static fn( $r ) => array( 'id' => (int) $r['id'], 'name' => $r['name'], 'bookings' => (int) $r['n'], 'sales' => (int) $r['sales'] ), $top_aff ),
 			'funnel'    => array( 'searches' => (int) $tot['n'], 'started' => (int) $funnel['started'], 'details' => (int) $funnel['details'], 'paid' => (int) $funnel['paid'], 'sales' => (int) $funnel['sales'] ),
 			'travelers' => self::traveler_numbers(),
+			'who'       => $who,
+			'robots'    => $robots,
+			'people_since' => $since,
+			'steps'     => array( 'searches' => (int) $steps['n'], 'selected' => (int) $steps['sel'], 'started' => (int) $steps['st'], 'paid' => (int) $steps['paid'] ),
+			'zones'     => array_map( static fn( $r ) => array( 'id' => (int) $r['zone_id'], 'iata' => (string) $r['iata'], 'name' => $r['name'], 'searches' => (int) $r['n'], 'none' => (int) $r['none'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'paid' => (int) $r['paid'] ), $zones ),
+			'fails'     => $fails,
 		);
+	}
+
+	const REASONS = array(
+		'coverage'       => 'Outside every zone',
+		'none'           => 'Nobody prices this zone',
+		'no_airport'     => 'Airport we don’t have',
+		'no_destination' => 'Address not found',
+		'notice'         => 'Too close to pickup time',
+	);
+
+	/** One group of failed searches, with the same search run again today (2 adults, in two weeks). Cached 1 hour. */
+	public static function fail_now( array $r ): array {
+		$aid    = (int) $r['airport_id'];
+		$reason = (string) $r['reason'];
+		$out    = array(
+			'airport'  => $aid ? (string) $r['iata'] : (string) $r['airport_text'],
+			'dest'     => (string) $r['dest'],
+			'reason'   => self::REASONS[ $reason ] ?? $reason,
+			'searches' => (int) $r['n'],
+			'last'     => substr( (string) $r['last'], 0, 10 ),
+			'now'      => '',
+			'sells'    => false,
+		);
+		$key = 'atc_failnow_' . md5( wp_json_encode( array( $aid, $r['airport_text'], $r['dest'], $r['lat'], $r['lng'] ) ) );
+		$hit = get_transient( $key );
+		if ( is_array( $hit ) ) {
+			return array_merge( $out, $hit );
+		}
+		$now = array( 'now' => '', 'sells' => false );
+		if ( ! $aid ) {
+			$ap         = ATC_Search::find_airport( (string) $r['airport_text'] );
+			$now['now'] = $ap ? 'We have this airport now: ' . $ap['iata'] . ' (search again)' : 'Still an airport we don’t have';
+		} elseif ( 'notice' === $reason ) {
+			$now['now'] = 'Booked too close to pickup: not a coverage problem';
+		} else {
+			$lat = null === $r['lat'] ? null : (float) $r['lat'];
+			$lng = null === $r['lng'] ? null : (float) $r['lng'];
+			if ( null === $lat && '' !== $r['dest'] ) {
+				$p = ATC_Search::our_place( $aid, (string) $r['dest'] );
+				if ( $p ) {
+					$lat = $p['lat'];
+					$lng = $p['lng'];
+				}
+			}
+			if ( null === $lat ) {
+				$now['now'] = 'Can’t check: no location saved for this search';
+			} else {
+				$q   = ATC_Search::parse(
+					array(
+						'airport' => (string) $aid,
+						'to'      => (string) $r['dest'],
+						'lat'     => (string) $lat,
+						'lng'     => (string) $lng,
+						'date'    => gmdate( 'Y-m-d', time() + 14 * DAY_IN_SECONDS ),
+						'time'    => '12:00',
+						'adults'  => '2',
+					)
+				);
+				$res = ATC_Search::run( $q );
+				if ( ! empty( $res['offers'] ) ) {
+					$min = min( array_map( static fn( $o ) => (int) $o['retail'], $res['offers'] ) );
+					$now = array( 'now' => 'Sells now: ' . count( $res['offers'] ) . ' vehicle' . ( count( $res['offers'] ) > 1 ? 's' : '' ) . ' from USD ' . number_format( $min / 100, 0 ) . ( ! empty( $res['destination']['zone'] ) ? ' (' . $res['destination']['zone'] . ')' : '' ), 'sells' => true );
+				} elseif ( ! empty( $res['destination']['zone_id'] ) ) {
+					$now['now'] = 'Still no: zone “' . $res['destination']['zone'] . '” has no price';
+				} else {
+					$now['now'] = 'Still no: outside every zone';
+				}
+			}
+		}
+		set_transient( $key, $now, HOUR_IN_SECONDS );
+		return array_merge( $out, $now );
 	}
 
 	/* ---------- The public traveler count ---------- */

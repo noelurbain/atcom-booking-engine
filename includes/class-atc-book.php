@@ -163,7 +163,10 @@ final class ATC_Book {
 		$q   = ATC_Search::parse( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification -- a public search.
 		$res = ATC_Search::run( $q );
 		if ( 'search' === $view ) {
-			ATC_Insights::log( $res );
+			$sid = ATC_Insights::log( $res );
+			if ( $sid ) {
+				$res['query']['sid'] = $sid; // the Select links carry it to checkout
+			}
 			$reason = $res['reason'] ?? '';
 			if ( 'no_airport' === $reason && '' !== $q['airport'] ) {
 				ATC_Search::log_miss( 'airport', 0 === strpos( (string) $q['airport'], 'g:' ) ? (string) substr( (string) strstr( $q['airport'], '~' ), 1 ) : $q['airport'] );
@@ -172,6 +175,9 @@ final class ATC_Book {
 			} elseif ( 'none' === $reason ) {
 				ATC_Search::log_miss( 'unpriced', (string) $res['destination']['zone'], (int) $res['airport']['id'] );
 			}
+		}
+		if ( 'checkout' === $view && ! empty( $q['sid'] ) && ! ( is_user_logged_in() && current_user_can( 'atc_manage' ) ) ) {
+			ATC_Insights::stage( (int) $q['sid'], 1 ); // chose a vehicle
 		}
 		$title = 'checkout' === $view ? 'Flight and details' : 'Choose your vehicle';
 		add_filter( 'pre_get_document_title', static fn() => $title . ' · Airport Transportation' );
@@ -328,7 +334,7 @@ final class ATC_Book {
 		ob_start();
 		echo self::summary_bar( $res ); // phpcs:ignore
 		?>
-		<section class="ab-wrap ab-main">
+		<section class="ab-wrap ab-main"<?php echo ! empty( $q['sid'] ) ? ' data-ab-sid="' . (int) $q['sid'] . '"' : ''; ?>>
 			<div class="ab-col">
 				<?php echo self::steps( 1 ); // phpcs:ignore ?>
 				<div class="ab-titlerow">

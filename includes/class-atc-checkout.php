@@ -222,6 +222,9 @@ final class ATC_Checkout {
 			'visitor'  => ATC_Insights::visitor(),
 		);
 		$total = (int) $o['retail'];
+		if ( ! empty( $q['sid'] ) && ! ( is_user_logged_in() && current_user_can( 'atc_manage' ) ) ) {
+			ATC_Insights::stage( (int) $q['sid'], 2 ); // filled in the details: the booking exists
+		}
 		$wpdb->insert(
 			self::t( 'bookings' ),
 			array(

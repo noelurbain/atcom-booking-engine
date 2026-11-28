@@ -385,6 +385,10 @@ final class ATC_Schema {
   lead_days int(11) NULL,
   visitor char(16) NOT NULL DEFAULT '',
   affiliate_id bigint(20) unsigned NULL,
+  lat decimal(10,7) NULL,
+  lng decimal(10,7) NULL,
+  human tinyint(1) NOT NULL DEFAULT 0,
+  stage tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   KEY created_at (created_at),
   KEY airport_created (airport_id,created_at)

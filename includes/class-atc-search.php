@@ -44,6 +44,26 @@ final class ATC_Search {
 		return $list ? ATC_Catalog::airport( (int) $list[0]['id'] ) : null;
 	}
 
+	/** One of our hotels at this airport by its exact name (or "name, address"), as find_place() returns it; false if none. */
+	public static function our_place( int $airport_id, string $to ) {
+		global $wpdb;
+		$name = trim( (string) strtok( $to, ',' ) );
+		if ( '' === $name ) {
+			return false;
+		}
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT name, address, lat, lng, google_place_id FROM ' . self::t( 'places' ) . " WHERE airport_id = %d AND status = 'active' AND lat IS NOT NULL AND (name = %s OR name = %s) ORDER BY name = %s DESC LIMIT 1",
+				$airport_id,
+				trim( $to ),
+				$name,
+				trim( $to )
+			),
+			ARRAY_A
+		);
+		return $row ? array( 'name' => $row['name'], 'address' => (string) $row['address'], 'lat' => (float) $row['lat'], 'lng' => (float) $row['lng'], 'google_place_id' => (string) $row['google_place_id'] ) : false;
+	}
+
 	/** Read and clean a search from a query string (ours or the theme's older one). */
 	public static function parse( array $in ): array {
 		$s = static fn( $k ) => isset( $in[ $k ] ) ? sanitize_text_field( wp_unslash( (string) $in[ $k ] ) ) : '';
@@ -68,6 +88,8 @@ final class ATC_Search {
 			'adults'      => max( 1, min( 60, $adults ) ),
 			'children'    => max( 0, min( 40, $children ) ),
 			'sort'        => 'rating' === $s( 'sort' ) ? 'rating' : 'price',
+			// The results page this came from (Control → Searches follows it to checkout and payment).
+			'sid'         => (int) $s( 'sid' ),
 		);
 	}
 
@@ -88,6 +110,7 @@ final class ATC_Search {
 				'adults'      => $q['adults'],
 				'children'    => $q['children'] ?: '',
 				'sort'        => 'rating' === ( $q['sort'] ?? '' ) ? 'rating' : '',
+				'sid'         => ! empty( $q['sid'] ) ? (int) $q['sid'] : '',
 			),
 			static fn( $v ) => '' !== $v && null !== $v
 		);
@@ -255,6 +278,10 @@ final class ATC_Search {
 		if ( ( null === $lat || null === $lng ) && '' !== $to && null !== $airport['lat'] ) {
 			$key   = 'atc_dest_' . md5( $airport['id'] . '|' . strtolower( $to ) );
 			$found = get_transient( $key );
+			if ( false === $found ) {
+				// A hotel we already know at this airport (the hotel links on our pages): its location, no Google call.
+				$found = self::our_place( (int) $airport['id'], $to );
+			}
 			if ( false === $found ) {
 				[ $found ] = ATC_Partner::rate_ok( 'search_place', 60 ) ? ATC_Geo::find_place( $to . ', ' . $airport['city'], (float) $airport['lat'], (float) $airport['lng'] ) : array( null );
 				set_transient( $key, $found ?: array(), DAY_IN_SECONDS );

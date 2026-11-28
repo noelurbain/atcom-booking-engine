@@ -236,6 +236,24 @@
 
   document.querySelectorAll('[data-ab-search]').forEach(initBox);
 
+  // A person is looking at these results (robots don't scroll, tap or type): Control → Searches counts it.
+  var sidBox = document.querySelector('[data-ab-sid]');
+  if (sidBox && C.api) {
+    var seen = false;
+    var evs = ['scroll', 'pointerdown', 'keydown', 'touchstart', 'mousemove'];
+    var mark = function () {
+      if (seen) return; seen = true;
+      evs.forEach(function (e) { window.removeEventListener(e, mark, true); });
+      var body = JSON.stringify({ sid: +sidBox.getAttribute('data-ab-sid') });
+      try {
+        if (!(navigator.sendBeacon && navigator.sendBeacon(C.api + 'insights/seen', new Blob([body], { type: 'application/json' })))) {
+          fetch(C.api + 'insights/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true });
+        }
+      } catch (e) {}
+    };
+    evs.forEach(function (e) { window.addEventListener(e, mark, { capture: true, passive: true }); });
+  }
+
   /* ---------- Results page ---------- */
   var editBox = document.querySelector('[data-ab-editbox]');
   document.querySelectorAll('[data-ab-edit]').forEach(function (b) {
