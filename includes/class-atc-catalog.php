@@ -363,7 +363,7 @@ final class ATC_Catalog {
 		$z     = self::t( 'zones' );
 		$p     = self::t( 'places' );
 		$owner = $party_id ? $wpdb->prepare( ' AND (z.party_id IS NULL OR z.party_id = %d)', $party_id ) : ' AND z.party_id IS NULL';
-		$sql   = "SELECT z.id, z.airport_id, z.party_id, z.name, z.slug, z.polygon, z.sort, z.status,
+		$sql   = "SELECT z.id, z.airport_id, z.party_id, z.name, z.provider_name, z.slug, z.polygon, z.sort, z.status,
 				(SELECT COUNT(*) FROM {$p} p WHERE p.zone_id = z.id AND p.status = 'active') AS places
 			FROM {$z} z WHERE z.airport_id = %d" . ( $with_archived ? '' : " AND z.status = 'active'" ) . $owner . ' ORDER BY z.party_id IS NOT NULL, z.sort, z.id';
 		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $airport_id ), ARRAY_A ); // phpcs:ignore
@@ -399,6 +399,11 @@ final class ATC_Catalog {
 		}
 		if ( isset( $in['sort'] ) ) {
 			$data['sort'] = (int) $in['sort'];
+		}
+		// The name the provider uses for this zone in their portal; "name" is what travelers see.
+		if ( array_key_exists( 'provider_name', $in ) ) {
+			$pn                    = trim( sanitize_text_field( (string) $in['provider_name'] ) );
+			$data['provider_name'] = '' === $pn ? null : mb_substr( $pn, 0, 190 );
 		}
 
 		if ( null === $id ) {

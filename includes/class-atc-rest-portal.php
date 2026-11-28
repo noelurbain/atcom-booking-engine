@@ -52,6 +52,12 @@ final class ATC_REST_Portal {
 		$zones = $airport ? array_values( array_filter( ATC_Catalog::zones( (int) $airport['id'], false, $pid ), static fn( $z ) => ! empty( $z['polygon'] ) ) ) : array();
 		foreach ( $zones as &$z ) {
 			unset( $z['places'] );
+			// Providers see the zone under their own name; travelers see our public name.
+			if ( ! empty( $z['provider_name'] ) ) {
+				$z['public_name'] = $z['name'];
+				$z['name']        = $z['provider_name'];
+			}
+			unset( $z['provider_name'] );
 		}
 		$docs  = ATC_Partner::doc_types();
 		$types = array();

@@ -111,6 +111,7 @@ final class ATC_Schema {
   airport_id bigint(20) unsigned NOT NULL,
   party_id bigint(20) unsigned NULL,
   name varchar(190) NOT NULL,
+  provider_name varchar(190) NULL,
   slug varchar(190) NOT NULL,
   polygon longtext NULL,
   source varchar(20) NULL,

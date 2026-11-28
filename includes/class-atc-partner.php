@@ -1325,11 +1325,16 @@ final class ATC_Partner {
 			if ( '' === $name || mb_strlen( $name ) > 100 ) {
 				return new WP_Error( 'atc_zone_name', 'Give the zone a name travelers know, like "Hotel Zone" or "Playa del Carmen" (up to 100 characters).', array( 'status' => 400 ) );
 			}
-			$dupe = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE party_id = %d AND airport_id = %d AND status = 'active' AND name = %s AND id <> %d", $party_id, (int) $airport['id'], $name, (int) $id ) );
+			$dupe = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE party_id = %d AND airport_id = %d AND status = 'active' AND COALESCE(NULLIF(provider_name, ''), name) = %s AND id <> %d", $party_id, (int) $airport['id'], $name, (int) $id ) );
 			if ( $dupe ) {
 				return new WP_Error( 'atc_zone_name', 'You already have a zone called ' . $name . '.', array( 'status' => 400 ) );
 			}
-			$data['name'] = $name;
+			// Once our team gave the zone a public name, the provider's rename only changes their own name for it.
+			if ( $zone && ! empty( $zone['provider_name'] ) ) {
+				$data['provider_name'] = $name;
+			} else {
+				$data['name'] = $name;
+			}
 		}
 		if ( ! $id || array_key_exists( 'polygon', $in ) ) {
 			$poly = ATC_Geo::clean_polygon( $in['polygon'] ?? null );

@@ -1841,7 +1841,8 @@
     var search = h('input', { type: 'search', placeholder: 'Find a hotel', 'aria-label': 'Find a hotel' });
     var tbody = h('tbody');
     var head = h('div', { class: 'card-head' },
-      h('h2', { text: z.name + ' · ' + z.places + (z.places === 1 ? ' hotel' : ' hotels') }),
+      h('div', null, h('h2', { text: z.name + ' · ' + z.places + (z.places === 1 ? ' hotel' : ' hotels') }),
+        z.provider_name ? h('div', { class: 'small atc-muted', text: 'The provider calls it: ' + z.provider_name + ' (travelers see ' + z.name + ')' }) : null),
       h('div', { class: 'atc-actions' }, search,
         z.polygon.length
           ? h('button', { class: 'btn', type: 'button', disabled: !state.map, onclick: startEditing, text: 'Adjust shape' })
