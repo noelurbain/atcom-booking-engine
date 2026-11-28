@@ -127,6 +127,7 @@
     if (parts[0] === 'meeting') return viewMeeting();
     if (parts[0] === 'payouts') return viewPayouts();
     if (parts[0] === 'coupons') return viewCoupons();
+    if (parts[0] === 'today') return viewToday();
     if (parts[0] === 'insights') return viewInsights();
     if (parts[0] === 'report') return viewReport();
     if (parts[0] === 'tickets' && parts[1]) return viewTicket(parseInt(parts[1], 10));
@@ -222,6 +223,78 @@
     }
     draw();
     return bar;
+  }
+
+  /* ---------- Needs you today ---------- */
+
+  function viewToday() {
+    clear(app);
+    var body = h('div', { class: 'stack' });
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Needs you today' }), h('p', { class: 'atc-muted', text: 'Only what our team has to look at: rides at risk, providers we may not reach, documents, tickets, payouts and travelers who didn’t finish paying.' })),
+        h('button', { class: 'btn', type: 'button', text: 'Refresh', onclick: function () { load(); } })),
+      body
+    ]);
+    function plink(id, name) { return id ? h('a', { href: C.base + 'providers/' + id + '/', 'data-go': 'providers/' + id, text: name || ('#' + id) }) : h('span', { class: 'chip red', text: 'No provider' }); }
+    function table(head, rows, empty) {
+      return h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, head.map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+        h('tbody', null, rows.length ? rows : [h('tr', null, h('td', { colspan: head.length, class: 'atc-muted', text: empty }))])));
+    }
+    function card(title, tone, n, note, content) {
+      return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, title, ' ', h('span', { class: 'chip ' + (n ? tone : 'green'), text: n ? String(n) : 'All clear' }))),
+        note ? h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: note }) : null, content);
+    }
+    function rideRows(list) {
+      return list.map(function (r) {
+        return h('tr', null, h('td', null, bookingLink(r.number), r.legacy ? h('div', { class: 'small atc-muted', text: 'old site' }) : null),
+          h('td', null, h('strong', { text: r.when }), h('div', { class: 'small atc-muted', text: r.in_hours <= 0 ? 'now' : 'in ' + (r.in_hours < 48 ? r.in_hours + ' h' : Math.round(r.in_hours / 24) + ' days') })),
+          h('td', null, r.airport + ' → ' + (r.place || ''), h('div', { class: 'small atc-muted', text: r.traveler + ' · ' + r.pax + ' pax' + (r.vehicle ? ' · ' + r.vehicle : '') })),
+          h('td', null, plink(r.party_id, r.provider)),
+          h('td', null, h('span', { class: 'chip orange', text: r.why })));
+      });
+    }
+    var bid = h('input', { type: 'number', min: 1, placeholder: 'Provider number', style: 'max-width:160px' });
+    function load() {
+      clear(body); add(body, h('p', { class: 'atc-muted', text: 'Loading…' }));
+      api('GET', '/today').then(function (r) {
+        clear(body);
+        var d = r.documents;
+        add(body, [
+          h('p', { class: 'atc-muted', text: r.now }),
+          card('Rides in the next 48 hours at risk', 'red', r.unconfirmed.length, 'No provider yet, or the provider hasn’t confirmed. Call or reassign from the booking.',
+            table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.unconfirmed), 'Every ride in the next 48 hours has a provider who confirmed it.')),
+          card('Paid rides with a provider we may not reach', 'orange', r.reach.length, 'Rides in the next 14 days whose provider never signed in, has no payout details, has a bouncing email or no phone.',
+            table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.reach), 'Every provider with a ride soon can be reached.')),
+          card('Tickets waiting for us', 'orange', r.tickets.length, null,
+            table(['Ticket', 'Opened', 'Status'], r.tickets.map(function (t) {
+              return h('tr', null, h('td', null, h('a', { class: 'strong', href: C.base + 'tickets/' + t.id + '/', 'data-go': 'tickets/' + t.id, text: t.subject })),
+                h('td', { text: t.opened }), h('td', null, t.urgent ? h('span', { class: 'chip red', text: 'Urgent' }) : null, ' ', t.overdue ? h('span', { class: 'chip red', text: 'Reply overdue' }) : h('span', { class: 'chip orange', text: t.status === 'open' ? 'Open' : 'Waiting for us' })));
+            }), 'No ticket is waiting for us.')),
+          r.payout ? card('Payout run: ' + r.payout.label, 'blue', r.payout.providers, 'Due on ' + r.payout.pay_date + '.',
+            h('div', { class: 'pad' }, h('p', null, h('strong', { text: cash(r.payout.amount) }), ' to ' + r.payout.providers + ' provider' + (r.payout.providers > 1 ? 's' : '') + (r.payout.no_details ? ' · ' + r.payout.no_details + ' without payout details' : '') + '. ', h('a', { href: C.base + 'payouts/', 'data-go': 'payouts', text: 'Open Payouts' })))) : null,
+          card('Documents', 'orange', d.pending + d.expiring.length, null, h('div', null,
+            h('p', { class: 'pad', style: 'margin:0' }, d.pending ? [h('strong', { text: d.pending + ' to review' }), ' · ', h('a', { href: C.base + 'providers/onboarding/', 'data-go': 'providers/onboarding', text: 'Open' })] : 'Nothing to review.'),
+            d.expiring.length ? table(['Provider', 'Document', 'Expires'], d.expiring.map(function (x) { return h('tr', null, h('td', null, plink(x.party_id, x.name)), h('td', { text: x.type }), h('td', { class: 'strong', text: x.expires_on })); }), '') : null,
+            d.missing.length ? h('details', { class: 'pad' }, h('summary', { text: d.missing_total + ' live providers without all required documents approved' }),
+              table(['Provider', 'Missing', 'Rides soon'], d.missing.map(function (x) { return h('tr', null, h('td', null, plink(x.party_id, x.name)), h('td', { text: x.missing.join(', ') }), h('td', { class: x.rides ? 'strong' : '', text: String(x.rides) })); }), '')) : null)),
+          card('Started a booking, didn’t pay (48 h)', 'blue', r.unpaid.length, 'They got the automatic reminder. A personal message or WhatsApp often saves the sale.',
+            table(['Booking', 'Traveler', 'Trip', 'Price', 'Started'], r.unpaid.map(function (x) {
+              return h('tr', null, h('td', null, bookingLink(x.number)), h('td', null, x.traveler, h('div', { class: 'small atc-muted', text: x.email + (x.phone ? ' · ' + x.phone : '') })),
+                h('td', null, x.route, h('div', { class: 'small atc-muted', text: x.when })), h('td', { text: cash(x.total) }), h('td', { text: x.started }));
+            }), 'Nobody left a booking unpaid in the last 48 hours.')),
+          r.signups.length ? card('New provider sign-ups (14 days)', 'blue', r.signups.length, null,
+            table(['Provider', 'Country', 'Signed up'], r.signups.map(function (x) { return h('tr', null, h('td', null, plink(+x.id, x.name)), h('td', { text: x.country || '' }), h('td', { text: (x.created_at || '').slice(0, 10) })); }), '')) : null,
+          card('Emails that bounce', 'orange', r.bounced.length, 'Mark a provider whose email comes back undelivered: their rides show above until the address changes.',
+            h('div', null, table(['Provider', 'Since', ''], r.bounced.map(function (x) {
+              return h('tr', null, h('td', null, plink(x.party_id, x.name)), h('td', { text: x.since }), h('td', null, h('button', { class: 'link', type: 'button', text: 'Clear', onclick: function () { api('POST', '/providers/' + x.party_id + '/bounced', { on: 0 }).then(load).catch(fail); } })));
+            }), 'None marked.'),
+              h('div', { class: 'pad atc-actions' }, bid, h('button', { class: 'btn', type: 'button', text: 'Mark email as bouncing', onclick: function () {
+                if (!bid.value) return; api('POST', '/providers/' + bid.value + '/bounced', { on: 1 }).then(function () { bid.value = ''; toast('Marked.'); load(); }).catch(fail);
+              } }))))
+        ]);
+      }).catch(fail);
+    }
+    load();
   }
 
   function viewInsights() {

@@ -166,6 +166,7 @@ try {
 	<nav class="atc-sidenav" aria-label="Control menu">
 		<a class="atc-site" href="<?php echo esc_url( home_url( '/' ) ); ?>" target="_blank" rel="noopener">View the site ↗</a>
 		<a href="<?php echo esc_url( home_url( '/control/' ) ); ?>" data-view="">Dashboard</a>
+		<a href="<?php echo esc_url( home_url( '/control/today/' ) ); ?>" data-view="today">Needs you today</a>
 		<a href="<?php echo esc_url( home_url( '/control/bookings/' ) ); ?>" data-view="bookings">Bookings</a>
 		<a href="<?php echo esc_url( home_url( '/control/providers/' ) ); ?>" data-view="providers">Providers</a>
 		<a href="<?php echo esc_url( home_url( '/control/content/' ) ); ?>" data-view="content">Content</a>
