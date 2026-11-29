@@ -129,6 +129,7 @@
     if (parts[0] === 'coupons') return viewCoupons();
     if (parts[0] === 'today') return viewToday();
     if (parts[0] === 'operations') return viewOperations();
+    if (parts[0] === 'p2p') return viewP2P();
     if (parts[0] === 'insights') return viewInsights();
     if (parts[0] === 'report') return viewReport();
     if (parts[0] === 'accounting') return viewAccounting();
@@ -468,6 +469,85 @@
       document.body.appendChild(a); a.click(); a.remove();
     }
     load();
+  }
+
+  /* ---------- Point to point (hotel to hotel): price check and provider switches ---------- */
+
+  function viewP2P() {
+    clear(app);
+    var q = new URLSearchParams(location.search);
+    var code = h('input', { type: 'text', value: q.get('airport') || 'CUN', maxlength: 4, style: 'max-width:90px;text-transform:uppercase', 'aria-label': 'Airport code' });
+    var zA = h('select', { 'aria-label': 'From zone' });
+    var zB = h('select', { 'aria-label': 'To zone' });
+    var cA = h('input', { type: 'text', placeholder: 'or lat, lng', style: 'max-width:180px', 'aria-label': 'From coordinates' });
+    var cB = h('input', { type: 'text', placeholder: 'or lat, lng', style: 'max-width:180px', 'aria-label': 'To coordinates' });
+    var pax = h('input', { type: 'number', min: 1, max: 60, value: 2, style: 'max-width:80px', 'aria-label': 'Passengers' });
+    var out = h('div', { class: 'stack' });
+    var provs = h('div');
+    var setup = null;
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Point to point' }),
+        h('p', { class: 'atc-muted', text: 'Rides between two places served from the same airport (travelers: “Private transfer”, form: “Transfers between hotels”). Price = the farther place’s airport price + USD 1.20 per extra km of the loop airport → A → B → airport (first 10 km free), scaled by vehicle. Same zone = that zone’s price. Not on the site yet: check the prices here first.' }))),
+      h('section', { class: 'card pad', style: 'gap:10px' },
+        h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'Airport' }), code, h('button', { class: 'btn', type: 'button', text: 'Load zones', onclick: loadSetup })),
+        h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'From' }), zA, cA),
+        h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'To' }), zB, cB),
+        h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'Passengers' }), pax,
+          h('button', { class: 'btn dark', type: 'button', text: 'Price it', onclick: price }),
+          h('button', { class: 'btn', type: 'button', text: 'Swap', onclick: function () { var t = zA.value; zA.value = zB.value; zB.value = t; t = cA.value; cA.value = cB.value; cB.value = t; } }))),
+      out, provs
+    ]);
+    function ll(sel, txt) {
+      var m = txt.value.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+      if (m) return [m[1], m[2]];
+      var z = setup && setup.zones.find(function (x) { return String(x.id) === sel.value; });
+      return z ? [z.lat, z.lng] : null;
+    }
+    function loadSetup() {
+      api('GET', '/p2p/setup?airport=' + encodeURIComponent(code.value.trim())).then(function (d) {
+        setup = d;
+        [zA, zB].forEach(function (sel, i) { clear(sel); d.zones.forEach(function (z, j) { add(sel, h('option', { value: String(z.id), selected: j === Math.min(i, d.zones.length - 1), text: z.name })); }); });
+        history.replaceState({}, '', C.base + 'p2p/?airport=' + encodeURIComponent(d.airport.iata || code.value));
+        clear(provs);
+        add(provs, h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Providers at ' + (d.airport.iata || d.airport.name) })),
+          h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: 'Switched on = they get point-to-point rides when it opens on the site. Their own airport prices are used; nothing changes for them until then.' }),
+          h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['Provider', 'Point to point'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+            h('tbody', null, d.providers.length ? d.providers.map(function (p) {
+              var cb = h('input', { type: 'checkbox', checked: p.on, onchange: function () {
+                cb.disabled = true;
+                api('POST', '/providers/' + p.id + '/p2p', { on: cb.checked ? 1 : 0 }).then(function () { cb.disabled = false; toast(cb.checked ? p.name + ': on.' : p.name + ': off.'); }).catch(function (e) { cb.disabled = false; cb.checked = !cb.checked; fail(e); });
+              } });
+              return h('tr', null, h('td', null, h('a', { href: C.base + 'providers/' + p.id + '/', 'data-go': 'providers/' + p.id, text: p.name })), h('td', null, h('label', null, cb, ' On')));
+            }) : h('tr', null, h('td', { colspan: 2, class: 'atc-muted', text: 'No live provider here.' })))))));
+      }).catch(fail);
+    }
+    function price() {
+      var a = ll(zA, cA), b = ll(zB, cB);
+      if (!a || !b) { toast('Pick both places.', true); return; }
+      var u = new URLSearchParams({ airport: code.value.trim(), alat: a[0], alng: a[1], blat: b[0], blng: b[1], pax: pax.value });
+      clear(out); add(out, h('p', { class: 'atc-muted', text: 'Pricing…' }));
+      api('GET', '/p2p/quote?' + u.toString()).then(function (r) {
+        clear(out);
+        var why = { outside: 'One of the places is outside every zone of this airport: that would be a quote request.', no_provider: 'No provider prices both places.', no_airport: 'Airport not found.' };
+        var k = r.km || {};
+        add(out, h('section', { class: 'card' },
+          h('div', { class: 'card-h' }, h('h2', { text: (r.a_zones || [])[0] + ' → ' + (r.b_zones || [])[0] })),
+          k.loop !== undefined ? h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: 'Road km (straight line × 1.3): airport → A ' + k.airport_a + ' · A → B ' + k.a_b + ' · B → airport ' + k.airport_b + ' · loop ' + k.loop + ' · extra over a normal airport ride ' + k.extra + ' · charged ' + k.charged + ' km' }) : null,
+          r.reason ? h('p', { class: 'pad', text: why[r.reason] || r.reason }) : null,
+          r.offers.length ? h('div', { class: 'scroll' }, h('table', null,
+            h('thead', null, h('tr', null, ['Provider', 'Vehicle', 'Zones they price', 'Farther zone price', 'Extra km', 'Traveler pays', 'Provider gets', ''].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+            h('tbody', null, r.offers.map(function (o) {
+              return h('tr', { style: o.fits ? '' : 'opacity:.5' }, h('td', null, o.provider, o.switched_on ? null : h('div', { class: 'small atc-muted', text: 'not switched on' })),
+                h('td', null, o.vehicle, h('div', { class: 'small atc-muted', text: 'up to ' + o.max_passengers + (o.fits ? '' : ' · too small') })),
+                h('td', { class: 'small', text: o.same_zone ? 'Same zone: ' + o.zone_a : o.zone_a + ' → ' + o.zone_b }),
+                h('td', { class: 'small', text: cash(o.far_retail) + ' (' + o.far_zone + ')' }),
+                h('td', { class: 'small', text: o.same_zone ? '–' : '+ ' + cash(o.extra_cents) + (o.scale !== 1 ? ' (× ' + o.scale + ')' : '') }),
+                h('td', { class: 'strong', text: cash(o.retail) }),
+                h('td', { text: cash(o.provider_cents) }), h('td'));
+            })))) : null));
+      }).catch(fail);
+    }
+    loadSetup();
   }
 
   function viewInsights() {
