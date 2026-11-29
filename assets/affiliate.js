@@ -128,8 +128,56 @@
         e.preventDefault(); btn.disabled = true;
         api('POST', '/link', { url: url.value }).then(function (d) { clear(out); add(out, copyBox(d.link)); }).catch(fail).then(function () { btn.disabled = false; });
       } }, h('h2', { text: 'Link to a page' }), field('Paste the page address', url), h('div', { class: 'atc-actions' }, btn), out),
-      h('section', { class: 'card pad' }, h('h2', { text: 'Booking widget' }), h('p', { class: 'atc-muted', text: 'A booking box for your own site is coming soon. Until then, link to any of our airport or destination pages.' }))
+      widgetCard()
     ]);
+  }
+
+  /* ---------- Booking widget ---------- */
+
+  function widgetCard() {
+    var airport = h('input', { type: 'text', maxlength: 4, placeholder: 'e.g. CUN (optional)', style: 'text-transform:uppercase;max-width:200px' });
+    var title = h('input', { type: 'text', maxlength: 80, placeholder: 'Book your airport transfer' });
+    var accent = h('input', { type: 'color', value: '#FBA53E', style: 'width:64px;height:44px;padding:2px' });
+    var style = h('select', null, h('option', { value: 'card', text: 'Card (white box with a shadow)' }), h('option', { value: 'flat', text: 'Flat (no box, blends into your page)' }));
+    var code = h('textarea', { rows: 3, readonly: true, style: 'width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px' });
+    var frame = h('iframe', { title: 'Widget preview', style: 'width:100%;border:0;height:240px;display:block;background:transparent' });
+    var wide = h('button', { class: 'btn', type: 'button', text: 'Wide' });
+    var narrow = h('button', { class: 'btn', type: 'button', text: 'Narrow (sidebar, phone)' });
+    var box = h('div', { style: 'border:1px dashed #D6D1C7;border-radius:14px;padding:14px;background:#F7F5F1;margin:0 auto;max-width:100%' }, frame);
+    var timer;
+    function opts() {
+      var o = { airport: airport.value.trim().toUpperCase(), accent: accent.value.toUpperCase(), style: style.value, title: title.value.trim() };
+      if (o.accent === '#FBA53E') o.accent = '';
+      if (o.style === 'card') o.style = '';
+      return o;
+    }
+    function render() {
+      var o = opts(), attrs = ' data-ref="' + me.code + '"', q = new URLSearchParams({ ref: me.code, wid: 'preview' });
+      Object.keys(o).forEach(function (k) { if (o[k]) { attrs += ' data-' + k + '="' + o[k].replace(/"/g, '&quot;') + '"'; q.set(k, o[k].replace(/^#/, '')); } });
+      code.value = '<div class="atc-widget"' + attrs + '></div>\n<script src="' + me.home + 'widget.js" async></script>';
+      frame.src = me.home + 'widget/?' + q.toString();
+    }
+    function later() { clearTimeout(timer); timer = setTimeout(render, 400); }
+    [airport, title].forEach(function (i) { i.addEventListener('input', later); });
+    [accent, style].forEach(function (i) { i.addEventListener('change', render); });
+    wide.addEventListener('click', function () { box.style.width = '100%'; });
+    narrow.addEventListener('click', function () { box.style.width = '360px'; });
+    window.addEventListener('message', function (e) { if (e.data && e.data.atcw === 'preview') frame.style.height = Math.ceil(+e.data.h || 240) + 'px'; });
+    render();
+    return h('section', { class: 'card pad' },
+      h('h2', { text: 'Booking widget for your site' }),
+      h('p', { class: 'atc-muted', text: 'Put our search box on your own website. Travelers search there, the results open on our site with your code, and every booking within ' + me.days + ' days is yours.' }),
+      h('div', { class: 'grid2' }, field('Airport to show first', airport), field('Title above the box', title)),
+      h('div', { class: 'grid2' }, field('Button color', accent), field('Look', style)),
+      h('h3', { text: 'Preview' }),
+      h('div', { class: 'atc-actions', style: 'margin:0 0 8px' }, wide, narrow),
+      box,
+      h('h3', { text: 'Your code' }),
+      h('p', { class: 'small atc-muted', text: 'Paste these two lines where the box should appear (in WordPress: a “Custom HTML” block). It adjusts to the width of the space and to phones.' }),
+      code,
+      h('div', { class: 'atc-actions' }, h('button', { class: 'btn dark', type: 'button', text: 'Copy code', onclick: function () {
+        (navigator.clipboard ? navigator.clipboard.writeText(code.value) : Promise.reject()).then(function () { toast('Code copied.'); }).catch(function () { code.select(); document.execCommand('copy'); toast('Code copied.'); });
+      } })));
   }
 
   /* ---------- Discount codes ---------- */
