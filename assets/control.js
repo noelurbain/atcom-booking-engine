@@ -130,6 +130,7 @@
     if (parts[0] === 'today') return viewToday();
     if (parts[0] === 'insights') return viewInsights();
     if (parts[0] === 'report') return viewReport();
+    if (parts[0] === 'accounting') return viewAccounting();
     if (parts[0] === 'tickets' && parts[1]) return viewTicket(parseInt(parts[1], 10));
     if (parts[0] === 'tickets') return viewTickets();
     if (parts[0] === 'quotes') return viewQuotes();
@@ -423,6 +424,98 @@
             h('tbody', null, r.by_day.map(function (d) { return h('tr', null, h('td', { text: d.day }), h('td', { class: 'num', text: String(d.count) }), ['charged', 'fee', 'affiliate', 'refunded', 'provider_cost', 'margin'].map(function (k) { return h('td', { class: 'num', text: m(d[k]) }); })); }))))) : null,
           tbl(r.rows, r.totals, 'Bookings'),
           tbl(r.other, r.other_totals, 'Cancelled, refunded and no-show')
+        ]);
+      }).catch(fail);
+    }
+    load();
+  }
+
+  /* ---------- Accounting ---------- */
+
+  function viewAccounting() {
+    clear(app);
+    var st = { period: 'month', date: new Date().toISOString().slice(0, 10), basis: 'trip' };
+    var body = h('div', { class: 'stack' });
+    var date = h('input', { type: 'date', value: st.date, style: 'max-width:180px' });
+    var basis = h('select', { style: 'max-width:200px' }, h('option', { value: 'trip', text: 'By trip date' }), h('option', { value: 'booked', text: 'By booking date' }));
+    var pills = h('div', { class: 'pe-pills', role: 'group' });
+    function drawPills() { clear(pills); [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']].forEach(function (o) { add(pills, h('button', { type: 'button', class: 'pe-pill' + (st.period === o[0] ? ' on' : ''), text: o[1], onclick: function () { st.period = o[0]; drawPills(); load(); } })); }); }
+    function qs() { return '?period=' + st.period + '&date=' + date.value + '&basis=' + basis.value; }
+    date.addEventListener('change', load); basis.addEventListener('change', load);
+    function m(c) { return (c < 0 ? '− ' : '') + cash(Math.abs(c || 0)); }
+    var dl = h('button', { class: 'btn', type: 'button', text: 'Download for Excel (12 months)', onclick: function () {
+      api('GET', '/accounting/csv' + qs()).then(function (r) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv' })); a.download = 'profit-and-loss-' + date.value.slice(0, 7) + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+      }).catch(fail);
+    } });
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Accounting' }), h('p', { class: 'atc-muted', text: 'Profit and loss in USD for the new site (old-site bookings were settled there). Bookings, refunds, provider costs, affiliate commissions and Stripe fees come from the money report; our own costs are the expenses below. Gross and net revenue are both shown: Doola decides which one we report.' })), dl),
+      h('div', { class: 'pe-bar' }, pills, date, basis),
+      body
+    ]);
+    drawPills();
+    function stmt(p) {
+      var row = function (label, v, cls, indent) { return h('tr', { class: cls || '' }, h('th', { scope: 'row', style: indent ? 'padding-left:28px;font-weight:400' : '', text: label }), h('td', { class: 'num' + (v < 0 ? ' neg' : ''), text: m(v) })); };
+      var rows = [
+        row('Travelers paid (' + p.bookings + ' bookings)', p.paid),
+        row('Refunds', -p.refunds, '', true),
+        row('Gross revenue: net paid by travelers', p.net_paid, 'strong'),
+        row('Paid to providers', -p.providers, '', true),
+        row('Net revenue: our commission', p.commission, 'strong'),
+        row('Affiliate commissions', -p.affiliates, '', true),
+        row('Stripe fees' + (p.stripe_missing ? ' (' + p.stripe_missing + ' without the fee saved)' : ''), -p.stripe, '', true),
+        row('Gross profit', p.gross_profit, 'strong')
+      ];
+      p.opex_by.forEach(function (o) { if (o.amount) rows.push(row(o.name, -o.amount, '', true)); });
+      rows.push(row('Operating expenses', -p.opex, 'strong'));
+      rows.push(row('Net income', p.net_income, 'strong'));
+      return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Profit and loss · ' + (p.from === p.to ? p.from : p.from + ' to ' + p.to) })),
+        h('div', { class: 'scroll' }, h('table', { class: 'report' }, h('tbody', null, rows))));
+    }
+    function months(list) {
+      var lines = [['Bookings', 'bookings', true], ['Gross revenue', 'net_paid'], ['Paid to providers', 'providers'], ['Our commission', 'commission'], ['Affiliates', 'affiliates'], ['Stripe fees', 'stripe'], ['Gross profit', 'gross_profit'], ['Expenses', 'opex'], ['Net income', 'net_income']];
+      return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Last 12 months' })), h('div', { class: 'scroll' }, h('table', { class: 'report' },
+        h('thead', null, h('tr', null, h('th', { text: '' }), list.map(function (x) { return h('th', { class: 'num', text: x.month }); }))),
+        h('tbody', null, lines.map(function (l) {
+          return h('tr', { class: /profit|income|commission/.test(l[1]) ? 'strong' : '' }, h('th', { scope: 'row', text: l[0] }), list.map(function (x) { return h('td', { class: 'num' + (x[l[1]] < 0 ? ' neg' : ''), text: l[2] ? String(x[l[1]]) : m(x[l[1]]) }); }));
+        })))));
+    }
+    function expenses(r) {
+      var cat = h('select', null, Object.keys(r.categories).map(function (k) { return h('option', { value: k, text: r.categories[k] }); }));
+      var d = h('input', { type: 'date', value: new Date().toISOString().slice(0, 10) });
+      var vendor = h('input', { type: 'text', maxlength: 120, placeholder: 'Anthropic (Claude), Rocket.net, Google…' });
+      var amount = h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'USD', style: 'max-width:140px' });
+      var rep = h('select', null, h('option', { value: 'none', text: 'Once' }), h('option', { value: 'monthly', text: 'Every month' }), h('option', { value: 'yearly', text: 'Every year' }));
+      var note = h('input', { type: 'text', maxlength: 255, placeholder: 'Note (optional)' });
+      var btn = h('button', { class: 'btn dark', type: 'submit', text: 'Add expense' });
+      var form = h('form', { class: 'pad stack', style: 'gap:8px', onsubmit: function (e) {
+        e.preventDefault(); btn.disabled = true;
+        api('POST', '/expenses', { date: d.value, vendor: vendor.value, category: cat.value, amount: amount.value, repeats: rep.value, note: note.value }).then(function () { toast('Added.'); load(); }).catch(function (x) { btn.disabled = false; fail(x); });
+      } }, h('div', { class: 'grid3' }, h('label', { class: 'field' }, h('span', { text: 'Date (first payment)' }), d), h('label', { class: 'field' }, h('span', { text: 'Paid to' }), vendor), h('label', { class: 'field' }, h('span', { text: 'Amount (USD)' }), amount)),
+        h('div', { class: 'grid3' }, h('label', { class: 'field' }, h('span', { text: 'Category' }), cat), h('label', { class: 'field' }, h('span', { text: 'Repeats' }), rep), h('label', { class: 'field' }, h('span', { text: 'Note' }), note)), h('div', null, btn));
+      return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Our expenses' })),
+        h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: 'Subscriptions (Claude, ChatGPT, Rocket.net, Google Workspace, Crisp…) once, as “Every month”. Mercury will fill this in automatically once it is connected.' }),
+        form,
+        h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['Date', 'Paid to', 'Category', 'Amount', 'Repeats', ''].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+          h('tbody', null, r.list.length ? r.list.map(function (e) {
+            return h('tr', null, h('td', { text: e.date }), h('td', null, e.vendor, e.note ? h('div', { class: 'small atc-muted', text: e.note }) : null), h('td', { text: e.category_name }), h('td', { class: 'num', text: cash(e.amount) }),
+              h('td', { text: e.repeats === 'none' ? 'Once' : (e.repeats === 'monthly' ? 'Every month' : 'Every year') + (e.ends ? ' until ' + e.ends : '') }),
+              h('td', null, h('button', { class: 'link', type: 'button', text: 'Delete', onclick: function () { api('DELETE', '/expenses/' + e.id).then(load).catch(fail); } })));
+          }) : h('tr', null, h('td', { colspan: 6, class: 'atc-muted', text: 'No expenses yet.' }))))));
+    }
+    function load() {
+      clear(body); add(body, h('p', { class: 'atc-muted', text: 'Loading…' }));
+      api('GET', '/accounting' + qs()).then(function (r) {
+        clear(body);
+        var p = r.pnl;
+        add(body, [
+          h('div', { class: 'stats' },
+            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Gross revenue' }), h('span', { class: 'big', text: m(p.net_paid) }), h('span', { class: 'small atc-muted', text: p.bookings + ' bookings' })),
+            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Our commission' }), h('span', { class: 'big', text: m(p.commission) })),
+            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Gross profit' }), h('span', { class: 'big', text: m(p.gross_profit) })),
+            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Expenses' }), h('span', { class: 'big', text: m(p.opex) })),
+            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Net income' }), h('span', { class: 'big' + (p.net_income < 0 ? ' neg' : ''), text: m(p.net_income) }))),
+          stmt(p), months(r.months), expenses(r)
         ]);
       }).catch(fail);
     }

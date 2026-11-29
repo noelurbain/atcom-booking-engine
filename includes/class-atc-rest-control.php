@@ -127,6 +127,19 @@ final class ATC_REST_Control {
 		self::route( '/providers/(?P<id>\\d+)/bounced', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Today::mark_bounced( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/insights', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Insights::report( $r->get_query_params() ) ) ) );
 		self::route( '/insights/base', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? self::out( ATC_Insights::save_base( (int) ( self::body( $r )['base'] ?? 0 ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can change it.', array( 'status' => 403 ) ) ) );
+		$fin = static fn( callable $f ) => static function ( WP_REST_Request $r ) use ( $f ) {
+			return current_user_can( 'atc_payouts' ) ? $f( $r ) : new WP_Error( 'atc_forbidden', 'Only finance can see the accounting.', array( 'status' => 403 ) );
+		};
+		self::route( '/accounting', array( 'GET' => $fin( static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Accounting::report( $r->get_query_params() ) ) ) ) );
+		self::route( '/accounting/csv', array( 'GET' => $fin( static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'csv' => ATC_Accounting::csv( $r->get_query_params() ) ) ) ) ) );
+		self::route( '/expenses', array( 'POST' => $fin( static fn( WP_REST_Request $r ) => self::out( ATC_Accounting::save_expense( self::body( $r ) ) ) ) ) );
+		self::route(
+			'/expenses/(?P<id>\d+)',
+			array(
+				'POST'   => $fin( static fn( WP_REST_Request $r ) => self::out( ATC_Accounting::save_expense( self::body( $r ), (int) $r['id'] ) ) ),
+				'DELETE' => $fin( static fn( WP_REST_Request $r ) => self::out( ATC_Accounting::delete_expense( (int) $r['id'] ) ) ),
+			)
+		);
 		self::route( '/report', array( 'GET' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_payouts' ) ? rest_ensure_response( ATC_Report::build( $r->get_query_params() ) ) : new WP_Error( 'atc_forbidden', 'Only finance can see the money report.', array( 'status' => 403 ) ) ) );
 		self::route(
 			'/report/csv',

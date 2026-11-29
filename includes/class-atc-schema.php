@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses',
 		);
 	}
 
@@ -544,6 +544,24 @@ final class ATC_Schema {
   UNIQUE KEY endpoint_hash (endpoint_hash),
   KEY party_role (party_id,role),
   KEY user_id (user_id)
+) $c;";
+
+		// Our own costs for the accounting (P&L): typed in Control, later imported from Mercury.
+		$sql[] = "CREATE TABLE {$p}expenses (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  spent_on date NOT NULL,
+  vendor varchar(120) NOT NULL DEFAULT '',
+  category varchar(40) NOT NULL DEFAULT 'other',
+  amount_cents bigint(20) NOT NULL DEFAULT 0,
+  repeats varchar(10) NOT NULL DEFAULT 'none',
+  ends_on date NULL,
+  note varchar(255) NULL,
+  source varchar(20) NOT NULL DEFAULT 'manual',
+  source_id varchar(100) NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY spent_on (spent_on),
+  KEY source_id (source_id)
 ) $c;";
 
 		// Quote requests: a traveler asks for a price where nothing can be booked online yet.

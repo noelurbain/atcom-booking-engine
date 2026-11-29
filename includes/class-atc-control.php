@@ -181,6 +181,7 @@ try {
 		<a href="<?php echo esc_url( home_url( '/control/insights/' ) ); ?>" data-view="insights">Searches</a>
 		<?php if ( current_user_can( 'atc_payouts' ) ) : ?>
 			<a href="<?php echo esc_url( home_url( '/control/report/' ) ); ?>" data-view="report">Money report</a>
+			<a href="<?php echo esc_url( home_url( '/control/accounting/' ) ); ?>" data-view="accounting">Accounting</a>
 		<?php endif; ?>
 		<?php $waiting = ATC_Tickets::count_waiting(); ?>
 		<a href="<?php echo esc_url( home_url( '/control/tickets/' ) ); ?>" data-view="tickets">Tickets<?php echo $waiting ? ' <i class="count">' . (int) $waiting . '</i>' : ''; ?></a>
