@@ -143,7 +143,7 @@
     var frame = h('iframe', { title: 'Widget preview', style: 'width:100%;border:0;height:240px;display:block;background:transparent' });
     var wide = h('button', { class: 'btn', type: 'button', text: 'Wide' });
     var narrow = h('button', { class: 'btn', type: 'button', text: 'Narrow (sidebar, phone)' });
-    var box = h('div', { style: 'border:1px dashed #D6D1C7;border-radius:14px;padding:14px;background:#F7F5F1;margin:0 auto;max-width:100%' }, frame);
+    var box = h('div', { style: 'border:1px dashed #D6D1C7;border-radius:14px;padding:14px;background:#F7F5F1;margin:0 auto;width:100%;max-width:100%;box-sizing:border-box' }, frame);
     var timer;
     function opts() {
       var o = { airport: airport.value.trim().toUpperCase(), accent: accent.value.toUpperCase(), style: style.value, title: title.value.trim() };
@@ -335,6 +335,12 @@
     ]);
   }
 
+  if (C.viewing) {
+    var bar = h('div', { style: 'position:sticky;top:0;z-index:50;background:#15171C;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-weight:600' },
+      h('span', { text: 'You are viewing ' + C.viewing.name + '’s affiliate panel. View only: nothing you do here is saved.' }),
+      h('a', { href: C.viewing.exit, style: 'color:#FBA53E;font-weight:800', text: 'Back to Control →' }));
+    document.body.insertBefore(bar, document.body.firstChild);
+  }
   api('GET', '/me').then(function (d) { me = d; route(); }).catch(function (e) {
     clear(app); add(app, h('p', { class: 'chip red', text: 'Could not load your panel: ' + e.message }));
   });

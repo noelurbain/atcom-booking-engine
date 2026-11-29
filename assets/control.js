@@ -1008,6 +1008,7 @@
       if (a.status === 'live' && a.portal.state !== 'active') add(actions, h('button', { class: 'link', type: 'button', text: a.portal.state === 'invited' ? 'Resend the invitation' : 'Send the invitation', onclick: function (e) {
         e.target.disabled = true; api('POST', '/affiliates/' + id + '/invite').then(function (r) { toast('Sent to ' + r.sent_to + (r.test ? ' (test mode)' : '') + '.'); }).catch(fail);
       } }));
+      add(actions, h('a', { class: 'btn', href: '/portal/?view_affiliate=' + id, target: '_blank', rel: 'noopener', text: 'See their panel ↗' }));
       var rate = h('input', { type: 'number', min: 0, max: 30, step: '0.5', value: a.custom ? a.rate / 100 : '', placeholder: (a.default / 100) + ' (default)', style: 'max-width:140px' });
       var st = a.stats;
       add(app, [

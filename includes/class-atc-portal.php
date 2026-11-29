@@ -141,6 +141,17 @@ final class ATC_Portal {
 			self::frame_close();
 			exit;
 		}
+		// Our team: open an affiliate's panel to see it as they do (view only). ?view_affiliate=0 stops.
+		if ( current_user_can( 'atc_manage' ) && isset( $_GET['view_affiliate'] ) ) {
+			$vid = (int) $_GET['view_affiliate'];
+			ATC_Affiliates::set_viewing( $vid );
+			wp_safe_redirect( $vid ? home_url( '/portal/' ) : home_url( '/control/affiliates/' ) );
+			exit;
+		}
+		if ( current_user_can( 'atc_manage' ) && ATC_Affiliates::viewing_id() ) {
+			self::affiliate_app( ATC_Affiliates::viewing_id() );
+			exit;
+		}
 		if ( ! ATC_Partner::current_party_id() && ATC_Affiliates::current_id() ) {
 			self::affiliate_app();
 			exit;
@@ -449,8 +460,9 @@ final class ATC_Portal {
 
 	/* ---------- The provider app ---------- */
 
-	private static function affiliate_app(): void {
+	private static function affiliate_app( int $viewing = 0 ): void {
 		$config = array(
+			'viewing' => $viewing ? array( 'name' => (string) ( ATC_Catalog::party( $viewing )['name'] ?? '' ), 'exit' => esc_url_raw( add_query_arg( 'view_affiliate', 0, home_url( '/portal/' ) ) ) ) : null,
 			'rest'   => esc_url_raw( rest_url( 'atc/v1/affiliate' ) ),
 			'nonce'  => wp_create_nonce( 'wp_rest' ),
 			'base'   => esc_url_raw( home_url( '/portal/' ) ),
@@ -458,8 +470,10 @@ final class ATC_Portal {
 		);
 		self::frame_open( 'Affiliate panel', 'Affiliate panel' );
 		echo '<div class="atc-wrap atc-shell"><nav id="atc-side" class="atc-side" aria-label="Affiliate menu"></nav><main id="atc-app" class="atc-main" aria-live="polite"><p class="atc-muted">Loading…</p></main></div><div id="atc-toast" role="status" aria-live="polite"></div>';
-		ATC_Chat::partner( 'affiliate', (int) ATC_Affiliates::party_id_for_user( get_current_user_id() ) );
-		self::frame_close( ATC_Chat::markup() . '<script>window.ATC = ' . wp_json_encode( $config ) . ';</script><script src="' . esc_url( ATC_URL . 'assets/affiliate.js?v=' . rawurlencode( ATC_VERSION ) ) . '"></script>' );
+		if ( ! $viewing ) {
+			ATC_Chat::partner( 'affiliate', (int) ATC_Affiliates::party_id_for_user( get_current_user_id() ) );
+		}
+		self::frame_close( ( $viewing ? '' : ATC_Chat::markup() ) . '<script>window.ATC = ' . wp_json_encode( $config ) . ';</script><script src="' . esc_url( ATC_URL . 'assets/affiliate.js?v=' . rawurlencode( ATC_VERSION ) ) . '"></script>' );
 	}
 
 	/** "Last seen in the portal", for the onboarding page in Control (written at most every 10 minutes). */

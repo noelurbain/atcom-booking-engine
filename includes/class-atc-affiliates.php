@@ -68,6 +68,37 @@ final class ATC_Affiliates {
 		return is_user_logged_in() && current_user_can( 'atc_affiliate_portal' ) ? self::party_id_for_user( get_current_user_id() ) : null;
 	}
 
+	const VIEW_META = 'atc_view_aff';
+
+	/** Our team looking at an affiliate's panel (view only): saved on the team member's account for 2 hours by /portal/?view_affiliate=ID. */
+	public static function viewing_id(): ?int {
+		if ( ! is_user_logged_in() || ! current_user_can( 'atc_manage' ) ) {
+			return null;
+		}
+		$v = (string) get_user_meta( get_current_user_id(), self::VIEW_META, true );
+		if ( ! $v || false === strpos( $v, '|' ) ) {
+			return null;
+		}
+		list( $id, $until ) = array_map( 'intval', explode( '|', $v ) );
+		if ( $until < time() ) {
+			return null;
+		}
+		$p = $id ? ATC_Catalog::party( $id ) : null;
+		return $p && 'affiliate' === $p['type'] ? $id : null;
+	}
+
+	/** Start (or with 0, stop) viewing an affiliate's panel. Team only. */
+	public static function set_viewing( int $id ): void {
+		if ( ! current_user_can( 'atc_manage' ) ) {
+			return;
+		}
+		if ( $id ) {
+			update_user_meta( get_current_user_id(), self::VIEW_META, $id . '|' . ( time() + 2 * HOUR_IN_SECONDS ) );
+		} else {
+			delete_user_meta( get_current_user_id(), self::VIEW_META );
+		}
+	}
+
 	public static function rate_bp( array $party ): int {
 		return null === $party['affiliate_bp'] || '' === $party['affiliate_bp'] ? (int) ATC_Settings::get( 'affiliate_bp' ) : (int) $party['affiliate_bp'];
 	}
@@ -334,7 +365,7 @@ final class ATC_Affiliates {
 				(SELECT COALESCE(SUM(clicks),0) FROM " . self::t( 'clicks' ) . " c WHERE c.party_id = p.id) clicks,
 				(SELECT COUNT(*) FROM " . self::t( 'bookings' ) . " b WHERE b.affiliate_id = p.id AND b.status IN ('confirmed','completed')) bookings,
 				(SELECT COALESCE(SUM(amount_cents),0) FROM {$l} x WHERE x.party_id = p.id AND x.role IN ('affiliate','referrer') AND x.status IN ('pending','earned','paid')) earned
-			FROM {$pt} p WHERE p.type = 'affiliate'{$where} ORDER BY FIELD(p.status,'pending','live','paused','declined'), p.created_at DESC",
+			FROM {$pt} p WHERE p.type = 'affiliate' AND p.status <> 'archived'{$where} ORDER BY FIELD(p.status,'pending','live','paused','declined'), p.created_at DESC",
 			ARRAY_A
 		); // phpcs:ignore
 		$def = (int) ATC_Settings::get( 'affiliate_bp' );
