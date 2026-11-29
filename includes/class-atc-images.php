@@ -184,6 +184,74 @@ class ATC_Images {
 		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
 	}
 
+	/** Image models this key can use, newest first (gpt-image / chatgpt-image), from OpenAI. */
+	public static function models( string $key ): array {
+		$resp = wp_remote_get( 'https://api.openai.com/v1/models', array( 'timeout' => 20, 'headers' => array( 'Authorization' => 'Bearer ' . $key ) ) );
+		$data = is_wp_error( $resp ) ? null : json_decode( (string) wp_remote_retrieve_body( $resp ), true );
+		$ids  = array();
+		foreach ( (array) ( $data['data'] ?? array() ) as $m ) {
+			$id = (string) ( $m['id'] ?? '' );
+			if ( preg_match( '/^(gpt-image|chatgpt-image)/', $id ) ) {
+				$ids[ $id ] = (int) ( $m['created'] ?? 0 );
+			}
+		}
+		// Newest first; full models before "mini" ones.
+		uksort( $ids, static fn( $a, $b ) => ( false !== strpos( $a, 'mini' ) ) <=> ( false !== strpos( $b, 'mini' ) ) ?: $ids[ $b ] <=> $ids[ $a ] ?: strcmp( $b, $a ) );
+		return array_keys( $ids );
+	}
+
+	/**
+	 * One landscape image as bytes. Uses the model that worked last time; if OpenAI says it no longer
+	 * exists, picks the newest image model this key can use. If a setting is refused, retries with fewer.
+	 *
+	 * @return string|WP_Error
+	 */
+	private static function generate( string $key, string $prompt ) {
+		$model   = (string) get_option( 'atc_image_model', '' ) ?: ( defined( 'ATC_OPENAI_IMAGE_MODEL' ) ? (string) ATC_OPENAI_IMAGE_MODEL : self::MODEL );
+		$tries   = array(
+			array( 'size' => self::SIZE, 'quality' => 'medium', 'output_format' => 'webp', 'output_compression' => 82 ),
+			array( 'size' => self::SIZE, 'quality' => 'medium' ),
+			array(),
+		);
+		$swapped = false;
+		$last    = '';
+		for ( $i = 0; $i < count( $tries ); $i++ ) {
+			$resp = wp_remote_post(
+				'https://api.openai.com/v1/images/generations',
+				array(
+					'timeout' => 200,
+					'headers' => array( 'Authorization' => 'Bearer ' . $key, 'Content-Type' => 'application/json' ),
+					'body'    => wp_json_encode( array( 'model' => $model, 'prompt' => $prompt, 'n' => 1 ) + $tries[ $i ] ),
+				)
+			);
+			if ( is_wp_error( $resp ) ) {
+				return new WP_Error( 'atc_openai', 'OpenAI did not answer: ' . $resp->get_error_message(), array( 'status' => 424 ) );
+			}
+			$code = (int) wp_remote_retrieve_response_code( $resp );
+			$data = json_decode( (string) wp_remote_retrieve_body( $resp ), true );
+			if ( 200 === $code && ! empty( $data['data'][0]['b64_json'] ) ) {
+				update_option( 'atc_image_model', $model, false );
+				$bytes = base64_decode( (string) $data['data'][0]['b64_json'], true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+				return $bytes ? $bytes : new WP_Error( 'atc_openai', 'The image could not be read.', array( 'status' => 424 ) );
+			}
+			$last = is_array( $data ) && ! empty( $data['error']['message'] ) ? (string) $data['error']['message'] : 'HTTP ' . $code;
+			if ( ! $swapped && preg_match( '/model|does not exist|not found|deprecated/i', $last ) && ! preg_match( '/size|quality|format|compression/i', $last ) ) {
+				$swapped = true;
+				$found   = self::models( $key );
+				if ( ! $found || $found[0] === $model ) {
+					return new WP_Error( 'atc_openai', 'OpenAI refused the image: ' . $last . ( $found ? '' : ' (no image model is available to this key)' ), array( 'status' => 424 ) );
+				}
+				$model = $found[0];
+				$i     = -1; // start again with the full settings on the new model
+				continue;
+			}
+			if ( 400 !== $code ) {
+				break;
+			}
+		}
+		return new WP_Error( 'atc_openai', 'OpenAI refused the image (' . $model . '): ' . $last, array( 'status' => 424 ) );
+	}
+
 	/** @return array|WP_Error */
 	public static function make( int $post_id, string $prompt ) {
 		$key = self::key();
@@ -193,43 +261,14 @@ class ATC_Images {
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 240 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
-		$resp = wp_remote_post(
-			'https://api.openai.com/v1/images/generations',
-			array(
-				'timeout' => 200,
-				'headers' => array(
-					'Authorization' => 'Bearer ' . $key,
-					'Content-Type'  => 'application/json',
-				),
-				'body'    => wp_json_encode(
-					array(
-						'model'              => self::MODEL,
-						'prompt'             => $prompt,
-						'size'               => self::SIZE,
-						'quality'            => 'medium',
-						'output_format'      => 'webp',
-						'output_compression' => 82,
-						'n'                  => 1,
-					)
-				),
-			)
-		);
-		if ( is_wp_error( $resp ) ) {
-			return new WP_Error( 'atc_openai', 'OpenAI did not answer: ' . $resp->get_error_message(), array( 'status' => 424 ) );
+		$bytes = self::generate( $key, $prompt );
+		if ( is_wp_error( $bytes ) ) {
+			return $bytes;
 		}
-		$code = (int) wp_remote_retrieve_response_code( $resp );
-		$data = json_decode( (string) wp_remote_retrieve_body( $resp ), true );
-		if ( 200 !== $code || empty( $data['data'][0]['b64_json'] ) ) {
-			$msg = is_array( $data ) && ! empty( $data['error']['message'] ) ? $data['error']['message'] : 'HTTP ' . $code;
-			return new WP_Error( 'atc_openai', 'OpenAI refused the image: ' . $msg, array( 'status' => 424 ) );
-		}
-		$bytes = base64_decode( (string) $data['data'][0]['b64_json'], true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
-		if ( ! $bytes ) {
-			return new WP_Error( 'atc_openai', 'The image could not be read.', array( 'status' => 424 ) );
-		}
+		$ext = "\x89PNG" === substr( $bytes, 0, 4 ) ? 'png' : ( "\xFF\xD8" === substr( $bytes, 0, 2 ) ? 'jpg' : 'webp' );
 
 		$slug = get_post_field( 'post_name', $post_id );
-		$up   = wp_upload_bits( $slug . '.webp', null, $bytes );
+		$up   = wp_upload_bits( $slug . '.' . $ext, null, $bytes );
 		if ( ! empty( $up['error'] ) ) {
 			return new WP_Error( 'atc_upload', 'Saving the image failed: ' . $up['error'], array( 'status' => 500 ) );
 		}
@@ -238,7 +277,7 @@ class ATC_Images {
 		$title = html_entity_decode( get_the_title( $post_id ), ENT_QUOTES );
 		$att   = wp_insert_attachment(
 			array(
-				'post_mime_type' => 'image/webp',
+				'post_mime_type' => 'png' === $ext ? 'image/png' : ( 'jpg' === $ext ? 'image/jpeg' : 'image/webp' ),
 				'post_title'     => $title,
 				'post_status'    => 'inherit',
 			),
