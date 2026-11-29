@@ -128,6 +128,7 @@
     if (parts[0] === 'payouts') return viewPayouts();
     if (parts[0] === 'coupons') return viewCoupons();
     if (parts[0] === 'today') return viewToday();
+    if (parts[0] === 'operations') return viewOperations();
     if (parts[0] === 'insights') return viewInsights();
     if (parts[0] === 'report') return viewReport();
     if (parts[0] === 'accounting') return viewAccounting();
@@ -301,6 +302,143 @@
               } }))))
         ]);
       }).catch(fail);
+    }
+    load();
+  }
+
+  /* ---------- Operations (the day's rides, like CAT's operation sheet) ---------- */
+
+  var opsStatus = {
+    new: ['red', 'Not confirmed'], seen: ['orange', 'Seen, not confirmed'], accepted: ['green', 'Confirmed'],
+    completed: ['grey', 'Done'], no_show: ['orange', 'No-show'], cancelled: ['grey', 'Cancelled'], held: ['grey', 'Not paid']
+  };
+
+  function viewOperations() {
+    clear(app);
+    var q = new URLSearchParams(location.search);
+    var st = { date: q.get('date') || '', airport: q.get('airport') || '', provider: q.get('provider') || '', cancelled: q.get('cancelled') === '1', find: '', group: true, data: null };
+    var title = h('h1', { text: 'Operations' });
+    var sub = h('p', { class: 'atc-muted', text: 'Every ride of the day, in each airport’s local time. Same columns as the CAT operation sheet.' });
+    var dateIn = h('input', { type: 'date', 'aria-label': 'Day', style: 'width:auto' });
+    var airSel = h('select', { 'aria-label': 'Airport' });
+    var provSel = h('select', { 'aria-label': 'Provider' });
+    var find = h('input', { type: 'search', placeholder: 'Find a traveler, reference or hotel', 'aria-label': 'Find' });
+    var canc = h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: st.cancelled, onchange: function (e) { st.cancelled = e.target.checked; load(); } }), ' Show cancelled');
+    var grp = h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: st.group, onchange: function (e) { st.group = e.target.checked; draw(); } }), ' Group by airport');
+    var sum = h('div', { class: 'ops-sum' });
+    var box = h('div', { class: 'stack' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    function dayBtn(label, fn) { return h('button', { class: 'btn', type: 'button', text: label, onclick: fn }); }
+    var bar = h('div', { class: 'pe-bar ops-bar' },
+      h('div', { class: 'atc-actions' },
+        dayBtn('◀', function () { if (st.data) { st.date = st.data.prev; load(); } }),
+        dayBtn('Today', function () { st.date = ''; load(); }),
+        dayBtn('Tomorrow', function () { st.date = 'tomorrow'; load(); }),
+        dateIn,
+        dayBtn('▶', function () { if (st.data) { st.date = st.data.next; load(); } })),
+      h('div', { class: 'atc-actions' }, airSel, provSel, find, canc, grp,
+        h('button', { class: 'btn', type: 'button', text: 'Download CSV', onclick: csv }),
+        h('button', { class: 'btn', type: 'button', text: 'Print', onclick: function () { window.print(); } })));
+    add(app, [h('div', { class: 'atc-head' }, h('div', null, title, sub)), bar, sum, box]);
+    dateIn.onchange = function () { if (dateIn.value) { st.date = dateIn.value; load(); } };
+    airSel.onchange = function () { st.airport = airSel.value; load(); };
+    provSel.onchange = function () { st.provider = provSel.value; load(); };
+    var ft; find.oninput = function () { clearTimeout(ft); ft = setTimeout(function () { st.find = find.value.trim().toLowerCase(); draw(); }, 200); };
+
+    function keepUrl() {
+      var u = new URLSearchParams();
+      if (st.data) u.set('date', st.data.date);
+      if (st.airport) u.set('airport', st.airport);
+      if (st.provider) u.set('provider', st.provider);
+      if (st.cancelled) u.set('cancelled', '1');
+      history.replaceState({}, '', C.base + 'operations/?' + u.toString());
+    }
+    function load() {
+      clear(box); add(box, h('p', { class: 'atc-muted', text: 'Loading…' }));
+      var u = new URLSearchParams({ date: st.date, airport: st.airport, provider: st.provider, cancelled: st.cancelled ? '1' : '' });
+      api('GET', '/operations?' + u.toString()).then(function (d) {
+        st.data = d; st.date = d.date; dateIn.value = d.date;
+        title.textContent = 'Operations · ' + d.label + (d.date === d.today ? ' (today)' : '');
+        clear(airSel); add(airSel, h('option', { value: '', text: 'All airports' }));
+        Object.keys(d.airports).forEach(function (k) { add(airSel, h('option', { value: k, selected: k === st.airport, text: k + ' (' + d.airports[k] + ')' })); });
+        if (st.airport && !d.airports[st.airport]) add(airSel, h('option', { value: st.airport, selected: true, text: st.airport + ' (0)' }));
+        clear(provSel); add(provSel, h('option', { value: '', text: 'All providers' }));
+        d.parties.forEach(function (p) { add(provSel, h('option', { value: String(p.id), selected: String(p.id) === st.provider, text: p.name })); });
+        keepUrl(); draw();
+      }).catch(fail);
+    }
+    function visible() {
+      if (!st.data) return [];
+      return st.data.rows.filter(function (r) {
+        if (!st.find) return true;
+        return [r.number, r.traveler, r.from, r.to, r.provider, r.flight, r.phone].join(' ').toLowerCase().indexOf(st.find) >= 0;
+      });
+    }
+    function chip(c, t) { return h('span', { class: 'chip ' + c, text: t }); }
+    function row(r, i) {
+      var s = opsStatus[r.status] || ['grey', r.status];
+      var flight = r.flight ? r.flight + (r.flight_at ? ' · ' + r.flight_at : '') : '';
+      return h('tr', { class: 'ops-' + r.status + (r.party_id ? '' : ' ops-nobody') },
+        h('td', { class: 'small atc-muted', text: String(i + 1) }),
+        h('td', null, h('strong', { class: 'ops-time', text: r.time }), h('div', { class: 'small atc-muted', text: r.airport })),
+        h('td', null, h('strong', { text: r.kind }), h('div', { class: 'small atc-muted', text: r.trip + (r.vehicle ? ' · ' + r.vehicle : '') })),
+        h('td', null, r.from, r.kind === 'Departure' && flight ? h('div', { class: 'small atc-muted', text: 'Flight ' + flight }) : null),
+        h('td', null, h('strong', { text: r.traveler }), h('div', { class: 'small' }, r.phone ? h('a', { href: 'tel:' + r.phone.replace(/[^+\d]/g, ''), text: r.phone }) : null)),
+        h('td', { class: 'strong', text: String(r.pax) + (r.children ? ' (' + r.children + ' ch)' : '') }),
+        h('td', null, r.to, r.kind === 'Arrival' && flight ? h('div', { class: 'small atc-muted', text: 'Flight ' + flight }) : null),
+        h('td', null, r.party_id ? h('a', { href: C.base + 'providers/' + r.party_id + '/', 'data-go': 'providers/' + r.party_id, text: r.provider }) : chip('red', 'No provider'),
+          r.pphone ? h('div', { class: 'small atc-muted', text: r.pphone }) : null),
+        h('td', { class: 'small' }, r.driver || h('span', { class: 'atc-muted', text: '–' }), r.unit ? h('div', { class: 'atc-muted', text: r.unit }) : null),
+        h('td', null, chip(s[0], s[1])),
+        h('td', { class: 'small ops-notes', text: r.notes + (r.extras.length ? (r.notes ? ' · ' : '') + 'Extras: ' + r.extras.join(', ') : '') }),
+        h('td', { class: 'small' }, r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid'), r.affiliate ? h('div', { class: 'atc-muted', text: 'Affiliate' }) : null),
+        h('td', { class: 'small', text: r.zone }),
+        h('td', null, bookingLink(r.number)),
+        h('td', { class: 'num', text: cash(r.net) }),
+        h('td', { class: 'num strong', text: cash(r.retail) }));
+    }
+    var head = ['#', 'Time', 'Type', 'From', 'Traveler', 'Pax', 'To', 'Provider', 'Driver · unit', 'Status', 'Notes', 'Payment', 'Zone', 'Reference', 'Provider gets', 'Total'];
+    function table(rows, from) {
+      return h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', { class: 'ops-table' },
+        h('thead', null, h('tr', null, head.map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+        h('tbody', null, rows.length ? rows.map(function (r, i) { return row(r, from + i); }) : h('tr', null, h('td', { colspan: head.length, class: 'atc-muted', text: 'No rides on this day.' }))))));
+    }
+    function draw() {
+      var d = st.data; if (!d) return;
+      var rows = visible();
+      var t = d.totals;
+      clear(sum);
+      add(sum, [chip('blue', t.rides + ' ride' + (t.rides === 1 ? '' : 's')), chip('blue', t.pax + ' pax'),
+        t.no_provider ? chip('red', t.no_provider + ' without provider') : null,
+        t.new ? chip('red', t.new + ' not confirmed') : null, t.seen ? chip('orange', t.seen + ' seen, not confirmed') : null,
+        chip('green', t.accepted + ' confirmed'), t.completed ? chip('grey', t.completed + ' done') : null,
+        h('span', { class: 'small atc-muted', text: 'Total ' + cash(t.retail) + ' · providers ' + cash(t.net) + ' · margin ' + cash(t.retail - t.net) })]);
+      clear(box);
+      if (!st.group || st.airport) { add(box, table(rows, 0)); return; }
+      var by = {}; var order = [];
+      rows.forEach(function (r) { if (!by[r.airport]) { by[r.airport] = []; order.push(r.airport); } by[r.airport].push(r); });
+      order.sort();
+      if (!order.length) add(box, table([], 0));
+      var n = 0;
+      order.forEach(function (k) {
+        by[k].sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
+        add(box, [h('h2', { class: 'ops-air', text: (k || 'No airport') + ' · ' + by[k].length + ' ride' + (by[k].length === 1 ? '' : 's') }), table(by[k], n)]);
+        n += by[k].length;
+      });
+    }
+    function csv() {
+      var rows = visible();
+      if (!rows.length) { toast('No rides to download.'); return; }
+      var cols = [['#', function (r, i) { return i + 1; }], ['Date', function () { return st.data.date; }], ['Time', 'time'], ['Airport', 'airport'], ['Type', 'kind'], ['Trip', 'trip'], ['Vehicle', 'vehicle'],
+        ['From', 'from'], ['Traveler', 'traveler'], ['Phone', 'phone'], ['Email', 'email'], ['Pax', 'pax'], ['Bags', 'bags'], ['To', 'to'], ['Flight', 'flight'], ['Flight time', 'flight_at'],
+        ['Provider', 'provider'], ['Driver', 'driver'], ['Unit', 'unit'], ['Status', function (r) { return (opsStatus[r.status] || [0, r.status])[1]; }], ['Notes', 'notes'],
+        ['Extras', function (r) { return r.extras.join(', '); }], ['Payment', function (r) { return r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid'); }], ['Zone', 'zone'], ['Reference', 'number'],
+        ['Provider gets (USD)', function (r) { return (r.net / 100).toFixed(2); }], ['Total (USD)', function (r) { return (r.retail / 100).toFixed(2); }]];
+      function cell(v) { v = v === null || v === undefined ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+      var lines = [cols.map(function (c) { return cell(c[0]); }).join(',')];
+      rows.forEach(function (r, i) { lines.push(cols.map(function (c) { return cell(typeof c[1] === 'function' ? c[1](r, i) : r[c[1]]); }).join(',')); });
+      var blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      var a = h('a', { href: URL.createObjectURL(blob), download: 'operations-' + st.data.date + (st.airport ? '-' + st.airport : '') + '.csv' });
+      document.body.appendChild(a); a.click(); a.remove();
     }
     load();
   }

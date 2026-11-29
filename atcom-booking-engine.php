@@ -61,6 +61,7 @@ require_once ATC_DIR . 'includes/class-atc-crisp-widget.php';
 require_once ATC_DIR . 'includes/class-atc-media-import.php';
 require_once ATC_DIR . 'includes/class-atc-insights.php';
 require_once ATC_DIR . 'includes/class-atc-today.php';
+require_once ATC_DIR . 'includes/class-atc-operations.php';
 require_once ATC_DIR . 'includes/class-atc-accounting.php';
 require_once ATC_DIR . 'includes/class-atc-estimates.php';
 require_once ATC_DIR . 'includes/class-atc-companies.php';

@@ -287,3 +287,24 @@ tr.click:hover td{background:#FBFAF7}
 .alerts-card ol{margin:6px 0 0;padding-left:20px}
 .alerts-card .row-flat{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .alerts-card h2{margin:0}
+
+/* Operations */
+.ops-bar .atc-actions{flex-wrap:wrap;gap:8px}
+.ops-sum{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 8px}
+.ops-table{font-size:13px}
+.ops-table th{position:sticky;top:0;background:#fff;z-index:1;white-space:nowrap}
+.ops-table td{vertical-align:top}
+.ops-time{font-size:16px}
+.ops-notes{max-width:260px;white-space:normal}
+.ops-table td.num{text-align:right;white-space:nowrap}
+.ops-table tr.ops-new td:first-child,.ops-table tr.ops-nobody td:first-child{box-shadow:inset 4px 0 0 var(--red)}
+.ops-table tr.ops-seen td:first-child{box-shadow:inset 4px 0 0 var(--warnfg)}
+.ops-table tr.ops-accepted td:first-child{box-shadow:inset 4px 0 0 var(--green)}
+.ops-table tr.ops-cancelled{opacity:.55}
+.ops-air{font-size:16px;margin:14px 0 6px}
+@media print{
+  .atc-sidenav,.atc-top,.atc-clocks,.ops-bar,#atc-toast{display:none!important}
+  .atc-shell{display:block}.atc-main{padding:0}
+  .ops-table{font-size:10px}.ops-table th{position:static}
+  .card{box-shadow:none;border:1px solid #ccc;break-inside:auto}
+}

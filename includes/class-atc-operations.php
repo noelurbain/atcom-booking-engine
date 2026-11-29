@@ -1,0 +1,197 @@
+<?php
+/**
+ * Control → Operations: every ride of one day, like CAT's daily operation sheet (Dexter's "OPE" view).
+ * One line per ride ("leg"), in the airport's local time: type (arrival, departure, transfer; one way or
+ * round trip), time, from, traveler and phone, passengers, to and flight, provider, driver and vehicle,
+ * provider status, notes, payment, zone, reference, what the provider gets, extras and total.
+ * A ride belongs to the day of its pickup in the airport's own time zone. Reads only.
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class ATC_Operations {
+
+	private static function t( string $n ): string {
+		return ATC_Schema::table( $n );
+	}
+
+	/** Date in Y-m-d, or today in Cancún time when empty or invalid. */
+	private static function date( string $d ): string {
+		if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $d ) && strtotime( $d . ' 00:00:00 UTC' ) ) {
+			return $d;
+		}
+		$now = new DateTime( 'now', new DateTimeZone( 'America/Cancun' ) );
+		if ( 'tomorrow' === $d ) {
+			$now->modify( '+1 day' );
+		}
+		return $now->format( 'Y-m-d' );
+	}
+
+	public static function day( array $q ): array {
+		global $wpdb;
+		$date    = self::date( (string) ( $q['date'] ?? '' ) );
+		$iata    = strtoupper( preg_replace( '/[^A-Za-z]/', '', (string) ( $q['airport'] ?? '' ) ) );
+		$party   = (int) ( $q['provider'] ?? 0 );
+		$all     = ! empty( $q['cancelled'] );
+		// Every time zone is between UTC-12 and UTC+14: the UTC window covers the local day anywhere.
+		$from = gmdate( 'Y-m-d H:i:s', strtotime( $date . ' 00:00:00 UTC' ) - 15 * HOUR_IN_SECONDS );
+		$to   = gmdate( 'Y-m-d H:i:s', strtotime( $date . ' 23:59:59 UTC' ) + 13 * HOUR_IN_SECONDS );
+
+		$b = self::t( 'bookings' );
+		$l = self::t( 'booking_legs' );
+		$p = self::t( 'parties' );
+		$s = self::t( 'services' );
+		$z = self::t( 'zones' );
+		$a = self::t( 'airports' );
+		$v = self::t( 'vehicle_types' );
+		$dr = self::t( 'drivers' );
+		$vh = self::t( 'vehicles' );
+
+		$where  = 'l.pickup_at BETWEEN %s AND %s';
+		$args   = array( $from, $to );
+		$where .= $all ? " AND b.status <> 'held'" : " AND b.status IN ('confirmed','completed') AND l.status NOT IN ('cancelled','held')";
+		if ( $party ) {
+			$where .= ' AND l.party_id = %d';
+			$args[] = $party;
+		}
+		$sql = "SELECT l.*, b.number, b.status bstatus, b.trip_type, b.channel, b.affiliate_id, b.first_name, b.last_name, b.email, b.phone,
+				b.adults, b.children, b.total_cents btotal, b.currency, b.snapshot,
+				p.name provider, p.phone pphone, v.name vehicle, z.name zone, z.provider_name zone_public,
+				a.iata, a.timezone, dr.name driver, dr.phone dphone, vh.make_model, vh.plate
+			FROM {$l} l JOIN {$b} b ON b.id = l.booking_id
+			LEFT JOIN {$p} p ON p.id = l.party_id
+			LEFT JOIN {$s} s ON s.id = l.service_id LEFT JOIN {$v} v ON v.id = s.vehicle_type_id
+			LEFT JOIN {$z} z ON z.id = l.zone_id
+			LEFT JOIN {$a} a ON a.id = COALESCE(s.airport_id, z.airport_id)
+			LEFT JOIN {$dr} dr ON dr.id = l.driver_id
+			LEFT JOIN {$vh} vh ON vh.id = l.vehicle_id
+			WHERE {$where} ORDER BY l.pickup_at";
+		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $args ), ARRAY_A ); // phpcs:ignore
+
+		// Extras per ride (or per booking when not tied to one ride).
+		$ids    = array_unique( array_map( static fn( $r ) => (int) $r['booking_id'], $rows ) );
+		$extras = array();
+		if ( $ids ) {
+			$x = self::t( 'booking_extras' );
+			foreach ( $wpdb->get_results( 'SELECT booking_id, leg_id, name, qty, retail_cents, provider_cents FROM ' . $x . ' WHERE booking_id IN (' . implode( ',', $ids ) . ')', ARRAY_A ) as $e ) { // phpcs:ignore
+				$extras[ (int) $e['booking_id'] ][] = $e;
+			}
+		}
+		$legs_per = array();
+		foreach ( $rows as $r ) {
+			$legs_per[ (int) $r['booking_id'] ] = ( $legs_per[ (int) $r['booking_id'] ] ?? 0 ) + 1;
+		}
+
+		$out      = array();
+		$airports = array();
+		$parties  = array();
+		foreach ( $rows as $r ) {
+			$snap = json_decode( (string) $r['snapshot'], true ) ?: array();
+			$tz   = (string) ( $r['timezone'] ?: ( $snap['timezone'] ?? 'UTC' ) );
+			try {
+				$d = new DateTime( $r['pickup_at'], new DateTimeZone( 'UTC' ) );
+				$d->setTimezone( new DateTimeZone( $tz ?: 'UTC' ) );
+			} catch ( Exception $e ) {
+				continue;
+			}
+			if ( $d->format( 'Y-m-d' ) !== $date ) {
+				continue;
+			}
+			$code = (string) ( $r['iata'] ?: ( $snap['iata'] ?? '' ) );
+			if ( $code ) {
+				$airports[ $code ] = ( $airports[ $code ] ?? 0 ) + 1;
+			}
+			if ( $iata && $code !== $iata ) {
+				continue;
+			}
+			if ( (int) $r['party_id'] ) {
+				$parties[ (int) $r['party_id'] ] = (string) $r['provider'];
+			}
+			$x   = array();
+			$xr  = 0;
+			$xp  = 0;
+			foreach ( $extras[ (int) $r['booking_id'] ] ?? array() as $e ) {
+				if ( (int) $e['leg_id'] && (int) $e['leg_id'] !== (int) $r['id'] ) {
+					continue;
+				}
+				$x[] = ( (int) $e['qty'] > 1 ? (int) $e['qty'] . ' × ' : '' ) . $e['name'];
+				$xr += (int) $e['retail_cents'] * max( 1, (int) $e['qty'] );
+				$xp += (int) $e['provider_cents'] * max( 1, (int) $e['qty'] );
+			}
+			$dir   = (string) $r['direction'];
+			$kind  = 'arrival' === $dir ? 'Arrival' : ( 'departure' === $dir ? 'Departure' : 'Transfer' );
+			$det   = (array) ( $snap['details'] ?? array() );
+			$notes = trim( (string) $r['notes'] );
+			if ( '' === $notes && ! empty( $det['notes'] ) ) {
+				$notes = (string) $det['notes'];
+			}
+			$state = (string) $r['status'];
+			if ( 'cancelled' === $r['bstatus'] ) {
+				$state = 'cancelled';
+			} elseif ( 'new' === $state && $r['acknowledged_at'] ) {
+				$state = 'seen';
+			}
+			$out[] = array(
+				'leg_id'    => (int) $r['id'],
+				'number'    => (string) $r['number'],
+				'time'      => $d->format( 'H:i' ),
+				'utc'       => (string) $r['pickup_at'],
+				'airport'   => $code,
+				'kind'      => $kind,
+				'trip'      => 'round_trip' === $r['trip_type'] ? 'RT' : 'OW',
+				'from'      => (string) $r['from_place'],
+				'to'        => (string) $r['to_place'],
+				'flight'    => trim( (string) $r['flight_airline'] . ' ' . (string) $r['flight_number'] ),
+				'flight_at' => $r['flight_time'] ? substr( (string) $r['flight_time'], 0, 5 ) : '',
+				'traveler'  => trim( $r['first_name'] . ' ' . $r['last_name'] ),
+				'phone'     => (string) $r['phone'],
+				'email'     => (string) $r['email'],
+				'pax'       => (int) $r['adults'] + (int) $r['children'],
+				'children'  => (int) $r['children'],
+				'bags'      => (int) $r['suitcases'] + (int) $r['carry_ons'],
+				'vehicle'   => (string) ( $r['vehicle'] ?: ( $snap['vehicle'] ?? '' ) ),
+				'party_id'  => (int) $r['party_id'],
+				'provider'  => (string) ( $r['provider'] ?: '' ),
+				'pphone'    => (string) $r['pphone'],
+				'driver'    => trim( (string) $r['driver'] . ( $r['dphone'] ? ' · ' . $r['dphone'] : '' ) ),
+				'unit'      => trim( (string) $r['make_model'] . ( $r['plate'] ? ' · ' . $r['plate'] : '' ) ),
+				'status'    => $state,
+				'notes'     => $notes,
+				'paid'      => in_array( $r['bstatus'], array( 'confirmed', 'completed' ), true ),
+				'legacy'    => ! empty( $snap['legacy'] ),
+				'channel'   => (string) $r['channel'],
+				'affiliate' => (int) $r['affiliate_id'],
+				'zone'      => (string) ( $r['zone_public'] ?: ( $r['zone'] ?: ( $snap['zone'] ?? '' ) ) ),
+				'retail'    => (int) $r['retail_cents'] + $xr,
+				'net'       => (int) $r['provider_cents'] + $xp,
+				'extras'    => $x,
+			);
+		}
+
+		$count = static fn( string $k ) => count( array_filter( $out, static fn( $r ) => $r['status'] === $k ) );
+		ksort( $airports );
+		asort( $parties );
+		$local = new DateTime( $date . ' 12:00:00' );
+		return array(
+			'date'     => $date,
+			'label'    => $local->format( 'l j F Y' ),
+			'prev'     => gmdate( 'Y-m-d', strtotime( $date . ' 12:00:00 UTC' ) - DAY_IN_SECONDS ),
+			'next'     => gmdate( 'Y-m-d', strtotime( $date . ' 12:00:00 UTC' ) + DAY_IN_SECONDS ),
+			'today'    => self::date( '' ),
+			'rows'     => $out,
+			'airports' => $airports,
+			'parties'  => array_map( static fn( $id, $n ) => array( 'id' => $id, 'name' => $n ), array_keys( $parties ), array_values( $parties ) ),
+			'totals'   => array(
+				'rides'      => count( $out ),
+				'pax'        => array_sum( array_column( $out, 'pax' ) ),
+				'retail'     => array_sum( array_column( $out, 'retail' ) ),
+				'net'        => array_sum( array_column( $out, 'net' ) ),
+				'new'        => $count( 'new' ),
+				'seen'       => $count( 'seen' ),
+				'accepted'   => $count( 'accepted' ),
+				'completed'  => $count( 'completed' ),
+				'no_provider'=> count( array_filter( $out, static fn( $r ) => ! $r['party_id'] ) ),
+			),
+		);
+	}
+}

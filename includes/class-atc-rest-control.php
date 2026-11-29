@@ -127,6 +127,7 @@ final class ATC_REST_Control {
 
 		// Insights and the money report.
 		self::route( '/today', array( 'GET' => static fn() => rest_ensure_response( ATC_Today::data() ) ) );
+		self::route( '/operations', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Operations::day( $r->get_query_params() ) ) ) );
 		self::route( '/providers/(?P<id>\\d+)/bounced', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Today::mark_bounced( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/insights', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Insights::report( $r->get_query_params() ) ) ) );
 		self::route( '/insights/base', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? self::out( ATC_Insights::save_base( (int) ( self::body( $r )['base'] ?? 0 ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can change it.', array( 'status' => 403 ) ) ) );
