@@ -264,6 +264,8 @@ final class ATC_Affiliates {
 			}
 		}
 		$host = $site ? (string) wp_parse_url( $site, PHP_URL_HOST ) : '';
+		// Affiliates sign up on their own: approved at once unless the application looks like spam.
+		$spam = self::spam_reason( $name, $email, $site, implode( ' ', $about ) );
 		$wpdb->insert(
 			$pt,
 			array(
@@ -275,16 +277,49 @@ final class ATC_Affiliates {
 				'about'        => $about ? implode( "\n", $about ) : null,
 				'ref_code'     => self::new_code(),
 				'parent_id'    => $parent ? (int) $parent['id'] : null,
-				'status'       => 'pending',
+				'status'       => $spam ? 'pending' : 'live',
 				'created_at'   => self::now(),
 				'updated_at'   => self::now(),
 			)
 		);
 		$id = (int) $wpdb->insert_id;
 		if ( $id ) {
-			ATC_Install::log( 'party', $id, 'applied', array( 'type' => 'affiliate', 'invited_by' => $parent ? (int) $parent['id'] : 0 ) );
+			ATC_Install::log( 'party', $id, 'applied', array( 'type' => 'affiliate', 'invited_by' => $parent ? (int) $parent['id'] : 0, 'spam' => $spam ) );
+			$link = home_url( '/control/affiliates/' . $id . '/' );
+			if ( '' === $spam ) {
+				$sent = self::invite( $id );
+				ATC_Partner::mail_team( 'Affiliate live: ' . $name, $name . ' (' . $email . ( $site ? ', ' . $site : '' ) . ") signed up as an affiliate and was approved automatically" . ( is_wp_error( $sent ) ? ', but the welcome email failed: ' . $sent->get_error_message() : '; they got their welcome email' ) . ".\n\nPause or decline them in Control if they don't fit: " . $link );
+			} else {
+				ATC_Partner::mail_team( 'Affiliate to check: ' . $name, $name . ' (' . $email . ") signed up as an affiliate but was not approved automatically: " . $spam . ".\n\nApprove or decline in Control: " . $link );
+			}
 		}
 		return $id;
+	}
+
+	/** Why an affiliate application looks like spam ('' when it looks fine). */
+	public static function spam_reason( string $name, string $email, string $site, string $about ): string {
+		$domain = strtolower( (string) substr( strrchr( $email, '@' ), 1 ) );
+		$throw  = array( 'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'sharklasers.com', '10minutemail.com', 'temp-mail.org', 'tempmail.com', 'yopmail.com', 'trashmail.com', 'getnada.com', 'maildrop.cc', 'dispostable.com', 'mintemail.com', 'fakeinbox.com', 'throwawaymail.com', 'emailondeck.com', 'mohmal.com' );
+		if ( in_array( $domain, $throw, true ) ) {
+			return 'throwaway email address (' . $domain . ')';
+		}
+		if ( function_exists( 'checkdnsrr' ) && ! checkdnsrr( $domain, 'MX' ) && ! checkdnsrr( $domain, 'A' ) ) {
+			return 'the email domain ' . $domain . ' does not receive mail';
+		}
+		if ( preg_match( '#https?://|www\.|\.(ru|xyz|top|click|loan)\b#i', $name ) ) {
+			return 'a link in the name';
+		}
+		if ( preg_match_all( '#https?://#i', $about ) > 1 || preg_match( '/\b(casino|viagra|crypto|forex|loan|seo services|backlinks?|guest post)\b/i', $name . ' ' . $about . ' ' . $site ) ) {
+			return 'spam words or links in the application';
+		}
+		$host = $site ? strtolower( (string) wp_parse_url( $site, PHP_URL_HOST ) ) : '';
+		if ( $host && false !== strpos( $host, (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ) {
+			return 'our own site as their website';
+		}
+		if ( mb_strlen( $name ) < 2 || preg_match( '/^[^aeiouy\s]{6,}$/i', $name ) ) {
+			return 'the name looks made up';
+		}
+		return '';
 	}
 
 	/* ---------- Our team ---------- */
