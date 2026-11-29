@@ -29,7 +29,10 @@ final class ATC_Bookings {
 	/** What the list and the detail call each status. */
 	public static function status_label( string $status, array $snap ): array {
 		if ( 'cancelled' === $status ) {
-			return array( 'grey', 'refunded' === ( $snap['payment'] ?? '' ) ? 'Cancelled, refunded' : 'Cancelled' );
+			return array( 'grey', 'refunded' === ( $snap['payment'] ?? '' ) ? 'Cancelled, refunded' : ( 'released' === ( $snap['payment'] ?? '' ) ? 'Cancelled, hold released' : 'Cancelled' ) );
+		}
+		if ( 'confirmed' === $status && 'authorized' === ( $snap['payment'] ?? '' ) ) {
+			return array( 'orange', 'Card on hold · find a provider' );
 		}
 		if ( 'held' === $status ) {
 			return array( 'orange', 'Not paid' );
@@ -256,6 +259,9 @@ final class ATC_Bookings {
 				'method'   => (string) ( $snap['method'] ?? '' ),
 				'stripe'   => (string) $b['stripe_payment_intent'],
 				'refunded' => (int) ( $snap['refunded'] ?? 0 ),
+				'hold'     => 'authorized' === ( $snap['payment'] ?? '' ) && ! empty( $snap['hold_until'] ) ? ATC_Search::local( gmdate( 'Y-m-d H:i:s', (int) $snap['hold_until'] - ATC_Estimates::RELEASE ), 'Europe/Paris' ) . ' (Paris)' : '',
+				'estimate' => ! empty( $snap['estimate'] ),
+				'quote'    => (string) ( $snap['estimate_quote'] ?? '' ),
 			),
 			'source'   => array(
 				'site'      => $legacy ? 'airporttransportation.com (old site)' : (string) ( $snap['site'] ?? '' ),
@@ -271,7 +277,7 @@ final class ATC_Bookings {
 			'extras'   => ATC_Extras::lines( (int) $b['id'] ),
 			'tickets'  => ATC_Tickets::list( array( 'status' => 'all', 'booking_id' => (int) $b['id'] ) )['tickets'],
 			'actions'  => array(
-				'refund_left'  => $paid && ! $legacy && $b['stripe_payment_intent'] ? $total - (int) ( $snap['refunded'] ?? 0 ) : 0,
+				'refund_left'  => $paid && ! $legacy && $b['stripe_payment_intent'] && 'authorized' !== ( $snap['payment'] ?? '' ) ? $total - (int) ( $snap['refunded'] ?? 0 ) : 0,
 				'can_cancel'   => 'confirmed' === $b['status'] && ! $legacy,
 				'can_resend'   => $paid && ! $legacy,
 				'code_tries'   => (int) $b['service_code_attempts'],

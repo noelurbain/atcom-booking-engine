@@ -136,6 +136,67 @@ class ATC_Quotes {
 		return rest_ensure_response( array( 'ok' => true, 'number' => $number ) );
 	}
 
+	/**
+	 * A booking made at an estimated price becomes a price request to the companies at that airport
+	 * (no email to the traveler: they already booked). Returns the request number, or ''.
+	 */
+	public static function from_booking( array $b ): string {
+		global $wpdb;
+		$s    = $b['snap'];
+		$q    = (array) ( $s['search'] ?? array() );
+		$d    = (array) ( $s['details'] ?? array() );
+		$arr  = ATC_Checkout::leg( $b, 'arrival' );
+		$ret  = ATC_Checkout::leg( $b, 'departure' );
+		$tz   = (string) ( $s['timezone'] ?? 'UTC' );
+		$first = $arr ?: $ret;
+		$date = $first && $first['pickup_at'] ? ATC_Search::local( $first['pickup_at'], $tz, 'Y-m-d' ) : (string) ( $q['date'] ?? '' );
+		$time = $first && $first['pickup_at'] ? ATC_Search::local( $first['pickup_at'], $tz, 'H:i' ) : (string) ( $q['time'] ?? '' );
+		$pay  = (int) round( (int) $b['total_cents'] * ATC_Estimates::SHARE );
+		$number = self::new_number();
+		$ok     = $wpdb->insert(
+			self::t(),
+			array(
+				'number'        => $number,
+				'status'        => 'new',
+				'airport_id'    => (int) ( $s['airport_id'] ?? 0 ) ?: null,
+				'airport_label' => mb_substr( (string) ( $s['airport'] ?? '' ), 0, 190 ),
+				'reason'        => 'estimate',
+				'dir'           => 'to_airport' === ( $q['dir'] ?? '' ) ? 'to_airport' : 'from_airport',
+				'place'         => mb_substr( (string) ( $s['to'] ?? '' ), 0, 255 ),
+				'lat'           => isset( $q['lat'] ) && is_numeric( $q['lat'] ) ? (float) $q['lat'] : null,
+				'lng'           => isset( $q['lng'] ) && is_numeric( $q['lng'] ) ? (float) $q['lng'] : null,
+				'pickup_date'   => preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ? $date : null,
+				'pickup_time'   => preg_match( '/^\d{1,2}:\d{2}$/', $time ) ? $time : '',
+				'return_date'   => $arr && $ret && $ret['pickup_at'] ? ATC_Search::local( $ret['pickup_at'], $tz, 'Y-m-d' ) : null,
+				'adults'        => (int) $b['adults'],
+				'children'      => (int) $b['children'],
+				'bags'          => (int) ( $d['suitcases'] ?? 0 ),
+				'flight'        => mb_substr( trim( (string) ( $first['flight_airline'] ?? '' ) . ' ' . (string) ( $first['flight_number'] ?? '' ) ), 0, 60 ),
+				'name'          => trim( $b['first_name'] . ' ' . $b['last_name'] ),
+				'email'         => (string) $b['email'],
+				'phone'         => (string) $b['phone'],
+				'notes'         => mb_substr( trim( 'Vehicle: ' . ( $s['vehicle'] ?? '' ) . '. ' . (string) ( $first['notes'] ?? '' ) ), 0, 1500 ),
+				'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'booking' => $b['number'], 'pay_up_to' => $pay ) ),
+				'created_at'    => self::now(),
+				'updated_at'    => self::now(),
+			)
+		);
+		if ( ! $ok ) {
+			return '';
+		}
+		$quote = self::get_by_number( $number );
+		$asked = self::ask_providers( $quote );
+		self::mail_team_new( $quote, $asked );
+		ATC_Install::log( 'quote', (int) $quote['id'], 'created', array( 'asked' => count( $asked ), 'booking' => $b['number'] ) );
+		return $number;
+	}
+
+	/** The estimated-price booking was released or cancelled: its request is closed. */
+	public static function close_for_booking( string $booking, string $status = 'closed' ): void {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t() . ' SET status = %s, updated_at = %s WHERE reason = \'estimate\' AND snapshot LIKE %s', 'won' === $status ? 'won' : 'closed', self::now(), '%"booking":"' . $wpdb->esc_like( $booking ) . '"%' ) ); // phpcs:ignore
+	}
+
 	private static function new_number(): string {
 		global $wpdb;
 		do {
@@ -280,7 +341,9 @@ class ATC_Quotes {
 
 	private static function mail_provider_request( array $q, array $c ): bool {
 		$body = ATC_Mail::p( 'Hello ' . esc_html( $c['name'] ) . ',' )
-			. ATC_Mail::p( 'A traveler asked us for a private transfer at <strong>' . esc_html( $q['airport_label'] ) . '</strong>. Can you do it, and at what price?' )
+			. ( 'estimate' === $q['reason'] && ! empty( $q['snap']['pay_up_to'] )
+				? ATC_Mail::p( 'A traveler has <strong>already booked</strong> a private transfer at <strong>' . esc_html( $q['airport_label'] ) . '</strong> and we need a company to do it. We can pay up to <strong>' . esc_html( ATC_Book::money( (int) $q['snap']['pay_up_to'] ) ) . '</strong>. Can you do it, and at what price?' )
+				: ATC_Mail::p( 'A traveler asked us for a private transfer at <strong>' . esc_html( $q['airport_label'] ) . '</strong>. Can you do it, and at what price?' ) )
 			. ATC_Mail::table( self::trip_rows( $q, true ) )
 			. ATC_Mail::p( 'Send your price (the amount you receive, in USD) with the button below. It takes one minute. If you can’t do it, just ignore this email.' )
 			. ATC_Mail::p( empty( $c['party_id'] ) ? 'Joining Airport Transportation is free: once you sign up and add your prices, travelers book you directly.' : 'Tip: add prices for this area in your portal so travelers can book you directly next time.' )
@@ -369,6 +432,8 @@ class ATC_Quotes {
 				'asked'    => array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', (array) $q['snap']['asked'] ),
 				'offers'   => array_values( array_map( static fn( $o ) => $o + array( 'retail' => self::retail( (float) $o['amount'] ) ), (array) $q['snap']['offers'] ) ),
 				'sent'     => $q['snap']['sent'] ?? null,
+				'booking'  => (string) ( $q['snap']['booking'] ?? '' ),
+				'pay_up_to' => (int) ( $q['snap']['pay_up_to'] ?? 0 ),
 			);
 		}
 		return rest_ensure_response( array( 'quotes' => $out ) );

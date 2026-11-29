@@ -379,7 +379,11 @@ final class ATC_Book {
 								<h2><?php echo esc_html( $o['name'] ); ?></h2>
 								<span class="ab-muted">Up to <?php echo (int) $o['max_passengers']; ?> passengers · <?php echo (int) $o['max_bags']; ?> bags</span>
 								<span>Private · Flight monitored · <?php echo (int) $o['free_wait']; ?> min free waiting · Free cancellation up to <?php echo (int) $free; ?> h</span>
+								<?php if ( ! empty( $o['estimate'] ) ) : ?>
+									<span class="ab-by">by a local partner we confirm within 24 hours · your card is only charged once your driver is confirmed</span>
+								<?php else : ?>
 								<span class="ab-by">by <?php echo esc_html( $o['provider'] ); ?><?php echo null !== $o['rating'] ? ' · ' . self::stars( $o['rating'], $o['reviews'] ) : ''; // phpcs:ignore -- escaped in stars(). ?></span>
+								<?php endif; ?>
 							</div>
 							<div class="ab-price">
 								<small><?php echo $round ? 'Round trip, total' : 'One way, total'; ?></small>
@@ -847,8 +851,13 @@ final class ATC_Book {
 						</div>
 						<label class="ab-check"><input type="checkbox" name="agree" required data-ab-agree> <span>I agree to the <a href="<?php echo esc_url( home_url( '/reservation-policies/' ) ); ?>" target="_blank" rel="noopener" data-ab-policy="reservation-policies">reservation policies</a> and the <a href="<?php echo esc_url( home_url( '/privacy-policy/' ) ); ?>" target="_blank" rel="noopener" data-ab-policy="privacy-policy">privacy policy</a>.</span></label>
 						<div class="ab-alert" role="alert" hidden data-ab-error></div>
+						<?php if ( ATC_Estimates::is_booking( $b ) ) : ?>
+							<button type="submit" class="ab-btn is-accent is-block ab-paybtn" data-ab-submit disabled>Book for <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></button>
+							<p class="ab-muted ab-center">Your card is only held, not charged. We confirm your local driver within 24 hours and charge it then. If we can’t, we release the hold and you pay nothing.</p>
+						<?php else : ?>
 						<button type="submit" class="ab-btn is-accent is-block ab-paybtn" data-ab-submit disabled>Pay <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?> and book</button>
 						<p class="ab-muted ab-center">You get your confirmation by email right away.</p>
+						<?php endif; ?>
 					</section>
 				</form>
 				<?php if ( ATC_Affiliates::can_send_link( $b ) ) : ?>
@@ -916,6 +925,17 @@ final class ATC_Book {
 					<div class="ab-band is-off">
 						<h1 class="ab-h1">This booking is cancelled.</h1>
 						<p>Reservation <strong><?php echo esc_html( $b['number'] ); ?></strong> was cancelled.</p>
+					</div>
+				<?php elseif ( ATC_Estimates::on_hold( $b ) ) : ?>
+					<div class="ab-band">
+						<div class="ab-bandtop">
+							<div>
+								<span class="ab-pill">Booked · confirming your driver</span>
+								<h1 class="ab-h1">We’re confirming your driver.</h1>
+							</div>
+						</div>
+						<p>Reservation <strong><?php echo esc_html( $b['number'] ); ?></strong> is received. Within 24 hours we confirm the local company that drives you and email <strong><?php echo esc_html( $b['email'] ); ?></strong> their details and your voucher.</p>
+						<p>Your card is <strong>on hold for <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?>, not charged</strong>. We charge it only when your driver is confirmed. If we can’t confirm one, we release the hold and you pay nothing.</p>
 					</div>
 				<?php else : ?>
 					<div class="ab-band">

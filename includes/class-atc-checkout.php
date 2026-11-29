@@ -537,6 +537,9 @@ final class ATC_Checkout {
 	public static function provider( array $b ): ?array {
 		global $wpdb;
 		$pid = (int) ( $b['legs'][0]['party_id'] ?? 0 );
+		if ( ATC_Estimates::is( $pid ) ) {
+			return null; // estimated price: the real provider is not chosen yet
+		}
 		return $pid ? $wpdb->get_row( $wpdb->prepare( 'SELECT id, name, phone, email, rating_avg, rating_count FROM ' . self::t( 'parties' ) . ' WHERE id = %d', $pid ), ARRAY_A ) : null;
 	}
 
@@ -601,11 +604,16 @@ final class ATC_Checkout {
 				}
 				return $pi;
 			}
-			if ( ! is_wp_error( $pi ) && in_array( $pi['status'], array( 'succeeded', 'processing' ), true ) ) {
+			if ( ! is_wp_error( $pi ) && in_array( $pi['status'], array( 'succeeded', 'processing', 'requires_capture' ), true ) ) {
 				return $pi;
 			}
 		}
 		$body['automatic_payment_methods'] = array( 'enabled' => 'true' );
+		// Estimated price: only hold the card; it is charged when our team gives the ride to a provider.
+		if ( ATC_Estimates::is_booking( $b ) ) {
+			$body['capture_method']       = 'manual';
+			$body['metadata']['estimate'] = '1';
+		}
 		$pi = self::stripe( 'POST', 'payment_intents', $body );
 		if ( ! is_wp_error( $pi ) ) {
 			$wpdb->update( self::t( 'bookings' ), array( 'stripe_payment_intent' => $pi['id'] ), array( 'id' => (int) $b['id'] ) );
@@ -623,6 +631,11 @@ final class ATC_Checkout {
 			return 'held';
 		}
 		if ( 'succeeded' === $pi['status'] && (int) $pi['amount_received'] >= (int) $b['total_cents'] ) {
+			self::mark_paid( $b, $pi );
+			return 'confirmed';
+		}
+		// The card is held (estimated price): the booking stands, the charge comes later.
+		if ( 'requires_capture' === $pi['status'] && (int) ( $pi['amount_capturable'] ?? 0 ) >= (int) $b['total_cents'] ) {
 			self::mark_paid( $b, $pi );
 			return 'confirmed';
 		}
@@ -646,6 +659,13 @@ final class ATC_Checkout {
 		$snap = $b['snap'];
 		unset( $snap['step'] );
 		$snap['payment'] = 'paid';
+		if ( 'requires_capture' === ( $pi['status'] ?? '' ) ) {
+			// Held, not charged: Stripe says until when we can charge it (about 7 days).
+			$snap['payment']    = 'authorized';
+			$snap['estimate']   = true;
+			$before             = (int) ( $pi['latest_charge']['payment_method_details']['card']['capture_before'] ?? 0 );
+			$snap['hold_until'] = $before ?: time() + 6 * DAY_IN_SECONDS;
+		}
 		$snap['method']  = $card ? 'card' : (string) ( $pi['payment_method_types'][0] ?? 'card' );
 		$snap['card']    = $card ? array( 'brand' => $card['brand'] ?? '', 'last4' => $card['last4'] ?? '' ) : null;
 		$snap['paid_at'] = self::now();
@@ -670,7 +690,7 @@ final class ATC_Checkout {
 		$prov += ATC_Extras::on_paid( $b );
 		$aff = ATC_Affiliates::on_paid( $b );
 		$wpdb->insert( $l, array( 'booking_id' => (int) $b['id'], 'party_id' => null, 'role' => 'platform', 'amount_cents' => (int) $b['total_cents'] - $prov - $aff, 'currency' => 'USD', 'status' => 'pending', 'service_month' => $month, 'note' => 'Before Stripe fees', 'created_at' => self::now(), 'updated_at' => self::now() ) );
-		ATC_Install::log( 'booking', (int) $b['id'], 'paid', array( 'amount' => (int) $pi['amount_received'], 'payment_intent' => $pi['id'] ) );
+		ATC_Install::log( 'booking', (int) $b['id'], 'authorized' === $snap['payment'] ? 'card_held' : 'paid', array( 'amount' => (int) ( $pi['amount_received'] ?: ( $pi['amount_capturable'] ?? 0 ) ), 'payment_intent' => $pi['id'] ) );
 		do_action( 'atc_booking_confirmed', (int) $b['id'] );
 	}
 
@@ -705,6 +725,13 @@ final class ATC_Checkout {
 		$event = json_decode( $payload, true );
 		$obj   = $event['data']['object'] ?? array();
 		switch ( $event['type'] ?? '' ) {
+			case 'payment_intent.amount_capturable_updated':
+				// An estimated-price booking: the card is held.
+				$b = self::find( '', 0, (string) ( $obj['id'] ?? '' ) );
+				if ( $b && 'held' === $b['status'] ) {
+					self::sync_payment( $b );
+				}
+				break;
 			case 'payment_intent.succeeded':
 				if ( 'rebook' === ( $obj['metadata']['kind'] ?? '' ) ) {
 					$b = self::find( '', (int) ( $obj['metadata']['booking_id'] ?? 0 ) );

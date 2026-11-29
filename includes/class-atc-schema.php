@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates',
 		);
 	}
 
@@ -562,6 +562,20 @@ final class ATC_Schema {
   PRIMARY KEY  (id),
   KEY spent_on (spent_on),
   KEY source_id (source_id)
+) $c;";
+
+		// Market prices we found online for a destination and vehicle, where no provider sells yet (sold at market + 25%).
+		$sql[] = "CREATE TABLE {$p}estimates (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  zone_id bigint(20) unsigned NOT NULL,
+  vehicle_type_id bigint(20) unsigned NOT NULL,
+  market_cents bigint(20) NOT NULL DEFAULT 0,
+  round_trip_cents bigint(20) NULL,
+  source varchar(255) NOT NULL DEFAULT '',
+  updated_by bigint(20) unsigned NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY zone_vehicle (zone_id,vehicle_type_id)
 ) $c;";
 
 		// Quote requests: a traveler asks for a price where nothing can be booked online yet.

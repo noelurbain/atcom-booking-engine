@@ -190,6 +190,11 @@ final class ATC_Manage {
 		if ( ! self::can_cancel( $b ) ) {
 			return new WP_Error( 'atc_closed', 'Free cancellation has ended for this booking, so it can’t be cancelled online.', array( 'status' => 409 ) );
 		}
+		if ( ATC_Estimates::on_hold( $b ) ) {
+			// Estimated price, card only held: release it, nothing to refund.
+			$r = ATC_Estimates::release( $b, 'Cancelled by the traveler', false );
+			return is_wp_error( $r ) ? new WP_Error( 'atc_refund', 'We could not cancel just now. Nothing was changed; please try again in a few minutes.', array( 'status' => 502 ) ) : array( 'cancelled' => true, 'refund' => 0 );
+		}
 		$refund = 0;
 		if ( ! empty( $b['stripe_payment_intent'] ) ) {
 			$r = ATC_Checkout::stripe( 'POST', 'refunds', array( 'payment_intent' => $b['stripe_payment_intent'], 'reason' => 'requested_by_customer', 'metadata' => array( 'booking' => $b['number'] ) ) );

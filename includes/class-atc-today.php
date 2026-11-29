@@ -113,11 +113,11 @@ final class ATC_Today {
 			$in48 = strtotime( $r['pickup_at'] . ' UTC' ) <= $now + 2 * DAY_IN_SECONDS;
 			if ( $in48 && ( ! $pid || 'new' === $r['status'] ) ) {
 				$x           = $ride( $r );
-				$x['why']    = $pid ? 'Not confirmed by the provider' : 'No provider';
+				$x['why']    = ATC_Estimates::is( $pid ) ? 'Estimated price: no provider yet' : ( $pid ? 'Not confirmed by the provider' : 'No provider' );
 				$unconfirmed[] = $x;
 			}
-			if ( ! $pid ) {
-				continue;
+			if ( ! $pid || ATC_Estimates::is( $pid ) ) {
+				continue; // estimated-price rides have their own list
 			}
 			if ( ! isset( $state_cache[ $pid ] ) ) {
 				$why = array();
@@ -221,12 +221,14 @@ final class ATC_Today {
 		$legacy_t = self::t( 'legacy' );
 		$signups  = $wpdb->get_results( "SELECT p.id, p.name, p.country, p.created_at FROM {$p} p WHERE p.type = 'provider' AND p.status = 'pending' AND p.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 14 DAY) AND NOT EXISTS (SELECT 1 FROM {$legacy_t} g WHERE g.object_type = 'party' AND g.new_id = p.id) ORDER BY p.created_at DESC LIMIT 10", ARRAY_A ); // phpcs:ignore
 
-		$count = count( $unconfirmed ) + count( $reach ) + ( $pending ? 1 : 0 ) + count( $expiring ) + count( $tickets ) + ( $payout ? 1 : 0 );
+		$estimates = ATC_Estimates::waiting();
+		$count = count( $unconfirmed ) + count( $reach ) + ( $pending ? 1 : 0 ) + count( $expiring ) + count( $tickets ) + ( $payout ? 1 : 0 ) + count( $estimates );
 
 		return array(
 			'now'         => self::local( $nowsql, 'Europe/Paris', 'l j F, H:i' ) . ' (Paris)',
 			'count'       => $count,
 			'unconfirmed' => $unconfirmed,
+			'estimates'   => $estimates,
 			'reach'       => $reach,
 			'documents'   => array( 'pending' => $pending, 'expiring' => $expiring, 'missing' => array_slice( $missing, 0, 25 ), 'missing_total' => count( $missing ) ),
 			'tickets'     => $tickets,

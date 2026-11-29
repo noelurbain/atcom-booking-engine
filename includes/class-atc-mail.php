@@ -340,7 +340,8 @@ final class ATC_Mail {
 
 	private static function provider_party( array $b ): ?array {
 		$pid = (int) ( $b['legs'][0]['party_id'] ?? 0 );
-		return $pid ? ATC_Catalog::party( $pid ) : null;
+		// The Local partner (estimated prices) is us: no provider emails for it.
+		return $pid && ! ATC_Estimates::is( $pid ) ? ATC_Catalog::party( $pid ) : null;
 	}
 
 	/* ---------- The emails ---------- */
@@ -357,6 +358,10 @@ final class ATC_Mail {
 		$s    = $b['snap'];
 		$free = self::free_until( $b );
 		$card = ! empty( $s['card']['last4'] ) ? ' · ' . ucfirst( (string) $s['card']['brand'] ) . ' •••• ' . $s['card']['last4'] : '';
+		if ( ATC_Estimates::on_hold( $b ) ) {
+			self::booking_on_hold( $b, $url, $card, $traveler_only );
+			return;
+		}
 
 		$body = self::p( 'Hi ' . self::e( $b['first_name'] ) . ', your private transfer is booked. Keep this email: it has everything you need on the day.' )
 			. self::table( array_merge( self::trip_rows( $b ), array( array( 'Total paid', ATC_Book::money( (int) $b['total_cents'] ) . $card ) ) ) )
@@ -375,6 +380,28 @@ final class ATC_Mail {
 		ATC_Push::to_team( array( 'title' => ( $urgent ? '⚡ Last-minute · ' . strtolower( $urgent ) : '🚗 New booking' ) . ' · ' . ATC_Book::money( (int) $b['total_cents'] ), 'body' => self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · ' . ( ATC_Checkout::provider_name( $b ) ?: 'no provider yet' ) . ' · ' . $b['number'], 'url' => '/control/bookings/' . $b['number'] . '/', 'tag' => 'team-' . $b['number'], 'urgent' => (bool) $urgent ) );
 	}
 
+	/**
+	 * Booked at an estimated price: the card is held, we confirm the driver within 24 hours.
+	 * No provider email (our team finds one); the team gets a "find a provider" email.
+	 */
+	private static function booking_on_hold( array $b, string $url, string $card, bool $traveler_only ): void {
+		$s    = $b['snap'];
+		$body = self::p( 'Hi ' . self::e( $b['first_name'] ) . ', thank you, we received your booking. Within 24 hours we confirm the local company that drives you and send you their details and your voucher.' )
+			. self::box( 'Your card is <strong>on hold for ' . self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . '</strong>' . self::e( $card ) . ', <strong>not charged</strong>. We charge it only when your driver is confirmed. If we can’t confirm one, we release the hold and you pay nothing.', '#FFF4E5', '#FBD9A6' )
+			. self::table( array_merge( self::trip_rows( $b ), array( array( 'Price', ATC_Book::money( (int) $b['total_cents'] ) . ' (on hold)' ) ) ) )
+			. self::p( 'If you have a question, just reply to this email.' );
+		self::send( $b['email'], 'Booking received: ' . $b['number'] . ' · we’re confirming your driver', self::wrap( 'We’re confirming your driver', $body, 'View your booking', $url, 'Reservation ' . $b['number'] . ' is received. Your card is on hold, not charged.' ), array( 'booking_id' => (int) $b['id'], 'kind' => 'confirmation_hold' ) );
+		if ( $traveler_only ) {
+			return;
+		}
+		$pay = (int) round( (int) $b['total_cents'] * ATC_Estimates::SHARE );
+		self::team(
+			'🟡 ESTIMATED PRICE · FIND A PROVIDER · ' . ATC_Book::money( (int) $b['total_cents'] ) . ' · ' . self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · ' . $b['number'],
+			self::wrap( 'Find a provider for ' . $b['number'], self::p( 'Booked at an estimated price. The card is <strong>on hold</strong> (not charged) for about 6 days. Give the ride to a provider in Control: that charges the card. A provider can get up to <strong>' . self::e( ATC_Book::money( $pay ) ) . '</strong>.' ) . self::p( 'We emailed the companies at this airport for their price' . ( ! empty( $s['estimate_quote'] ) ? ' (request ' . self::e( (string) $s['estimate_quote'] ) . ')' : '' ) . '. If nobody takes it, the hold is released by itself before it runs out and the traveler is told.' ) . self::table( self::team_rows( $b ) ), 'Open in Control', home_url( '/control/bookings/' . $b['number'] . '/' ) )
+		);
+		ATC_Push::to_team( array( 'title' => '🟡 Find a provider · ' . ATC_Book::money( (int) $b['total_cents'] ), 'body' => self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · card on hold · ' . $b['number'], 'url' => '/control/bookings/' . $b['number'] . '/', 'tag' => 'team-' . $b['number'], 'urgent' => true ) );
+	}
+
 	private static function provider_amount( array $b ): int {
 		$sum = 0;
 		foreach ( $b['legs'] as $l ) {
@@ -385,7 +412,7 @@ final class ATC_Mail {
 
 	public static function provider_new( array $b ): void {
 		$p = self::provider_party( $b );
-		if ( ! $p ) {
+		if ( ! $p || ATC_Estimates::is( (int) $p['id'] ) ) {
 			return;
 		}
 		$urgent = self::urgent_label( $b );
@@ -416,12 +443,16 @@ final class ATC_Mail {
 	}
 
 	public static function booking_cancelled( array $b, int $refund_cents ): void {
-		$body = self::p( 'Reservation <strong>' . self::e( $b['number'] ) . '</strong> is cancelled.' )
+		$released = 'released' === ( $b['snap']['payment'] ?? '' );
+		$sorry    = $released && 'no_provider' === ( $b['snap']['release_why'] ?? '' );
+		$body = ( $sorry ? self::p( 'Hi ' . self::e( $b['first_name'] ) . ', we’re sorry: we couldn’t confirm a local driver for your trip at this price, so we cancelled reservation <strong>' . self::e( $b['number'] ) . '</strong>.' ) : self::p( 'Reservation <strong>' . self::e( $b['number'] ) . '</strong> is cancelled.' ) )
+			. ( $released ? self::box( '<strong style="color:#1E6B3A">Your card was not charged.</strong> We released the hold of ' . self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . '. Some banks take a few days to remove it from your statement.', '#E8F4EC', '#CFE6D7' ) : '' )
 			. ( $refund_cents ? self::box( '<strong style="color:#1E6B3A">Refund: ' . self::e( ATC_Book::money( $refund_cents ) ) . '</strong> to the card you paid with. Banks usually show it within 5 to 10 days.', '#E8F4EC', '#CFE6D7' ) : '' )
-			. self::table( self::trip_rows( $b ) );
-		self::send( $b['email'], 'Booking cancelled: ' . $b['number'], self::wrap( 'Your booking is cancelled', $body, 'Book again', home_url( '/' ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'cancelled' ) );
+			. self::table( self::trip_rows( $b ) )
+			. ( $sorry ? self::p( 'If you still need a ride, reply to this email and we’ll do our best to help.' ) : '' );
+		self::send( $b['email'], ( $sorry ? 'We couldn’t confirm your driver: ' : 'Booking cancelled: ' ) . $b['number'], self::wrap( $sorry ? 'We couldn’t confirm your driver' : 'Your booking is cancelled', $body, 'Book again', home_url( '/' ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'cancelled' ) );
 		$p = self::provider_party( $b );
-		if ( $p ) {
+		if ( $p && ! ATC_Estimates::is( (int) $p['id'] ) ) {
 			self::send( self::provider_to( $p ), '❌ CANCELLED, DON’T SEND A DRIVER · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · ' . $b['number'],self::wrap( 'Booking ' . $b['number'] . ' is cancelled', self::p( 'The traveler cancelled. Please don’t send a driver.' ) . self::table( self::trip_rows( $b, true ) ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'provider_cancelled' ) );
 			ATC_Push::to_party( (int) $p['id'], array( 'title' => '❌ Cancelled · don’t send a driver', 'body' => $b['number'] . ' · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ), 'url' => '/portal/bookings/' . $b['number'] . '/', 'tag' => 'bk-' . $b['number'], 'urgent' => true ) );
 		}
@@ -432,7 +463,7 @@ final class ATC_Mail {
 	/** A provider no longer does a ride (our team gave it to someone else). */
 	public static function provider_removed( array $b, int $party_id ): void {
 		$p = ATC_Catalog::party( $party_id );
-		if ( ! $p ) {
+		if ( ! $p || ATC_Estimates::is( $party_id ) ) {
 			return;
 		}
 		self::send( self::provider_to( $p ), '↩️ RIDE MOVED, DON’T SEND A DRIVER · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · ' . $b['number'],self::wrap( 'Booking ' . $b['number'] . ' moved', self::p( 'Our team gave this ride to another provider. Please don’t send a driver. Nothing to do on your side.' ) . self::table( self::trip_rows( $b ) ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'provider_removed' ) );

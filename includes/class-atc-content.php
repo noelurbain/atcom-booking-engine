@@ -44,7 +44,7 @@ final class ATC_Content {
 		$x = self::t( 'prices' );
 		$out = array();
 		foreach ( $wpdb->get_results( 'SELECT id, iata, name, city, country FROM ' . self::t( 'airports' ), ARRAY_A ) as $a ) { // phpcs:ignore
-			$out[ (int) $a['id'] ] = $a + array( 'providers' => 0, 'sellable' => 0, 'zones' => 0, 'priced' => 0, 'hotels' => 0, 'from' => null );
+			$out[ (int) $a['id'] ] = $a + array( 'providers' => 0, 'sellable' => 0, 'zones' => 0, 'priced' => 0, 'estimated' => 0, 'hotels' => 0, 'from' => null );
 		}
 		$set = static function ( string $sql, string $key ) use ( $wpdb, &$out ) {
 			foreach ( $wpdb->get_results( $sql, ARRAY_A ) as $r ) { // phpcs:ignore
@@ -53,12 +53,15 @@ final class ATC_Content {
 				}
 			}
 		};
-		$set( "SELECT airport_id a, COUNT(DISTINCT party_id) n FROM {$s} GROUP BY airport_id", 'providers' );
-		$set( "SELECT s.airport_id a, COUNT(DISTINCT s.party_id) n FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.status = 'live' JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL WHERE s.status = 'live' GROUP BY s.airport_id", 'sellable' );
+		// The Local partner (estimated prices) is not a provider here: it has its own count.
+		$est = (int) ATC_Estimates::party_id();
+		$set( "SELECT airport_id a, COUNT(DISTINCT party_id) n FROM {$s} WHERE party_id <> {$est} GROUP BY airport_id", 'providers' );
+		$set( "SELECT s.airport_id a, COUNT(DISTINCT s.party_id) n FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.status = 'live' JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL WHERE s.status = 'live' AND s.party_id <> {$est} GROUP BY s.airport_id", 'sellable' );
 		$set( 'SELECT airport_id a, COUNT(*) n FROM ' . self::t( 'zones' ) . " WHERE status = 'active' GROUP BY airport_id", 'zones' );
-		$set( "SELECT s.airport_id a, COUNT(DISTINCT x.zone_id) n FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.status = 'live' JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL WHERE s.status = 'live' GROUP BY s.airport_id", 'priced' );
+		$set( "SELECT s.airport_id a, COUNT(DISTINCT x.zone_id) n FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.status = 'live' JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL WHERE s.status = 'live' AND s.party_id <> {$est} GROUP BY s.airport_id", 'priced' );
+		$set( "SELECT s.airport_id a, COUNT(DISTINCT x.zone_id) n FROM {$s} s JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL WHERE s.status = 'live' AND s.party_id = {$est} GROUP BY s.airport_id", 'estimated' );
 		$set( 'SELECT airport_id a, COUNT(*) n FROM ' . self::t( 'places' ) . " WHERE status = 'active' GROUP BY airport_id", 'hotels' );
-		$set( "SELECT s.airport_id a, MIN(x.retail_cents) n FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.status = 'live' JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL AND x.direction = 'one_way' WHERE s.status = 'live' GROUP BY s.airport_id", 'from' );
+		$set( "SELECT s.airport_id a, MIN(x.retail_cents) n FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.status = 'live' JOIN {$x} x ON x.service_id = s.id AND x.valid_from IS NULL AND x.direction = 'one_way' WHERE s.status = 'live' AND s.party_id <> {$est} GROUP BY s.airport_id", 'from' );
 		return $out;
 	}
 
@@ -125,6 +128,7 @@ final class ATC_Content {
 			'sellable'   => $sell,
 			'zones'      => (int) ( $e['zones'] ?? 0 ),
 			'priced'     => (int) ( $e['priced'] ?? 0 ),
+			'estimated'  => (int) ( $e['estimated'] ?? 0 ),
 			'hotels'     => (int) ( $e['hotels'] ?? 0 ),
 			'from_cents' => isset( $e['from'] ) ? (int) $e['from'] : null,
 			'state'      => ! $page ? 'no_page' : ( $sell ? 'sellable' : ( $prov ? 'not_sellable' : 'no_provider' ) ),
@@ -160,7 +164,7 @@ final class ATC_Content {
 
 		// Providers at this airport.
 		$provs = array();
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.name, p.status, SUM(s.status = 'live') live_services, COUNT(s.id) services FROM {$s} s JOIN {$p} p ON p.id = s.party_id WHERE s.airport_id = %d GROUP BY p.id ORDER BY p.name", $airport_id ), ARRAY_A ) as $r ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.name, p.status, SUM(s.status = 'live') live_services, COUNT(s.id) services FROM {$s} s JOIN {$p} p ON p.id = s.party_id WHERE s.airport_id = %d AND s.party_id <> %d GROUP BY p.id ORDER BY p.name", $airport_id, ATC_Estimates::party_id() ), ARRAY_A ) as $r ) { // phpcs:ignore
 			$provs[ (int) $r['id'] ] = array( 'id' => (int) $r['id'], 'name' => $r['name'], 'status' => $r['status'], 'services' => (int) $r['services'], 'live_services' => (int) $r['live_services'], 'zones' => 0 );
 		}
 
@@ -169,7 +173,7 @@ final class ATC_Content {
 		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT z.id, z.name, z.party_id, (SELECT COUNT(*) FROM ' . self::t( 'places' ) . " pl WHERE pl.zone_id = z.id AND pl.status = 'active') hotels FROM " . self::t( 'zones' ) . " z WHERE z.airport_id = %d AND z.status = 'active' ORDER BY z.sort, z.name", $airport_id ), ARRAY_A ) as $z ) { // phpcs:ignore
 			$zones[ (int) $z['id'] ] = array( 'id' => (int) $z['id'], 'name' => $z['name'], 'owner' => $z['party_id'] ? ( $provs[ (int) $z['party_id'] ]['name'] ?? 'a provider' ) : '', 'hotels' => (int) $z['hotels'], 'priced_by' => array(), 'from_cents' => null, 'page' => null );
 		}
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT x.zone_id, s.party_id, MIN(IF(x.direction = 'one_way', x.retail_cents, NULL)) cents, MAX(s.status = 'live' AND p.status = 'live') sellable FROM {$x} x JOIN {$s} s ON s.id = x.service_id JOIN {$p} p ON p.id = s.party_id WHERE s.airport_id = %d AND x.valid_from IS NULL GROUP BY x.zone_id, s.party_id", $airport_id ), ARRAY_A ); // phpcs:ignore
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT x.zone_id, s.party_id, MIN(IF(x.direction = 'one_way', x.retail_cents, NULL)) cents, MAX(s.status = 'live' AND p.status = 'live') sellable FROM {$x} x JOIN {$s} s ON s.id = x.service_id JOIN {$p} p ON p.id = s.party_id WHERE s.airport_id = %d AND x.valid_from IS NULL AND s.party_id <> %d GROUP BY x.zone_id, s.party_id", $airport_id, ATC_Estimates::party_id() ), ARRAY_A ); // phpcs:ignore
 		foreach ( $rows as $r ) {
 			$zid = (int) $r['zone_id'];
 			if ( ! isset( $zones[ $zid ] ) ) {

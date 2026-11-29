@@ -160,6 +160,26 @@ final class ATC_REST_Control {
 		self::route( '/providers/(?P<id>\\d+)/extras/(?P<x>\\d+)', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Extras::save_offer( (int) $r['id'], (int) $r['x'], self::body( $r ) ) ) ) );
 
 		// Directory profiles: the provider's, linking one by hand, search.
+		self::route(
+			'/estimates',
+			array(
+				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Estimates::list( (int) $r['airport_id'] ) ),
+				'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Estimates::save( self::body( $r ) ) ),
+			)
+		);
+		self::route(
+			'/bookings/(?P<number>[A-Za-z0-9]+)/release',
+			array(
+				'POST' => static function ( WP_REST_Request $r ) {
+					$b = ATC_Checkout::find( (string) $r['number'] );
+					if ( ! $b ) {
+						return new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) );
+					}
+					$x = ATC_Estimates::release( $b, (string) ( self::body( $r )['reason'] ?? '' ) ?: 'No provider found', true );
+					return is_wp_error( $x ) ? $x : self::out( ATC_Bookings::get( (string) $r['number'] ) );
+				},
+			)
+		);
 		self::route( '/directory/claim-contacts', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Directory::import_claim_contacts( (array) ( self::body( $r )['rows'] ?? array() ) ) ) ) );
 		self::route( '/directory/search', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Directory::search( (string) $r['q'] ) ) ) );
 		self::route(

@@ -207,10 +207,16 @@ final class ATC_Catalog {
 					AND (pr.valid_from IS NULL OR pr.valid_from <= %s) AND (pr.valid_to IS NULL OR pr.valid_to >= %s)
 				JOIN ' . self::t( 'zones' ) . " z ON z.id = pr.zone_id AND z.status = 'active'
 				WHERE a.iata = %s AND a.status = 'active'
+					AND ( s.party_id <> %d OR NOT EXISTS (
+						SELECT 1 FROM " . self::t( 'prices' ) . ' pr2 JOIN ' . self::t( 'services' ) . " s2 ON s2.id = pr2.service_id AND s2.status = 'live' AND s2.party_id <> %d
+						JOIN " . self::t( 'parties' ) . " p2 ON p2.id = s2.party_id AND p2.status = 'live'
+						WHERE pr2.zone_id = pr.zone_id AND pr2.valid_from IS NULL AND pr2.retail_cents > 0 ) )
 				GROUP BY z.id, v.id",
 				$today,
 				$today,
-				$iata
+				$iata,
+				ATC_Estimates::party_id(),
+				ATC_Estimates::party_id()
 			),
 			ARRAY_A
 		);

@@ -382,7 +382,12 @@ final class ATC_Search {
 					'free_wait'       => (int) $o['free_wait_minutes'],
 					'retail'          => (int) $o['retail_cents'],
 					'sort'            => (int) $o['sort'],
+					'estimate'        => ATC_Estimates::is( (int) $o['party_id'] ),
 			);
+		}
+		// Estimated prices (market + 25%) only where no real provider sells this trip.
+		if ( array_filter( $offers, static fn( $o ) => ! $o['estimate'] ) ) {
+			$offers = array_values( array_filter( $offers, static fn( $o ) => ! $o['estimate'] ) );
 		}
 		$by_rating = 'rating' === ( $q['sort'] ?? '' );
 		usort(

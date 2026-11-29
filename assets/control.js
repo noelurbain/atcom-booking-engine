@@ -262,6 +262,13 @@
         var d = r.documents;
         add(body, [
           h('p', { class: 'atc-muted', text: r.now }),
+          card('Booked at an estimated price: find a provider', 'red', (r.estimates || []).length, 'The card is on hold, not charged. Give the ride to a provider in the booking: that charges it. If nobody takes it, the hold is released by itself at the time shown and the traveler is told.',
+            table(['Booking', 'Pickup', 'Trip', 'Price', 'Price request', 'Hold released'], (r.estimates || []).map(function (x) {
+              return h('tr', null, h('td', null, bookingLink(x.number)), h('td', { text: x.when }), h('td', null, x.route, h('div', { class: 'small atc-muted', text: x.vehicle })),
+                h('td', null, cash(x.total), h('div', { class: 'small atc-muted', text: 'provider up to ' + cash(x.provider_max) })),
+                h('td', null, x.quote ? h('a', { href: C.base + 'quotes/', 'data-go': 'quotes', text: x.quote }) : '–', h('div', { class: 'small atc-muted', text: x.asked + ' asked · ' + x.offers + ' price' + (x.offers === 1 ? '' : 's') + ' in' })),
+                h('td', null, h('strong', { text: x.release }), x.hours_left !== null ? h('div', { class: 'small atc-muted', text: 'in ' + x.hours_left + ' h' }) : null));
+            }), 'No booking is waiting for a provider.')),
           card('Rides in the next 48 hours at risk', 'red', r.unconfirmed.length, 'No provider yet, or the provider hasn’t confirmed. Call or reassign from the booking.',
             table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.unconfirmed), 'Every ride in the next 48 hours has a provider who confirmed it.')),
           card('Paid rides with a provider we may not reach', 'orange', r.reach.length, 'Rides in the next 14 days whose provider never signed in, has no payout details, has a bouncing email or no phone.',
@@ -737,8 +744,17 @@
       q.offers.forEach(function (o) {
         var price = h('input', { type: 'number', min: 1, step: '0.01', value: o.retail, style: 'max-width:120px', 'aria-label': 'Price for the traveler' });
         var sent = q.sent && q.sent.email === o.email;
+        var who = h('div', null, h('div', { class: 'strong', text: (o.company || o.email) + ' · ' + o.vehicle }), h('div', { class: 'small atc-muted', text: 'They get USD ' + Number(o.amount).toFixed(2) + ' · ' + o.email + (o.notes ? ' · ' + o.notes : '') }));
+        if (q.booking) {
+          // Already booked at an estimated price: the ride is given from the booking, which charges the card.
+          var over = q.pay_up_to && Math.round(o.amount * 100) > q.pay_up_to;
+          add(offers, h('div', { class: 'card pad', style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between' }, who,
+            h('div', { class: 'atc-actions' }, over ? h('span', { class: 'chip red', text: 'Over the ' + cash(q.pay_up_to) + ' we can pay' }) : h('span', { class: 'chip green', text: 'Within ' + cash(q.pay_up_to) }),
+              h('a', { class: 'btn dark', href: C.base + 'bookings/' + q.booking + '/', 'data-go': 'bookings/' + q.booking, text: 'Give the ride in the booking' }))));
+          return;
+        }
         add(offers, h('div', { class: 'card pad', style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between' },
-          h('div', null, h('div', { class: 'strong', text: (o.company || o.email) + ' · ' + o.vehicle }), h('div', { class: 'small atc-muted', text: 'They get USD ' + Number(o.amount).toFixed(2) + ' · ' + o.email + (o.notes ? ' · ' + o.notes : '') })),
+          who,
           h('div', { class: 'atc-actions' }, h('span', { class: 'small', text: 'Traveler pays USD' }), price,
             h('button', { type: 'button', class: sent ? 'btn' : 'btn dark', text: sent ? 'Sent ✓ (send again)' : 'Send to traveler', onclick: function (e) {
               e.target.disabled = true;
@@ -748,7 +764,9 @@
       function setStatus(s) { api('POST', '/quotes/' + q.id + '/status', { status: s }).then(function () { load(); }).catch(fail); }
       return h('div', { class: 'card pad', style: 'gap:10px' },
         h('div', { class: 'atc-actions', style: 'justify-content:space-between' },
-          h('div', null, h('strong', { text: q.number + ' · ' + q.airport }), q.new_airport ? h('span', { class: 'chip orange', style: 'margin-left:8px', text: 'New airport' }) : null, h('div', { class: 'small atc-muted', text: q.created + ' · ' + q.traveler })),
+          h('div', null, h('strong', { text: q.number + ' · ' + q.airport }), q.new_airport ? h('span', { class: 'chip orange', style: 'margin-left:8px', text: 'New airport' }) : null,
+            q.booking ? h('span', { class: 'chip blue', style: 'margin-left:8px', text: 'Booked at an estimated price · card on hold' }) : null,
+            h('div', { class: 'small atc-muted' }, q.created + ' · ' + q.traveler, q.booking ? [' · ', bookingLink(q.booking), q.pay_up_to ? ' · we can pay up to ' + cash(q.pay_up_to) : ''] : null)),
           h('span', { class: 'chip ' + (label[q.status] || ['', 'grey'])[1], text: (label[q.status] || [q.status])[0] })),
         h('div', { class: 'small', text: q.trip.slice(1).join(' · ') }),
         h('div', { class: 'small atc-muted', text: q.asked.length ? 'Asked: ' + q.asked.join(', ') : 'Nobody was asked automatically.' }),
@@ -1091,7 +1109,13 @@
     var unlock = a.code_locked ? h('button', { type: 'button', class: 'btn', text: 'Unlock service code', onclick: function () {
       unlock.disabled = true; api('POST', '/bookings/' + number + '/unlock').then(function (nb) { toast('Unlocked: the provider can try the code again.'); draw(nb); }).catch(fail);
     } }) : null;
-    add(box, [h('div', { class: 'atc-actions' }, resend, refundBtn, unlock, code), panel]);
+    // Estimated price, card on hold: release it when no provider can do the ride.
+    var release = b.payment && b.payment.state === 'authorized' ? h('button', { type: 'button', class: 'btn danger', text: 'No provider: release the hold', onclick: function () {
+      if (!window.confirm('Cancel this booking and release the hold on the card? The traveler is told we could not confirm a driver and pays nothing.')) return;
+      release.disabled = true;
+      api('POST', '/bookings/' + number + '/release', { reason: 'No provider found' }).then(function (nb) { toast('Hold released and booking cancelled. The traveler was told.'); draw(nb); }).catch(function (x) { release.disabled = false; fail(x); });
+    } }) : null;
+    add(box, [h('div', { class: 'atc-actions' }, resend, refundBtn, release, unlock, code), panel]);
     return box;
   }
 
@@ -1278,7 +1302,9 @@
             h('section', { class: 'card pad' },
               h('h2', { text: 'Payment' }),
               h('div', { class: 'rows' },
-                h('div', null, h('span', { text: 'State' }), h('strong', { text: b.payment.state })),
+                h('div', null, h('span', { text: 'State' }), h('strong', { text: b.payment.state === 'authorized' ? 'Card on hold, not charged' : (b.payment.state === 'released' ? 'Hold released, not charged' : b.payment.state) })),
+                b.payment.hold ? h('div', null, h('span', { text: 'Hold released by itself' }), h('strong', { text: b.payment.hold })) : null,
+                b.payment.estimate ? h('p', { class: 'small atc-muted', style: 'margin:0', text: 'Booked at an estimated price (market + 25%). Give the ride to a provider below: that charges the card. Cancel releases the hold.' + (b.payment.quote ? ' Price request ' + b.payment.quote + ' went to the companies at this airport.' : '') }) : null,
                 h('div', null, h('span', { text: 'Method' }), h('strong', { text: b.payment.method ? b.payment.method.charAt(0).toUpperCase() + b.payment.method.slice(1) : '–' })),
                 b.payment.stripe ? h('div', null, h('span', { text: 'Stripe payment' }), h('a', { href: 'https://dashboard.stripe.com/payments/' + b.payment.stripe, target: '_blank', rel: 'noopener', text: 'Open in Stripe ↗' })) : null,
                 h('div', null, h('span', { text: 'Refunded' }), h('strong', { text: b.payment.refunded ? cash(b.payment.refunded) : 'nothing' })))),
@@ -2272,7 +2298,7 @@
       clear(app);
       var params = new URLSearchParams(location.search);
       var search = h('input', { type: 'search', placeholder: 'Find an airport, city or country', 'aria-label': 'Find an airport', value: params.get('q') || '' });
-      var filter = h('select', { 'aria-label': 'Show' }, [['all', 'All airports'], ['sellable', 'Bookable'], ['not_sellable', 'Providers, not bookable'], ['no_provider', 'No provider'], ['no_page', 'Providers, no page'], ['no_routes', 'Bookable, no destination pages'], ['no_hotels', 'Bookable, no hotels']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
+      var filter = h('select', { 'aria-label': 'Show' }, [['all', 'All airports'], ['sellable', 'Bookable'], ['not_sellable', 'Providers, not bookable'], ['no_provider', 'No provider'], ['no_page', 'Providers, no page'], ['no_routes', 'Bookable, no destination pages'], ['no_hotels', 'Bookable, no hotels'], ['no_zones', 'No destinations yet'], ['estimated', 'Estimated prices only'], ['no_estimate', 'Destinations, nothing priced']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
       filter.value = params.get('f') || 'all';
       var countries = rows.map(function (r) { return r.country; }).filter(function (c, i, a) { return c && a.indexOf(c) === i; }).sort();
       var ctry = h('select', { 'aria-label': 'Country' }, [h('option', { value: '', text: 'Every country' })].concat(countries.map(function (c) { return h('option', { value: c, text: c }); })));
@@ -2290,7 +2316,9 @@
           tileLink('Providers, not bookable', n('not_sellable'), 'providers still setting up', 'not_sellable'),
           tileLink('Pages with no provider', n('no_provider'), 'nothing to sell yet', 'no_provider'),
           tileLink('Providers, no page', n('no_page'), 'we sell there, no airport page', 'no_page'),
-          tileLink('Destination pages', sum('routes'), sum('priced') + ' destinations have live prices', 'no_routes')),
+          tileLink('Destination pages', sum('routes'), sum('priced') + ' destinations have live prices', 'no_routes'),
+          tileLink('No destinations yet', rows.filter(function (r) { return r.page && !r.zones; }).length, 'airport pages with no zones drawn', 'no_zones'),
+          tileLink('Estimated prices only', rows.filter(function (r) { return r.estimated && !r.sellable; }).length, 'market + 25%, no provider yet', 'estimated')),
         h('div', { class: 'atc-actions' }, search, filter, ctry, count),
         h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', null,
           h('thead', null, h('tr', null, ['Airport page', 'Country', 'Status', 'Providers', 'Destinations priced', 'Price table on the page', 'Destination pages', 'Hotels'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
@@ -2304,6 +2332,9 @@
           if (q && [r.iata, r.airport, r.city, r.country, r.page ? r.page.title : ''].join(' ').toLowerCase().indexOf(q) === -1) return false;
           if (f === 'no_routes') return r.state === 'sellable' && (!r.page || !r.page.routes);
           if (f === 'no_hotels') return r.state === 'sellable' && !r.hotels;
+          if (f === 'no_zones') return r.page && !r.zones;
+          if (f === 'estimated') return r.estimated && !r.sellable;
+          if (f === 'no_estimate') return r.zones && !r.priced && !r.estimated;
           return f === 'all' || r.state === f;
         });
         var order = { sellable: 0, not_sellable: 1, no_page: 2, no_provider: 3 };
@@ -2320,7 +2351,8 @@
             h('td', { text: r.country || '' }),
             h('td', null, h('span', { class: 'chip ' + st[1], text: st[0] })),
             h('td', { text: r.providers ? r.sellable + ' of ' + r.providers + ' bookable' : '—' }),
-            h('td', { text: r.zones ? r.priced + ' of ' + r.zones + (r.from_cents ? ' · from ' + cash(r.from_cents) : '') : (r.priced ? String(r.priced) : 'No zones') }),
+            h('td', null, r.zones ? r.priced + ' of ' + r.zones + (r.from_cents ? ' · from ' + cash(r.from_cents) : '') : (r.priced ? String(r.priced) : h('span', { class: 'chip grey', text: 'No destinations yet' })),
+              r.estimated ? h('div', { class: 'small atc-muted', text: r.estimated + ' with estimated prices' }) : null),
             h('td', { text: r.page ? (r.page.table ? r.page.table + ' rows (old site)' : 'None') : '—' }),
             h('td', { text: r.page ? String(r.page.routes) : '—' }),
             h('td', { text: String(r.hotels) })));
@@ -2367,6 +2399,7 @@
                 h('td', null, z.page ? h('a', { href: z.page.url, target: '_blank', rel: 'noopener', text: z.page.title + ' ↗' }) : h('span', { class: 'atc-muted', text: z.from_cents !== null ? 'None yet' : '—' })),
                 h('td', { text: String(z.hotels) }));
             }) : h('tr', null, h('td', { colspan: 5, class: 'atc-muted', text: 'No zones drawn at this airport yet.' })))))),
+        estimatesCard(a.id),
         d.orphans.length ? h('section', { class: 'card pad' }, h('h2', { text: 'Destination pages with no matching zone' }),
           h('p', { class: 'small atc-muted', text: 'These pages show the old site\'s prices only. Draw or rename a zone with the same name to connect them.' }),
           h('ul', null, d.orphans.map(function (o) { return h('li', null, h('a', { href: o.url, target: '_blank', rel: 'noopener', text: o.title + ' ↗' })); }))) : null,
@@ -2381,6 +2414,59 @@
             }) : h('tr', null, h('td', { colspan: 4, class: 'atc-muted', text: 'No provider sells at this airport yet.' }))))))
       ]);
     }).catch(fail);
+  }
+
+  // Market prices we found online for each destination and vehicle: travelers see them + 25% where no provider sells.
+  function estimatesCard(airportId) {
+    var card = h('section', { class: 'card' }, h('p', { class: 'pad atc-muted', text: 'Loading estimated prices…' }));
+    function draw(d) {
+      clear(card);
+      var by = {};
+      d.prices.forEach(function (p) { by[p.zone_id + ':' + p.vehicle] = p; });
+      var zone = h('select', { 'aria-label': 'Destination' }, d.zones.map(function (z) { return h('option', { value: z.id, text: z.name + (z.real ? ' (a provider sells here)' : '') }); }));
+      var veh = h('select', { 'aria-label': 'Vehicle' }, d.vehicles.map(function (v) { return h('option', { value: v.id, text: v.name + ' (up to ' + v.max_passengers + ')' }); }));
+      var market = h('input', { type: 'number', min: 0, step: '1', placeholder: 'One way', style: 'max-width:120px', 'aria-label': 'Market price one way (USD)' });
+      var rt = h('input', { type: 'number', min: 0, step: '1', placeholder: 'Round trip', style: 'max-width:120px', 'aria-label': 'Market price round trip (USD), optional' });
+      var source = h('input', { type: 'text', maxlength: 255, placeholder: 'Where we found it (site, company)', style: 'min-width:240px' });
+      var shown = h('span', { class: 'small strong' });
+      function fill() {
+        var p = by[zone.value + ':' + veh.value];
+        market.value = p ? (p.market / 100) : ''; rt.value = p && p.round_trip !== null ? (p.round_trip / 100) : ''; source.value = p ? p.source : '';
+        preview();
+      }
+      function preview() {
+        var m = +market.value || 0;
+        if (!m) { shown.textContent = ''; return; }
+        var price = Math.ceil(m * d.markup);
+        var r = +rt.value || 2 * m;
+        shown.textContent = 'Travelers see ' + cash(price * 100) + ' one way, ' + cash(Math.ceil(r * d.markup) * 100) + ' round trip · a provider gets up to ' + cash(Math.round(price * d.share * 100));
+      }
+      zone.addEventListener('change', fill); veh.addEventListener('change', fill); market.addEventListener('input', preview); rt.addEventListener('input', preview);
+      var save = h('button', { class: 'btn dark', type: 'button', text: 'Save', onclick: function () {
+        save.disabled = true;
+        api('POST', '/estimates', { zone_id: zone.value, vehicle: veh.value, market: market.value, round_trip: rt.value, source: source.value })
+          .then(function (nd) { toast(market.value ? 'Saved. It shows on searches where no provider sells.' : 'Removed.'); var z = zone.value, v = veh.value; draw(nd); }).catch(fail).then(function () { save.disabled = false; });
+      } });
+      var vname = {}; d.vehicles.forEach(function (v) { vname[v.id] = v.name; });
+      var zname = {}; d.zones.forEach(function (z) { zname[z.id] = z; });
+      add(card, [
+        h('div', { class: 'pad' }, h('h2', { text: 'Estimated prices (no provider yet)' }),
+          h('p', { class: 'small atc-muted', text: 'Type the market price we found online. Travelers see it + ' + Math.round((d.markup - 1) * 100) + '%, rounded up, only where no real provider has a price. Bookings at these prices put a hold on the card (not charged), need ' + d.notice_h + ' hours notice, and go to the companies at this airport as a price request. Leave the price empty and save to remove one.' })),
+        d.zones.length ? h('div', { class: 'pad atc-actions', style: 'flex-wrap:wrap;gap:8px;align-items:center' }, zone, veh, market, rt, source, save, shown) : h('p', { class: 'pad atc-muted', text: 'Draw this airport\'s destinations (zones) first.' }),
+        d.prices.length ? h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, ['Destination', 'Vehicle', 'Market (one way)', 'Travelers see', 'Round trip', 'Source', 'Updated'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+          h('tbody', null, d.prices.sort(function (x, y) { return (zname[x.zone_id] ? zname[x.zone_id].name : '').localeCompare(zname[y.zone_id] ? zname[y.zone_id].name : '') || x.vehicle - y.vehicle; }).map(function (p) {
+            var z = zname[p.zone_id];
+            return h('tr', { class: 'click', onclick: function () { zone.value = p.zone_id; veh.value = p.vehicle; fill(); market.focus(); } },
+              h('td', null, h('strong', { text: z ? z.name : '#' + p.zone_id }), z && z.real ? h('div', { class: 'small atc-muted', text: 'hidden: a provider sells here' }) : null),
+              h('td', { text: vname[p.vehicle] || '' }), h('td', { text: cash(p.market) }), h('td', { class: 'strong', text: cash(p.price) }),
+              h('td', { text: cash(p.price_rt) }), h('td', { class: 'small', text: p.source || '–' }), h('td', { class: 'small atc-muted', text: p.updated }));
+          })))) : h('p', { class: 'pad small atc-muted', text: 'No estimated prices at this airport yet.' })
+      ]);
+      fill();
+    }
+    api('GET', '/estimates?airport_id=' + airportId).then(draw).catch(function (e) { clear(card); add(card, h('p', { class: 'pad atc-muted', text: 'Could not load estimated prices.' })); });
+    return card;
   }
 
   // Email the directory companies nobody has claimed yet (contacts we found for them), 20 at a time.

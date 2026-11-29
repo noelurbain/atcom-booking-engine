@@ -142,6 +142,16 @@ final class ATC_Ops {
 		}
 		$old = (int) $leg['party_id'];
 		$new = (int) $svc['party_id'];
+		if ( ATC_Estimates::is( $new ) ) {
+			return new WP_Error( 'atc_service', 'Give the ride to a real provider.', array( 'status' => 400 ) );
+		}
+		// Estimated price: the card is only held. Giving the ride to a real provider charges it first.
+		if ( ATC_Estimates::is( $old ) && ATC_Estimates::on_hold( $b ) ) {
+			$cap = ATC_Estimates::capture( $b );
+			if ( is_wp_error( $cap ) ) {
+				return $cap;
+			}
+		}
 		$wpdb->update(
 			self::t( 'booking_legs' ),
 			array( 'party_id' => $new, 'service_id' => $service_id, 'provider_cents' => $amount_cents, 'status' => 'new', 'acknowledged_at' => null, 'driver_id' => null, 'vehicle_id' => null ),
@@ -169,7 +179,12 @@ final class ATC_Ops {
 			}
 		}
 		ATC_Mail::provider_new( $b );
-		if ( $tell ) {
+		$from_estimate = (bool) array_filter( $from, static fn( $f ) => ATC_Estimates::is( (int) $f[0] ) );
+		if ( $from_estimate ) {
+			// Booked at an estimated price: now it's a real booking, so the traveler gets the full confirmation.
+			ATC_Mail::booking_confirmed( (int) $b['id'], true );
+			ATC_Quotes::close_for_booking( (string) $b['number'], 'won' );
+		} elseif ( $tell ) {
 			ATC_Mail::traveler_provider_changed( $b );
 		}
 		return ATC_Bookings::get( $number );
@@ -240,6 +255,14 @@ final class ATC_Ops {
 		$left = (int) $b['total_cents'] - (int) ( $b['snap']['refunded'] ?? 0 );
 		if ( $amount_cents < 0 || $amount_cents > $left ) {
 			return new WP_Error( 'atc_refund', 'You can refund up to ' . ATC_Book::money( $left ) . '.', array( 'status' => 400 ) );
+		}
+		if ( ATC_Estimates::on_hold( $b ) ) {
+			// Nothing was charged: cancelling releases the hold; there is nothing to refund.
+			if ( ! $cancel ) {
+				return new WP_Error( 'atc_refund', 'The card is only on hold, so there is nothing to refund. Tick cancel to release the hold.', array( 'status' => 409 ) );
+			}
+			$r = ATC_Estimates::release( $b, $reason ?: 'Cancelled by our team', false );
+			return is_wp_error( $r ) ? $r : ATC_Bookings::get( $number );
 		}
 		if ( ! $amount_cents && ! $cancel ) {
 			return new WP_Error( 'atc_refund', 'Type an amount to refund, or tick cancel.', array( 'status' => 400 ) );
