@@ -307,71 +307,107 @@
 
   function viewInsights() {
     clear(app);
-    var st = { days: 30, who: 'people' };
+    var st = { days: 30, who: 'people', tab: 'airports', all: {} };
+    try { st.tab = localStorage.getItem('atc_insights_tab') || 'airports'; } catch (e) {}
     var body = h('div', { class: 'stack' });
     var whoPills = h('div', { class: 'pe-pills', role: 'group', 'aria-label': 'Who' });
     function drawWho() { clear(whoPills); [['people', 'People'], ['all', 'Everything (with robots)']].forEach(function (o) { add(whoPills, h('button', { type: 'button', class: 'pe-pill' + (st.who === o[0] ? ' on' : ''), text: o[1], onclick: function () { st.who = o[0]; drawWho(); load(); } })); }); }
     drawWho();
     add(app, [
-      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Where travelers are searching' }), h('p', { class: 'atc-muted', text: 'Every results page on our sites, without personal data (our team doesn’t count). A search counts as a person once they scroll, tap or type on the results, or reach checkout. Airports with searches and no provider are your recruitment list.' }))),
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Where travelers are searching' }), h('p', { class: 'atc-muted', text: 'People searching on our sites (our team doesn’t count). Airports with searches and no provider are your recruitment list.' }))),
       h('div', { class: 'pe-bar' }, rangeBar(st, load, [[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']]), whoPills),
       body
     ]);
-    function table(head, rows) {
-      return h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, head.map(function (t) { return h('th', { scope: 'col', text: t }); }))), h('tbody', null, rows)));
+    var LIMIT = 10;
+    // A table that shows the first 10 rows and a "Show all" button for the rest.
+    function table(key, head, rows, empty) {
+      var showAll = !!st.all[key];
+      var shown = showAll ? rows : rows.slice(0, LIMIT);
+      var wrap = h('div', null, h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, head.map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+        h('tbody', null, shown.length ? shown : [h('tr', null, h('td', { colspan: head.length, class: 'atc-muted', text: empty }))]))));
+      if (rows.length > LIMIT) {
+        add(wrap, h('div', { class: 'pad' }, h('button', { class: 'link', type: 'button', text: showAll ? 'Show the top ' + LIMIT : 'Show all ' + rows.length, onclick: function () { st.all[key] = !showAll; draw(); } })));
+      }
+      return wrap;
+    }
+    var last = null;
+    function draw() {
+      if (!last) return;
+      var r = last;
+      clear(body);
+      var f = r.funnel, tv = r.travelers, sp = r.steps;
+      var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '–'; };
+      var max = Math.max.apply(null, r.per_day.map(function (d) { return d.searches; }).concat([1]));
+      var tabs = [
+        ['airports', 'By airport', r.airports.length],
+        ['zones', 'By zone', r.zones.length],
+        ['fails', 'Nothing to sell', r.fails.length],
+        ['destinations', 'Top destinations', r.destinations.length],
+        ['unserved', 'Not served', r.unserved.length],
+        ['top', 'Top bookings', r.top_airports.length + r.top_providers.length + r.top_affiliates.length],
+        ['count', 'Traveler count', 0]
+      ];
+      if (!tabs.some(function (t) { return t[0] === st.tab; })) st.tab = 'airports';
+      var bar = h('div', { class: 'pe-pills', role: 'tablist', 'aria-label': 'Section', style: 'flex-wrap:wrap;border-radius:16px' }, tabs.map(function (t) {
+        return h('button', { type: 'button', role: 'tab', 'aria-selected': st.tab === t[0] ? 'true' : 'false', class: 'pe-pill' + (st.tab === t[0] ? ' on' : ''), text: t[1] + (t[2] ? ' · ' + t[2] : ''), onclick: function () { st.tab = t[0]; try { localStorage.setItem('atc_insights_tab', t[0]); } catch (e) {} draw(); } });
+      }));
+      var section;
+      if (st.tab === 'airports') {
+        section = h('section', { class: 'card' }, table('airports', ['Airport', 'Searches', 'Nothing to sell', 'Chose a vehicle', 'Details', 'Paid', 'Ready providers'], r.airports.map(function (a) {
+          return h('tr', null, h('td', null, h('strong', { text: a.name }), ' ', h('span', { class: 'small atc-muted', text: a.iata })), h('td', { class: 'strong', text: String(a.searches) }), h('td', { text: a.none + (a.none ? ' · ' + pct(a.none, a.searches) : '') }),
+            h('td', { text: String(a.selected) }), h('td', { text: String(a.started) }), h('td', { class: a.paid ? 'strong' : '', text: String(a.paid) }),
+            h('td', null, a.ready ? String(a.ready) : h('span', { class: 'chip orange', text: 'None yet' })));
+        }), 'No searches yet in this period.'));
+      } else if (st.tab === 'zones') {
+        section = h('section', { class: 'card' }, table('zones', ['Zone', 'Searches', 'Nothing to sell', 'Chose a vehicle', 'Details', 'Paid'], r.zones.map(function (z) {
+          return h('tr', null, h('td', null, h('strong', { text: z.name }), ' ', h('span', { class: 'small atc-muted', text: z.iata })), h('td', { class: 'strong', text: String(z.searches) }), h('td', { text: z.none + (z.none ? ' · ' + pct(z.none, z.searches) : '') }),
+            h('td', { text: z.selected + (z.selected ? ' · ' + pct(z.selected, z.searches) : '') }), h('td', { text: String(z.started) }), h('td', { class: z.paid ? 'strong' : '', text: String(z.paid) }));
+        }), 'No searches inside a zone in this period.'));
+      } else if (st.tab === 'fails') {
+        section = h('section', { class: 'card' }, h('p', { class: 'small atc-muted pad', style: 'margin:0', text: 'The same search run again now (2 adults, in two weeks).' }), table('fails', ['Airport', 'Destination', 'Why', 'Searches', 'Today'], r.fails.map(function (x) {
+          return h('tr', null, h('td', { class: 'strong', text: x.airport }), h('td', null, x.dest || '–', h('div', { class: 'small atc-muted', text: 'last ' + x.last })), h('td', { text: x.reason }), h('td', { class: 'strong', text: String(x.searches) }),
+            h('td', null, h('span', { class: 'chip ' + (x.sells ? 'green' : 'orange'), text: x.now })));
+        }), 'Every search found something to sell.'));
+      } else if (st.tab === 'destinations') {
+        section = h('section', { class: 'card' }, table('destinations', ['Destination', 'Searches'], r.destinations.map(function (d) { return h('tr', null, h('td', null, d.dest, d.iata ? h('span', { class: 'small atc-muted', text: ' · ' + d.iata }) : null, d.none ? h('div', { class: 'small atc-muted', text: d.none + ' with nothing to sell' }) : null), h('td', { class: 'strong', text: String(d.searches) })); }), 'No destinations searched in this period.'));
+      } else if (st.tab === 'unserved') {
+        section = h('section', { class: 'card' }, table('unserved', ['Typed', 'Searches'], r.unserved.map(function (u) { return h('tr', null, h('td', { text: u.airport }), h('td', { class: 'strong', text: String(u.searches) })); }), 'Every airport searched is one we serve.'));
+      } else if (st.tab === 'top') {
+        section = h('div', { class: 'grid3' },
+          h('section', { class: 'card pad' }, h('h2', { text: 'Top airports (bookings)' }), r.top_airports.length ? h('table', { class: 'bare' }, h('tbody', null, r.top_airports.map(function (a) { return h('tr', null, h('th', { scope: 'row', text: a.name + ' (' + a.iata + ')' }), h('td', { text: String(a.bookings) })); }))) : h('p', { class: 'atc-muted small', text: 'None in this period.' })),
+          h('section', { class: 'card pad' }, h('h2', { text: 'Top providers' }), r.top_providers.length ? h('table', { class: 'bare' }, h('tbody', null, r.top_providers.map(function (a) { return h('tr', null, h('th', { scope: 'row', text: a.name }), h('td', { text: a.transfers + ' transfers' })); }))) : h('p', { class: 'atc-muted small', text: 'None in this period.' })),
+          h('section', { class: 'card pad' }, h('h2', { text: 'Top affiliates' }), r.top_affiliates.length ? h('table', { class: 'bare' }, h('tbody', null, r.top_affiliates.map(function (a) { return h('tr', null, h('th', { scope: 'row', text: a.name }), h('td', { text: a.bookings + ' · ' + cash(a.sales) })); }))) : h('p', { class: 'atc-muted small', text: 'No affiliate bookings in this period.' })));
+      } else {
+        var base = h('input', { type: 'number', min: 0, value: tv.base, style: 'max-width:160px' });
+        section = h('section', { class: 'card pad' },
+          h('p', { class: 'small atc-muted', text: 'The figure on the homepage and checkout: this base, or the real number of people who searched in the last 30 days once that is higher. The pop-up uses a quarter of it for 7 days and a 30th for 24 hours.' }),
+          h('div', { class: 'stats' }, h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searchers, 30 days' }), h('span', { class: 'big', text: String(tv.searchers) })), h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Public figure' }), h('span', { class: 'big', text: tv.public.toLocaleString('en-US') }))),
+          h('label', { class: 'field' }, h('span', { text: 'Base' }), base),
+          h('div', null, h('button', { class: 'btn dark', type: 'button', text: 'Save base', onclick: function (e) { e.target.disabled = true; api('POST', '/insights/base', { base: base.value }).then(function () { toast('Saved.'); load(); }).catch(function (x) { e.target.disabled = false; fail(x); }); } })));
+      }
+      add(body, [
+        h('div', { class: 'stats' },
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searches' }), h('span', { class: 'big', text: String(r.searches) }), h('span', { class: 'small atc-muted', text: r.from + ' to ' + r.to })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Unique visitors' }), h('span', { class: 'big', text: String(r.visitors) })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searches with nothing to sell' }), h('span', { class: 'big', text: String(r.none) }), h('span', { class: 'small atc-muted', text: r.searches ? Math.round(100 * r.none / r.searches) + '%' : '' })),
+          h('div', { class: 'stat' + (r.no_provider_airports ? ' warn' : '') }, h('span', { class: 'small atc-muted strong', text: 'Airports searched with no provider' }), h('span', { class: 'big', text: String(r.no_provider_airports) })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Paid bookings' }), h('span', { class: 'big', text: String(f.paid) }), h('span', { class: 'small atc-muted', text: cash(f.sales) + (r.searches ? ' · ' + (100 * f.paid / r.searches).toFixed(1) + '% of searches' : '') }))),
+        h('div', { class: 'atc-two' },
+          h('section', { class: 'card pad' }, h('h2', { text: 'Searches per day' }), r.per_day.length > 1 ? h('div', { class: 'bars', style: 'height:90px' }, r.per_day.map(function (d) { return h('span', { title: d.day + ': ' + d.searches + ' searches, ' + d.visitors + ' visitors', style: 'height:' + Math.max(2, Math.round(100 * d.searches / max)) + '%' }); })) : h('p', { class: 'small atc-muted', text: 'Pick a longer period to see the trend.' })),
+          h('section', { class: 'card pad' }, h('h2', { text: 'Where they drop off' }), h('div', { class: 'funnel' },
+            [['Saw results', sp.searches], ['Chose a vehicle', sp.selected], ['Filled in details', sp.started], ['Paid', sp.paid]].map(function (x, i, all) {
+              return h('div', null, h('strong', { text: String(x[1]) }), h('span', { class: 'small atc-muted', text: x[0] + (i && all[i - 1][1] ? ' · ' + Math.round(100 * x[1] / all[i - 1][1]) + '%' : '') }));
+            })))),
+        bar,
+        section,
+        h('p', { class: 'small atc-muted', text: r.who === 'people'
+          ? 'People only. ' + r.robots + ' searches in this period were never seen by a person (robots, or before ' + (r.people_since || 'today') + ', when we started telling them apart). The drop-off steps count from the day we started tracking them.'
+          : 'Everything logged, robots included (' + r.robots + ' never seen by a person).' })
+      ]);
     }
     function load() {
       clear(body); add(body, h('p', { class: 'atc-muted', text: 'Loading…' }));
-      api('GET', '/insights?days=' + st.days + '&who=' + st.who).then(function (r) {
-        clear(body);
-        var f = r.funnel, tv = r.travelers, sp = r.steps;
-        var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '–'; };
-        var max = Math.max.apply(null, r.per_day.map(function (d) { return d.searches; }).concat([1]));
-        var base = h('input', { type: 'number', min: 0, value: tv.base, style: 'max-width:160px' });
-        add(body, [
-          h('div', { class: 'stats' },
-            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searches' }), h('span', { class: 'big', text: String(r.searches) }), h('span', { class: 'small atc-muted', text: r.from + ' to ' + r.to })),
-            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Unique visitors' }), h('span', { class: 'big', text: String(r.visitors) })),
-            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searches with nothing to sell' }), h('span', { class: 'big', text: String(r.none) }), h('span', { class: 'small atc-muted', text: r.searches ? Math.round(100 * r.none / r.searches) + '%' : '' })),
-            h('div', { class: 'stat' + (r.no_provider_airports ? ' warn' : '') }, h('span', { class: 'small atc-muted strong', text: 'Airports searched with no provider' }), h('span', { class: 'big', text: String(r.no_provider_airports) })),
-            h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Paid bookings' }), h('span', { class: 'big', text: String(f.paid) }), h('span', { class: 'small atc-muted', text: cash(f.sales) + (r.searches ? ' · ' + (100 * f.paid / r.searches).toFixed(1) + '% of searches' : '') }))),
-          h('p', { class: 'small atc-muted', text: r.who === 'people'
-            ? 'People only. ' + r.robots + ' searches in this period were never seen by a person (robots, or before ' + (r.people_since || 'today') + ', when we started telling them apart).'
-            : 'Everything logged, robots included (' + r.robots + ' never seen by a person).' }),
-          r.per_day.length > 1 ? h('section', { class: 'card pad' }, h('h2', { text: 'Searches per day' }), h('div', { class: 'bars' }, r.per_day.map(function (d) { return h('span', { title: d.day + ': ' + d.searches + ' searches, ' + d.visitors + ' visitors', style: 'height:' + Math.max(2, Math.round(100 * d.searches / max)) + '%' }); }))) : null,
-          h('section', { class: 'card pad' }, h('h2', { text: 'Where they drop off' }), h('p', { class: 'small atc-muted', text: 'Searches followed step by step (from today on). Each % is of the step before.' }), h('div', { class: 'funnel' },
-            [['Saw results', sp.searches], ['Chose a vehicle', sp.selected], ['Filled in details', sp.started], ['Paid', sp.paid]].map(function (x, i, all) {
-              return h('div', null, h('strong', { text: String(x[1]) }), h('span', { class: 'small atc-muted', text: x[0] + (i && all[i - 1][1] ? ' · ' + Math.round(100 * x[1] / all[i - 1][1]) + '%' : '') }));
-            }))),
-          h('div', { class: 'pe-split' },
-            h('div', { class: 'pe-left' },
-              h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'By airport' })), table(['Airport', 'Searches', 'Nothing to sell', 'Chose a vehicle', 'Details', 'Paid', 'Ready providers'], r.airports.length ? r.airports.map(function (a) {
-                return h('tr', null, h('td', null, h('strong', { text: a.name }), ' ', h('span', { class: 'small atc-muted', text: a.iata })), h('td', { class: 'strong', text: String(a.searches) }), h('td', { text: a.none + (a.none ? ' · ' + pct(a.none, a.searches) : '') }),
-                  h('td', { text: String(a.selected) }), h('td', { text: String(a.started) }), h('td', { class: a.paid ? 'strong' : '', text: String(a.paid) }),
-                  h('td', null, a.ready ? String(a.ready) : h('span', { class: 'chip orange', text: 'None yet' })));
-              }) : [h('tr', null, h('td', { colspan: 7, class: 'atc-muted', text: 'No searches yet in this period.' }))])),
-              h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'By zone' })), table(['Zone', 'Searches', 'Nothing to sell', 'Chose a vehicle', 'Details', 'Paid'], r.zones.length ? r.zones.map(function (z) {
-                return h('tr', null, h('td', null, h('strong', { text: z.name }), ' ', h('span', { class: 'small atc-muted', text: z.iata })), h('td', { class: 'strong', text: String(z.searches) }), h('td', { text: z.none + (z.none ? ' · ' + pct(z.none, z.searches) : '') }),
-                  h('td', { text: z.selected + (z.selected ? ' · ' + pct(z.selected, z.searches) : '') }), h('td', { text: String(z.started) }), h('td', { class: z.paid ? 'strong' : '', text: String(z.paid) }));
-              }) : [h('tr', null, h('td', { colspan: 6, class: 'atc-muted', text: 'No searches inside a zone in this period.' }))])),
-              h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Nothing to sell: why, and today?' })), h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: 'The same search run again now (2 adults, in two weeks).' }), table(['Airport', 'Destination', 'Why', 'Searches', 'Today'], r.fails.length ? r.fails.map(function (x) {
-                return h('tr', null, h('td', { class: 'strong', text: x.airport }), h('td', null, x.dest || '–', h('div', { class: 'small atc-muted', text: 'last ' + x.last })), h('td', { text: x.reason }), h('td', { class: 'strong', text: String(x.searches) }),
-                  h('td', null, h('span', { class: 'chip ' + (x.sells ? 'green' : 'orange'), text: x.now })));
-              }) : [h('tr', null, h('td', { colspan: 5, class: 'atc-muted', text: 'Every search found something to sell.' }))])),
-              r.unserved.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Airports we don’t serve' })), table(['Typed', 'Searches'], r.unserved.map(function (u) { return h('tr', null, h('td', { text: u.airport }), h('td', { class: 'strong', text: String(u.searches) })); }))) : null),
-            h('div', { class: 'bk-side' },
-              h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Top destinations' })), table(['Destination', 'Searches'], r.destinations.map(function (d) { return h('tr', null, h('td', null, d.dest, d.iata ? h('span', { class: 'small atc-muted', text: ' · ' + d.iata }) : null, d.none ? h('div', { class: 'small atc-muted', text: d.none + ' with nothing to sell' }) : null), h('td', { class: 'strong', text: String(d.searches) })); }))),
-              h('section', { class: 'card pad' }, h('h2', { text: 'Traveler count' }),
-                h('p', { class: 'small atc-muted', text: 'The figure on the homepage and checkout: this base, or the real number of people who searched in the last 30 days once that is higher. The pop-up uses a quarter of it for 7 days and a 30th for 24 hours.' }),
-                h('div', { class: 'stats' }, h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searchers, 30 days' }), h('span', { class: 'big', text: String(tv.searchers) })), h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Public figure' }), h('span', { class: 'big', text: tv.public.toLocaleString('en-US') }))),
-                h('label', { class: 'field' }, h('span', { text: 'Base' }), base),
-                h('div', null, h('button', { class: 'btn dark', type: 'button', text: 'Save base', onclick: function (e) { e.target.disabled = true; api('POST', '/insights/base', { base: base.value }).then(function () { toast('Saved.'); load(); }).catch(function (x) { e.target.disabled = false; fail(x); }); } }))))),
-          h('div', { class: 'grid3' },
-            h('section', { class: 'card pad' }, h('h2', { text: 'Top airports (bookings)' }), r.top_airports.length ? h('table', { class: 'bare' }, h('tbody', null, r.top_airports.map(function (a) { return h('tr', null, h('th', { scope: 'row', text: a.name + ' (' + a.iata + ')' }), h('td', { text: String(a.bookings) })); }))) : h('p', { class: 'atc-muted small', text: 'None in this period.' })),
-            h('section', { class: 'card pad' }, h('h2', { text: 'Top providers' }), r.top_providers.length ? h('table', { class: 'bare' }, h('tbody', null, r.top_providers.map(function (a) { return h('tr', null, h('th', { scope: 'row', text: a.name }), h('td', { text: a.transfers + ' transfers' })); }))) : h('p', { class: 'atc-muted small', text: 'None in this period.' })),
-            h('section', { class: 'card pad' }, h('h2', { text: 'Top affiliates' }), r.top_affiliates.length ? h('table', { class: 'bare' }, h('tbody', null, r.top_affiliates.map(function (a) { return h('tr', null, h('th', { scope: 'row', text: a.name }), h('td', { text: a.bookings + ' · ' + cash(a.sales) })); }))) : h('p', { class: 'atc-muted small', text: 'No affiliate bookings in this period.' })))
-        ]);
-      }).catch(fail);
+      api('GET', '/insights?days=' + st.days + '&who=' + st.who).then(function (r) { last = r; st.all = {}; draw(); }).catch(fail);
     }
     load();
   }
