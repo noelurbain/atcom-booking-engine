@@ -551,6 +551,13 @@ final class ATC_REST_Control {
 			)
 		);
 		self::route(
+			'/providers/(?P<id>\d+)/notes',
+			array(
+				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'notes' => ATC_Partner::team_notes( (int) $r['id'] ) ) ),
+				'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Partner::add_team_note( (int) $r['id'], self::body( $r ) ) ),
+			)
+		);
+		self::route(
 			'/documents/(?P<id>\d+)/review',
 			array(
 				'POST' => static function ( WP_REST_Request $r ) {

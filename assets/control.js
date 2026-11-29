@@ -2420,7 +2420,7 @@
   // The transfer companies we found at an airport: contacts, the prices on their websites, and where we are with them.
   function companiesCard(airportId) {
     var card = h('section', { class: 'card' }, h('p', { class: 'pad atc-muted', text: 'Loading local companies…' }));
-    var STATES = { joined: ['Joined, sells here', 'green'], signing_up: ['Signing up', 'blue'], quoted: ['Sent us a price', 'green'], asked: ['Asked for a quote', 'orange'], invited: ['Invited to claim', 'grey'], found: ['Found, not contacted', 'grey'] };
+    var STATES = { joined: ['Joined, sells here', 'green'], signing_up: ['Has an account, not set up', 'blue'], quoted: ['Sent us a price', 'green'], asked: ['Asked for a quote', 'orange'], invited: ['Invited to claim', 'grey'], found: ['Found, not contacted', 'grey'] };
     function draw(d) {
       clear(card);
       var vname = {}; d.vehicles.forEach(function (v) { vname[v.id] = v.name; });
@@ -2974,6 +2974,7 @@
         ['directory', 'Directory', directoryCard(id)],
         ['about', 'About', about],
         ['documents', 'Documents', documentsCard(id, d)],
+        ['notes', 'Our notes', teamNotesCard(id)],
         ['details', 'Details', form],
         ['prices', 'Prices', priceWrap],
         ['zones', 'Vehicles and zones', servicesCard(id, d)],
@@ -3052,6 +3053,29 @@
         var st = d.steps[k];
         return st ? h('span', { class: 'chip ' + ({ done: 'green', waiting: 'orange', todo: 'grey' }[st.state]), text: st.name + ': ' + st.label }) : null;
       })));
+  }
+
+  // Our notes on a provider: what they told us (with a link to the email), for our team only.
+  function teamNotesCard(partyId) {
+    var card = h('section', { class: 'card pad' }, h('h2', { text: 'Our notes (team only)' }), h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var text = h('textarea', { rows: 3, placeholder: 'What they told us, or why we decided (the provider never sees this)' });
+    var link = h('input', { type: 'url', placeholder: 'Link to the email (Gmail)' });
+    var save = h('button', { class: 'btn', type: 'button', text: 'Add note', onclick: function () {
+      save.disabled = true;
+      api('POST', '/providers/' + partyId + '/notes', { text: text.value, link: link.value }).then(function (r) { text.value = ''; link.value = ''; toast('Note added.'); draw(r.notes); }).catch(fail).then(function () { save.disabled = false; });
+    } });
+    function draw(notes) {
+      clear(card);
+      add(card, [h('h2', { text: 'Our notes (team only)' }),
+        h('p', { class: 'small atc-muted', text: 'Evidence and context for us: what the provider explained, why we accepted a document, with a link to the email. Never shown to the provider.' }),
+        notes.length ? h('ol', { class: 'timeline' }, notes.map(function (n) {
+          return h('li', null, h('span', { class: 'atc-muted small strong', text: n.when + ' · ' + n.who + (n.document ? ' · document #' + n.document : '') }),
+            h('span', { class: 'prewrap', text: n.text }), n.link ? h('a', { class: 'small', href: n.link, target: '_blank', rel: 'noopener', text: 'Open the email ↗' }) : null);
+        })) : h('p', { class: 'atc-muted', text: 'No notes yet.' }),
+        h('label', { class: 'field' }, h('span', { text: 'New note' }), text), h('label', { class: 'field' }, h('span', { text: 'Email link' }), link), h('div', { class: 'atc-actions' }, save)]);
+    }
+    api('GET', '/providers/' + partyId + '/notes').then(function (r) { draw(r.notes); }).catch(function () { draw([]); });
+    return card;
   }
 
   function documentsCard(partyId, d) {

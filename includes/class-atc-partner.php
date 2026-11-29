@@ -747,6 +747,41 @@ final class ATC_Partner {
 		return array( 'id' => $id );
 	}
 
+	/* ---------- Our notes on a provider (team only, never shown to the provider) ---------- */
+
+	/** Evidence and context for our team: what the provider told us, with a link to the email, and the document it explains. */
+	public static function team_notes( int $party_id ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, user_id, data, created_at FROM ' . self::t( 'events' ) . " WHERE object_type = 'party' AND object_id = %d AND action = 'team_note' ORDER BY id DESC LIMIT 100", $party_id ), ARRAY_A ); // phpcs:ignore
+		return array_map(
+			static function ( $r ) {
+				$d = json_decode( (string) $r['data'], true ) ?: array();
+				$u = $r['user_id'] ? get_userdata( (int) $r['user_id'] ) : null;
+				return array(
+					'id'       => (int) $r['id'],
+					'when'     => substr( (string) $r['created_at'], 0, 16 ) . ' UTC',
+					'who'      => $u ? $u->display_name : 'Our team',
+					'text'     => (string) ( $d['text'] ?? '' ),
+					'link'     => (string) ( $d['link'] ?? '' ),
+					'document' => (int) ( $d['document'] ?? 0 ),
+				);
+			},
+			$rows
+		);
+	}
+
+	public static function add_team_note( int $party_id, array $in ) {
+		if ( ! ATC_Catalog::party( $party_id ) ) {
+			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );
+		}
+		$text = trim( sanitize_textarea_field( (string) ( $in['text'] ?? '' ) ) );
+		if ( '' === $text ) {
+			return new WP_Error( 'atc_note', 'Write the note first.', array( 'status' => 400 ) );
+		}
+		ATC_Install::log( 'party', $party_id, 'team_note', array( 'text' => mb_substr( $text, 0, 4000 ), 'link' => esc_url_raw( (string) ( $in['link'] ?? '' ) ), 'document' => (int) ( $in['document'] ?? 0 ) ) );
+		return array( 'notes' => self::team_notes( $party_id ) );
+	}
+
 	/* ---------- Payout details (encrypted at rest) ---------- */
 
 	private static function key(): string {
