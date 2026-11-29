@@ -15,6 +15,9 @@ final class ATC_Mail {
 		add_action( 'atc_booking_confirmed', array( __CLASS__, 'booking_confirmed' ) );
 		add_action( 'atc_hourly', array( __CLASS__, 'hourly' ) );
 		add_action( 'init', array( __CLASS__, 'schedule' ) );
+		add_filter( 'wp_mail', array( __CLASS__, 'brand_plain' ), 20 );
+		add_filter( 'wp_mail_from_name', array( __CLASS__, 'from_name' ) );
+		add_filter( 'wp_mail_from', array( __CLASS__, 'from_email' ) );
 	}
 
 	public static function schedule(): void {
@@ -125,19 +128,87 @@ final class ATC_Mail {
 
 	/** The email frame: logo line, title, body, an optional button, footer. */
 	public static function wrap( string $title, string $body, string $button = '', string $url = '', string $pre = '' ): string {
-		$btn = $button && $url ? '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 8px"><tr><td style="background:#FBA53E;border-radius:999px"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:14px 26px;font-weight:800;font-size:15px;color:#15171C;text-decoration:none">' . self::e( $button ) . '</a></td></tr></table>' : '';
-		return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>' . self::e( $title ) . '</title></head>'
-			. '<body style="margin:0;background:#F7F5F1;font-family:Manrope,Segoe UI,Helvetica,Arial,sans-serif;color:#15171C">'
+		$btn  = $button && $url ? '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 8px"><tr><td style="background:#FBA53E;border-radius:10px"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:14px 26px;font-weight:800;font-size:15px;color:#15171C;text-decoration:none">' . self::e( $button ) . '</a></td></tr></table>' : '';
+		$logo = ATC_URL . 'assets/img/email-logo.png';
+		$site = 'AirportTransportation.com';
+		return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light only"><title>' . self::e( $title ) . '</title></head>'
+			. '<body style="margin:0;background:#EEEBE5;font-family:Manrope,Segoe UI,Helvetica,Arial,sans-serif;color:#15171C">'
 			. '<span style="display:none;max-height:0;overflow:hidden">' . self::e( $pre ) . '</span>'
-			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F5F1"><tr><td align="center" style="padding:24px 12px">'
-			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">'
-			. '<tr><td style="padding:4px 4px 16px;font-size:20px;font-weight:800"><span style="color:#FBA53E">✈</span> Airport Transportation</td></tr>'
-			. '<tr><td style="background:#FFFFFF;border:1px solid #ECE8E1;border-radius:18px;padding:28px">'
-			. '<h1 style="margin:0 0 14px;font-size:24px;line-height:1.2">' . self::e( $title ) . '</h1>'
+			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EEEBE5"><tr><td align="center" style="padding:24px 12px">'
+			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:16px;overflow:hidden">'
+			. '<tr><td style="background:#15171C;padding:22px 28px;border-bottom:4px solid #FBA53E"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+			. '<td style="vertical-align:middle"><a href="' . esc_url( home_url( '/' ) ) . '" style="text-decoration:none"><img src="' . esc_url( $logo ) . '" width="160" height="53" alt="Airport Transportation" style="display:block;border:0;color:#FFFFFF;font-size:20px;font-weight:800"></a></td>'
+			. '<td align="right" style="vertical-align:middle;color:#B9B6AF;font-size:12px;line-height:1.5;letter-spacing:.03em">We take you to<br>your destination</td>'
+			. '</tr></table></td></tr>'
+			. '<tr><td style="padding:30px 28px">'
+			. '<h1 style="margin:0 0 14px;font-size:24px;line-height:1.25;color:#15171C">' . self::e( $title ) . '</h1>'
 			. $body . $btn
 			. '</td></tr>'
-			. '<tr><td style="padding:18px 6px;font-size:12px;line-height:1.5;color:#6D6D71">Airport Transportation · ' . self::e( wp_parse_url( home_url(), PHP_URL_HOST ) ) . '<br>You get this email because of a booking made with this address.</td></tr>'
+			. '<tr><td style="background:#15171C;padding:20px 28px">'
+			. '<p style="margin:0 0 6px;font-size:13px;font-weight:700;color:#E6E4DF">Airport Transportation · <a href="' . esc_url( home_url( '/' ) ) . '" style="color:#E6E4DF;text-decoration:none">' . $site . '</a></p>'
+			. '<p style="margin:0;font-size:12px;line-height:1.6;color:#8E8B85">We take you to your destination. Questions? Just reply to this email.</p>'
+			. '</td></tr>'
 			. '</table></td></tr></table></body></html>';
+	}
+
+	/**
+	 * Every plain-text email the site sends (our older notices and WordPress's own, like password resets)
+	 * gets the same branded design. Emails that are already HTML are left alone.
+	 */
+	public static function brand_plain( array $args ): array {
+		$msg     = (string) ( $args['message'] ?? '' );
+		$headers = $args['headers'] ?? array();
+		$hstr    = is_array( $headers ) ? implode( "\n", $headers ) : (string) $headers;
+		if ( '' === trim( $msg ) || false !== stripos( $hstr, 'content-type' ) || preg_match( '/<(html|p|br|div|table|a)[\s>\/]/i', $msg ) ) {
+			return $args;
+		}
+		if ( 'text/plain' !== apply_filters( 'wp_mail_content_type', 'text/plain' ) ) {
+			return $args;
+		}
+		$text = preg_replace( '/<(https?:\/\/[^>\s]+)>/', '$1', str_replace( "\r\n", "\n", $msg ) );
+		$html = '';
+		foreach ( preg_split( '/\n{2,}/', trim( $text ) ) as $para ) {
+			$html .= self::p( nl2br( make_clickable( esc_html( $para ) ) ) );
+		}
+		$html = preg_replace( '/<a href=/', '<a style="color:#C9761A;word-break:break-all" href=', $html );
+		$args['message'] = self::wrap( preg_replace( '/^(\\[[^\\]]*\\]\\s*)+/', '', wp_specialchars_decode( (string) $args['subject'] ) ), $html );
+		if ( is_array( $headers ) ) {
+			$headers[] = 'Content-Type: text/html; charset=UTF-8';
+		} else {
+			$headers = trim( $headers . "\nContent-Type: text/html; charset=UTF-8" );
+		}
+		$args['headers'] = $headers;
+		return $args;
+	}
+
+	/** Three sample emails to our own inbox, to check the design: a booking confirmation, a provider notice and a WordPress password email. */
+	public static function samples(): array {
+		$to   = ATC_Settings::get( 'from_email' );
+		$body = self::p( 'Hi Maria, your private transfer is booked. Keep this email: it has everything you need on the day.' )
+			. self::table(
+				array(
+					array( 'Booking', 'ATSAMPLE01' ),
+					array( 'Pickup', 'Miami Airport (MIA) · Fri 4 Dec, 14:30' ),
+					array( 'Drop-off', 'Fontainebleau, Miami Beach' ),
+					array( 'Vehicle', 'Premium SUV · 3 adults' ),
+					array( 'Total paid', 'USD 148.00 · Visa •••• 4242' ),
+				)
+			)
+			. self::box( '<span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#5A3303">Service code</span><br><span style="font-size:28px;font-weight:800;letter-spacing:.08em;font-family:Menlo,Consolas,monospace">K7Q2</span><br>Show it to your driver when you meet: it confirms your ride.', '#FBA53E', '#FBA53E' )
+			. self::p( 'Best regards,<br><strong>Cristian Flores</strong><br>Customer Service, Airport Transportation' );
+		$sent   = array();
+		$sent[] = self::send( $to, '[Sample 1/3] Booking confirmed: ATSAMPLE01 · MIA Fri 4 Dec', self::wrap( 'You’re booked.', $body, 'View or change your booking', home_url( '/' ), 'Sample of the booking confirmation.' ) );
+		$sent[] = wp_mail( $to, '[Sample 2/3] You are live on Airport Transportation', "Good news: Sample Limo is approved. Travelers can now book you in the zones and vehicles you set up.\n\n" . home_url( '/portal/' ) . "\n\nIf you really can't find the answer you are looking for, you can send a WhatsApp message to +1 786 943 8732.\n\nNoel" );
+		$sent[] = wp_mail( $to, '[Sample 3/3] [Airport Transportation] Password Reset', "Someone has requested a password reset for the following account:\n\nSite Name: Airport Transportation\n\nUsername: sample\n\nIf this was a mistake, ignore this email and nothing will happen.\n\nTo reset your password, visit the following address:\n\n<" . home_url( '/wp-login.php' ) . ">\n" );
+		return array( 'to' => $to, 'sent' => $sent );
+	}
+
+	public static function from_name( string $name ): string {
+		return 'WordPress' === $name ? 'Airport Transportation' : $name;
+	}
+
+	public static function from_email( string $email ): string {
+		return 0 === strpos( $email, 'wordpress@' ) && is_email( ATC_Settings::get( 'from_email' ) ) ? ATC_Settings::get( 'from_email' ) : $email;
 	}
 
 	public static function p( string $html ): string {

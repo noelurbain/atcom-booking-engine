@@ -86,6 +86,9 @@ final class ATC_REST_Control {
 		$bk( 'refund', static fn( $n, $b ) => ATC_Ops::refund( $n, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ), ! empty( $b['cancel'] ), mb_substr( sanitize_text_field( (string) ( $b['reason'] ?? '' ) ), 0, 200 ) ) );
 		$bk( 'resend', static fn( $n, $b ) => ATC_Ops::resend( $n ) );
 
+		// Sample emails in the current design, sent to our own inbox.
+		self::route( '/mail/samples', array( 'POST' => static fn() => rest_ensure_response( ATC_Mail::samples() ) ) );
+
 		// Tickets.
 		self::route(
 			'/tickets',
