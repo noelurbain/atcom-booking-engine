@@ -215,17 +215,17 @@ class ATC_Images {
 			)
 		);
 		if ( is_wp_error( $resp ) ) {
-			return new WP_Error( 'atc_openai', 'OpenAI did not answer: ' . $resp->get_error_message(), array( 'status' => 502 ) );
+			return new WP_Error( 'atc_openai', 'OpenAI did not answer: ' . $resp->get_error_message(), array( 'status' => 424 ) );
 		}
 		$code = (int) wp_remote_retrieve_response_code( $resp );
 		$data = json_decode( (string) wp_remote_retrieve_body( $resp ), true );
 		if ( 200 !== $code || empty( $data['data'][0]['b64_json'] ) ) {
 			$msg = is_array( $data ) && ! empty( $data['error']['message'] ) ? $data['error']['message'] : 'HTTP ' . $code;
-			return new WP_Error( 'atc_openai', 'OpenAI refused the image: ' . $msg, array( 'status' => 502 ) );
+			return new WP_Error( 'atc_openai', 'OpenAI refused the image: ' . $msg, array( 'status' => 424 ) );
 		}
 		$bytes = base64_decode( (string) $data['data'][0]['b64_json'], true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
 		if ( ! $bytes ) {
-			return new WP_Error( 'atc_openai', 'The image could not be read.', array( 'status' => 502 ) );
+			return new WP_Error( 'atc_openai', 'The image could not be read.', array( 'status' => 424 ) );
 		}
 
 		$slug = get_post_field( 'post_name', $post_id );
