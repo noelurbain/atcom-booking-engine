@@ -241,8 +241,9 @@ class ATC_Quotes {
 			$rows = $wpdb->get_results(
 				$wpdb->prepare(
 					'SELECT DISTINCT p.id, p.name, p.email FROM ' . ATC_Schema::table( 'parties' ) . ' p JOIN ' . ATC_Schema::table( 'services' ) . " s ON s.party_id = p.id AND s.airport_id = %d AND s.status IN ('live','draft')
-					WHERE p.type = 'provider' AND p.status IN ('live','approved','pending') LIMIT 20",
-					(int) $q['airport_id']
+					WHERE p.type = 'provider' AND p.status IN ('live','approved','pending') AND p.id <> %d LIMIT 20",
+					(int) $q['airport_id'],
+					ATC_Estimates::party_id()
 				),
 				ARRAY_A
 			); // phpcs:ignore
@@ -252,24 +253,17 @@ class ATC_Quotes {
 				}
 			}
 		}
-		$airport = $q['airport_id'] ? ATC_Catalog::airport( (int) $q['airport_id'] ) : null;
-		$city    = $airport ? trim( (string) $airport['city'] ) : '';
-		if ( '' !== $city && taxonomy_exists( 'atc_place' ) ) {
-			$terms = get_terms( array( 'taxonomy' => 'atc_place', 'name' => $city, 'hide_empty' => false, 'fields' => 'ids' ) );
-			if ( $terms && ! is_wp_error( $terms ) ) {
-				$posts = get_posts( array( 'post_type' => 'atc_provider', 'post_status' => 'publish', 'posts_per_page' => 30, 'fields' => 'ids', 'tax_query' => array( array( 'taxonomy' => 'atc_place', 'terms' => $terms ) ) ) ); // phpcs:ignore
-				foreach ( $posts as $pid ) {
-					if ( (int) get_post_meta( $pid, '_atc_party_id', true ) ) {
-						continue; // owned profiles: their provider is asked above when they serve this airport
-					}
-					$c = (array) get_post_meta( $pid, '_atc_claim_contact', true );
-					foreach ( preg_split( '/[\s,;]+/', (string) ( $c['email'] ?? '' ) ) as $e ) {
-						$e = sanitize_email( $e );
-						if ( is_email( $e ) && ! isset( $out[ strtolower( $e ) ] ) ) {
-							$out[ strtolower( $e ) ] = array( 'email' => $e, 'name' => get_the_title( $pid ), 'post_id' => (int) $pid );
-							break;
-						}
-					}
+		// Local companies at this airport (directory profiles nobody claimed yet, with an email we found).
+		foreach ( $q['airport_id'] ? ATC_Companies::ids_for( (int) $q['airport_id'] ) : array() as $pid ) {
+			if ( (int) get_post_meta( $pid, '_atc_party_id', true ) ) {
+				continue; // owned profiles: their provider is asked above when they serve this airport
+			}
+			$c = (array) get_post_meta( $pid, '_atc_claim_contact', true );
+			foreach ( preg_split( '/[\s,;]+/', (string) ( $c['email'] ?? '' ) ) as $e ) {
+				$e = sanitize_email( $e );
+				if ( is_email( $e ) && ! isset( $out[ strtolower( $e ) ] ) ) {
+					$out[ strtolower( $e ) ] = array( 'email' => $e, 'name' => html_entity_decode( get_the_title( $pid ), ENT_QUOTES ), 'post_id' => (int) $pid );
+					break;
 				}
 			}
 		}

@@ -2399,6 +2399,7 @@
                 h('td', null, z.page ? h('a', { href: z.page.url, target: '_blank', rel: 'noopener', text: z.page.title + ' ↗' }) : h('span', { class: 'atc-muted', text: z.from_cents !== null ? 'None yet' : '—' })),
                 h('td', { text: String(z.hotels) }));
             }) : h('tr', null, h('td', { colspan: 5, class: 'atc-muted', text: 'No zones drawn at this airport yet.' })))))),
+        companiesCard(a.id),
         estimatesCard(a.id),
         d.orphans.length ? h('section', { class: 'card pad' }, h('h2', { text: 'Destination pages with no matching zone' }),
           h('p', { class: 'small atc-muted', text: 'These pages show the old site\'s prices only. Draw or rename a zone with the same name to connect them.' }),
@@ -2414,6 +2415,59 @@
             }) : h('tr', null, h('td', { colspan: 4, class: 'atc-muted', text: 'No provider sells at this airport yet.' }))))))
       ]);
     }).catch(fail);
+  }
+
+  // The transfer companies we found at an airport: contacts, the prices on their websites, and where we are with them.
+  function companiesCard(airportId) {
+    var card = h('section', { class: 'card' }, h('p', { class: 'pad atc-muted', text: 'Loading local companies…' }));
+    var STATES = { joined: ['Joined, sells here', 'green'], signing_up: ['Signing up', 'blue'], quoted: ['Sent us a price', 'green'], asked: ['Asked for a quote', 'orange'], invited: ['Invited to claim', 'grey'], found: ['Found, not contacted', 'grey'] };
+    function draw(d) {
+      clear(card);
+      var vname = {}; d.vehicles.forEach(function (v) { vname[v.id] = v.name; });
+      var zname = {}; d.zones.forEach(function (z) { zname[z.id] = z.name; });
+      var pick = h('select', { 'aria-label': 'Company' }, d.companies.map(function (c) { return h('option', { value: c.id, text: c.name }); }));
+      var zone = h('select', { 'aria-label': 'Destination' }, d.zones.map(function (z) { return h('option', { value: z.id, text: z.name }); }));
+      var veh = h('select', { 'aria-label': 'Vehicle' }, d.vehicles.map(function (v) { return h('option', { value: v.id, text: v.name }); }));
+      var one = h('input', { type: 'number', min: 0, step: '1', placeholder: 'One way', style: 'max-width:110px' });
+      var rt = h('input', { type: 'number', min: 0, step: '1', placeholder: 'Round trip', style: 'max-width:110px' });
+      var url = h('input', { type: 'url', placeholder: 'Page with their prices', style: 'min-width:220px' });
+      var save = h('button', { class: 'btn', type: 'button', text: 'Save price', onclick: function () {
+        save.disabled = true;
+        api('POST', '/companies/' + pick.value + '/prices', { airport_id: airportId, url: url.value, rows: [{ zone_id: zone.value, vehicle: veh.value, one_way: one.value, round_trip: rt.value }] })
+          .then(function (nd) { toast(one.value ? 'Price saved.' : 'Price removed.'); draw(nd); }).catch(fail).then(function () { save.disabled = false; });
+      } });
+      var linkId = h('input', { type: 'number', min: 1, placeholder: 'Profile number', style: 'max-width:150px' });
+      var link = h('button', { class: 'link', type: 'button', text: 'Add a directory profile to this airport', onclick: function () {
+        if (!linkId.value) return;
+        api('POST', '/companies/link', { post_id: linkId.value, airport_id: airportId }).then(function (nd) { linkId.value = ''; toast('Added.'); draw(nd); }).catch(fail);
+      } });
+      var apply = d.suggested.length ? h('button', { class: 'btn dark', type: 'button', text: 'Set our estimated prices from these (' + d.suggested.length + ')', onclick: function () {
+        if (!window.confirm('Replace the estimated prices of these ' + d.suggested.length + ' destination and vehicle pairs with the companies\' median price? Travelers see it + 25%.')) return;
+        apply.disabled = true;
+        api('POST', '/companies/apply', { airport_id: airportId }).then(function (nd) { toast(nd.applied + ' estimated prices updated.'); viewContentAirport(airportId); }).catch(function (e) { apply.disabled = false; fail(e); });
+      } }) : null;
+      add(card, [
+        h('div', { class: 'pad' }, h('h2', { text: 'Local companies (' + d.companies.length + ')' }),
+          h('p', { class: 'small atc-muted', text: 'Transfer companies we found here, from the directory. Save the prices on their own websites: our estimated prices use their median + 25%. They get the price requests first when a traveler books here at an estimated price.' })),
+        h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, ['Company', 'Contact', 'Where we are', 'Quotes', 'Prices on their site'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+          h('tbody', null, d.companies.length ? d.companies.map(function (c) {
+            var st = STATES[c.state] || [c.state, 'grey'];
+            return h('tr', null,
+              h('td', null, h('a', { class: 'strong', href: c.url, target: '_blank', rel: 'noopener', text: c.name + ' ↗' }), h('div', { class: 'small atc-muted', text: '#' + c.id + (c.services.length ? ' · ' + c.services.join(', ') : '') })),
+              h('td', { class: 'small' }, c.contact.email || '–', c.contact.phone ? h('div', { text: c.contact.phone }) : null, c.contact.whatsapp && c.contact.whatsapp !== c.contact.phone ? h('div', { text: 'WhatsApp ' + c.contact.whatsapp }) : null,
+                c.contact.website ? h('div', null, h('a', { href: c.contact.website, target: '_blank', rel: 'noopener', text: c.contact.website.replace(/^https?:\/\//, '').replace(/\/$/, '') })) : null),
+              h('td', null, h('span', { class: 'chip ' + st[1], text: st[0] }), c.contact.party ? h('div', null, h('a', { class: 'small', href: C.base + 'providers/' + c.contact.party.id + '/', 'data-go': 'providers/' + c.contact.party.id, text: 'Provider #' + c.contact.party.id })) : (c.invited ? h('div', { class: 'small atc-muted', text: 'invited ' + c.invited }) : null)),
+              h('td', { class: 'small' }, c.asked.length ? 'Asked ' + c.asked.length + '×' : '–', c.offers.map(function (o) { return h('div', { text: o.number + ': USD ' + Number(o.amount).toFixed(0) + ' ' + o.vehicle }); })),
+              h('td', { class: 'small' }, c.prices.rows.length ? c.prices.rows.map(function (r) { return h('div', { text: (zname[r.zone_id] || '#' + r.zone_id) + ' · ' + (vname[r.vehicle] || '') + ': ' + cash(r.one_way) + (r.round_trip ? ' / RT ' + cash(r.round_trip) : '') }); }) : h('span', { class: 'atc-muted', text: 'Not checked yet' }),
+                c.prices.checked ? h('div', { class: 'atc-muted' }, 'checked ' + c.prices.checked, c.prices.url ? [' · ', h('a', { href: c.prices.url, target: '_blank', rel: 'noopener', text: 'source' })] : null) : null));
+          }) : h('tr', null, h('td', { colspan: 5, class: 'atc-muted', text: 'No company found here yet. Create directory profiles for the local companies, then add them here.' }))))),
+        d.companies.length && d.zones.length ? h('div', { class: 'pad atc-actions', style: 'flex-wrap:wrap;gap:8px;align-items:center' }, pick, zone, veh, one, rt, url, save) : null,
+        h('div', { class: 'pad atc-actions', style: 'flex-wrap:wrap;gap:8px;align-items:center' }, linkId, link, apply)
+      ]);
+    }
+    api('GET', '/companies?airport_id=' + airportId).then(draw).catch(function () { clear(card); add(card, h('p', { class: 'pad atc-muted', text: 'Could not load the local companies.' })); });
+    return card;
   }
 
   // Market prices we found online for each destination and vehicle: travelers see them + 25% where no provider sells.
