@@ -127,6 +127,9 @@ final class ATC_REST_Control {
 
 		// Insights and the money report.
 		self::route( '/today', array( 'GET' => static fn() => rest_ensure_response( ATC_Today::data() ) ) );
+		self::route( '/quiet', array( 'GET' => static fn() => rest_ensure_response( array( 'rows' => ATC_Quiet::list(), 'auto' => (bool) ATC_Settings::get( 'quiet_reminders' ) ) ) ) );
+		self::route( '/quiet/(?P<id>\\d+)/preview', array( 'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Quiet::preview( (int) $r['id'] ) ) ) );
+		self::route( '/quiet/(?P<id>\\d+)/send', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Quiet::send( (int) $r['id'] ) ) ) );
 		self::route( '/operations', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Operations::day( $r->get_query_params() ) ) ) );
 		self::route( '/providers/(?P<id>\\d+)/bounced', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Today::mark_bounced( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/insights', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Insights::report( $r->get_query_params() ) ) ) );

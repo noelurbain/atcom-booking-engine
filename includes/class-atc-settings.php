@@ -32,6 +32,7 @@ final class ATC_Settings {
 			// While this is set, provider invitations go to this address instead of the providers (test site).
 			'invite_test_to'         => 'hello@airporttransportation.com',
 			'provider_reminders'     => 0,        // document, expiry and "please confirm" reminders to providers
+			'quiet_reminders'        => 0,        // Mondays: remind live providers who haven't opened their portal in 21 days
 			'review_google_url'      => 'https://g.page/r/CS1aQcr-cgiiEBM/review',
 			'review_tripadvisor_url' => 'https://www.tripadvisor.com/UserReviewEdit-g34438-d32908924',
 			'review_invite_min'      => 4,  // invite to Google/TripAdvisor after a provider rating of at least this (1 = everyone)
@@ -108,6 +109,7 @@ final class ATC_Settings {
 		$test                  = isset( $in['invite_test_to'] ) ? sanitize_email( $in['invite_test_to'] ) : '';
 		$out['invite_test_to'] = is_email( $test ) ? $test : '';
 		$out['provider_reminders'] = empty( $in['provider_reminders'] ) ? 0 : 1;
+		$out['quiet_reminders']    = empty( $in['quiet_reminders'] ) ? 0 : 1;
 		foreach ( array( 'review_google_url', 'review_tripadvisor_url' ) as $k ) {
 			$u         = isset( $in[ $k ] ) ? esc_url_raw( trim( (string) $in[ $k ] ), array( 'https' ) ) : '';
 			$out[ $k ] = '' !== $u ? $u : $d[ $k ];

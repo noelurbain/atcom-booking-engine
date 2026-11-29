@@ -256,8 +256,34 @@
       });
     }
     var bid = h('input', { type: 'number', min: 1, placeholder: 'Provider number', style: 'max-width:160px' });
+    var quietBox = h('div');
+    function loadQuiet() {
+      api('GET', '/quiet').then(function (q) {
+        clear(quietBox);
+        var withRides = q.rows.filter(function (x) { return x.rides; }).length;
+        var prev = h('div');
+        add(quietBox, card('Quiet providers', 'orange', q.rows.length, 'Live, with prices, but they haven’t opened their portal in 21 days (or never set a password). Our own companies are left out. ' + (q.auto ? 'Automatic reminders are on: Mondays, at most once every 14 days.' : 'Automatic reminders are off (Settings → Quiet providers): send them one by one here.') + (withRides ? ' ' + withRides + ' of them have upcoming rides.' : ''),
+          h('div', null, prev, table(['Provider', 'Airports', 'Last in portal', 'Upcoming rides', 'Reminded', ''], q.rows.map(function (x) {
+            var send = h('button', { class: 'link', type: 'button', text: 'Send reminder', onclick: function () {
+              send.disabled = true;
+              api('POST', '/quiet/' + x.party_id + '/send').then(function (res) { toast(res.sent ? 'Sent to ' + res.to + '.' : 'Not sent.', !res.sent); loadQuiet(); }).catch(function (e) { send.disabled = false; fail(e); });
+            } });
+            return h('tr', null, h('td', null, plink(x.party_id, x.name), h('div', { class: 'small atc-muted', text: x.email })),
+              h('td', { class: 'small', text: x.airports }),
+              h('td', null, x.last_seen ? x.last_seen + ' (' + x.days + ' days)' : h('span', { class: 'chip ' + (x.signed_up ? 'orange' : 'red'), text: x.signed_up ? 'Never opened' : 'No password yet' })),
+              h('td', { class: x.rides ? 'strong' : '', text: String(x.rides) }),
+              h('td', { class: 'small', text: x.reminded || '–' }),
+              h('td', null, h('button', { class: 'link', type: 'button', text: 'Preview', onclick: function () {
+                api('GET', '/quiet/' + x.party_id + '/preview').then(function (m) {
+                  clear(prev); add(prev, h('div', { class: 'pad' }, h('div', { class: 'small atc-muted', text: 'To ' + m.to }), h('strong', { text: m.subject }), h('pre', { style: 'white-space:pre-wrap;font:inherit;font-size:13px;background:#F7F5F1;padding:12px;border-radius:8px', text: m.text }), h('button', { class: 'link', type: 'button', text: 'Close', onclick: function () { clear(prev); } })));
+                }).catch(fail);
+              } }), ' · ', send));
+          }), 'Every live provider opened their portal in the last 21 days.'))));
+      }).catch(function () { clear(quietBox); });
+    }
     function load() {
       clear(body); add(body, h('p', { class: 'atc-muted', text: 'Loading…' }));
+      loadQuiet();
       api('GET', '/today').then(function (r) {
         clear(body);
         var d = r.documents;
@@ -274,6 +300,7 @@
             table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.unconfirmed), 'Every ride in the next 48 hours has a provider who confirmed it.')),
           card('Paid rides with a provider we may not reach', 'orange', r.reach.length, 'Rides in the next 14 days whose provider never signed in, has no payout details, has a bouncing email or no phone.',
             table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.reach), 'Every provider with a ride soon can be reached.')),
+          quietBox,
           card('Tickets waiting for us', 'orange', r.tickets.length, null,
             table(['Ticket', 'Opened', 'Status'], r.tickets.map(function (t) {
               return h('tr', null, h('td', null, h('a', { class: 'strong', href: C.base + 'tickets/' + t.id + '/', 'data-go': 'tickets/' + t.id, text: t.subject })),

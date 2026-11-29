@@ -62,6 +62,7 @@ require_once ATC_DIR . 'includes/class-atc-media-import.php';
 require_once ATC_DIR . 'includes/class-atc-insights.php';
 require_once ATC_DIR . 'includes/class-atc-today.php';
 require_once ATC_DIR . 'includes/class-atc-operations.php';
+require_once ATC_DIR . 'includes/class-atc-quiet.php';
 require_once ATC_DIR . 'includes/class-atc-accounting.php';
 require_once ATC_DIR . 'includes/class-atc-estimates.php';
 require_once ATC_DIR . 'includes/class-atc-companies.php';
@@ -112,6 +113,7 @@ ATC_Crisp_Widget::init();
 ATC_Media_Import::init();
 ATC_Push::init();
 ATC_Estimates::init();
+ATC_Quiet::init();
 // Invitation and password links work for 7 days (people open invitations days later).
 add_filter( 'password_reset_expiration', static fn() => 7 * DAY_IN_SECONDS );
 // "Password changed for user: …" goes to the site admin email each time a provider, affiliate or traveler
