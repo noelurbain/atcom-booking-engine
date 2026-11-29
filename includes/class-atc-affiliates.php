@@ -465,6 +465,145 @@ final class ATC_Affiliates {
 		return self::get( $id );
 	}
 
+
+	/** Where an affiliate came from: 'cat' (Cancun Airport Transportation's program, from Dexter), 'old' (applied on our old site) or ''. */
+	public static function source( int $id ): string {
+		global $wpdb;
+		$src = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT source FROM ' . self::t( 'legacy' ) . " WHERE object_type = 'affiliate' AND new_id = %d ORDER BY id LIMIT 1", $id ) );
+		return 'cat-dexter' === $src ? 'cat' : ( '' !== $src ? 'old' : '' );
+	}
+
+	/** "More than 100 airports in 35 countries": what we sell today, from live services. */
+	public static function reach(): array {
+		global $wpdb;
+		$r = $wpdb->get_row( 'SELECT COUNT(DISTINCT a.id) airports, COUNT(DISTINCT a.country) countries FROM ' . self::t( 'services' ) . ' s JOIN ' . self::t( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live' JOIN " . self::t( 'airports' ) . " a ON a.id = s.airport_id WHERE s.status = 'live'", ARRAY_A ); // phpcs:ignore
+		$n = (int) ( $r['airports'] ?? 0 );
+		return array( 'airports' => $n, 'countries' => (int) ( $r['countries'] ?? 0 ), 'label' => $n >= 20 ? 'more than ' . ( (int) floor( $n / 10 ) * 10 ) : (string) $n );
+	}
+
+	/** The welcome email (subject and plain text; the mail wrapper brands it). */
+	public static function invite_mail( int $id, array $p, string $link ): array {
+		$name  = $p['contact_name'] ?: $p['name'];
+		$rate  = self::rate_bp( $p ) / 100;
+		$ref   = (int) ATC_Settings::get( 'referral_bp' ) / 100;
+		$src   = self::source( $id );
+		$reach = self::reach();
+		$where = "Airport Transportation now takes travelers from {$reach['label']} airports in {$reach['countries']} countries to their hotel, home or cruise port: Cancún, Los Cabos, Puerto Vallarta and Mexico City; Punta Cana and Santo Domingo; New York, Miami and Chicago; London, Paris, Rome, Madrid, Lisbon, Zurich and Vienna; Istanbul, Dubai, Doha and Cairo; Tokyo, Bangkok, Bali and Singapore; and many more. We add new destinations every week, so your links keep earning in more places.";
+		$intro = '';
+		if ( 'cat' === $src ) {
+			$intro = "You are an affiliate of Cancun Airport Transportation. We would like to invite you to join the Airport Transportation affiliate program: Airport Transportation is the parent company of Cancun Airport Transportation, and it does the same thing all over the world.\n\n";
+		} elseif ( 'old' === $src ) {
+			$intro = "Some time ago you applied to become an affiliate of Airport Transportation. Thank you for waiting: we have just launched our new affiliate program, and your account is ready.\n\n";
+		}
+		$subject = 'cat' === $src ? 'You are invited to the Airport Transportation affiliate program' : 'Welcome to the Airport Transportation affiliate program';
+		$body    = "Hi {$name},\n\n{$intro}"
+			. ( 'cat' === $src ? 'Your account is ready.' : 'Your affiliate account is approved.' )
+			. " You earn {$rate}% of every completed booking made through your links, for 30 days after each click.\n\n"
+			. $where . "\n\n"
+			. "Invite other travel advisors, sites or creators with your invitation link (in your panel): you earn an extra {$ref}% of every completed booking they make, on top of their own commission.\n\n"
+			. "Choose your password here (the link works for 7 days):\n{$link}\n\n"
+			. 'Your link: ' . self::link( (string) $p['ref_code'] ) . "\n\n"
+			. 'In your affiliate panel you can make a link to any page, put our booking box on your own website (Links → Booking widget), see your clicks, bookings and commission, book for your clients, and add your payout details. Commissions are paid on the ' . (int) ATC_Settings::get( 'payout_day' ) . 'th of each month once you have at least ' . ATC_Book::money( (int) ATC_Settings::get( 'payout_minimum_cents' ) ) . ".\n\n"
+			. 'Sign in any time at ' . home_url( '/login/' ) . "\n\nNoel\nAirport Transportation";
+		return array( 'subject' => $subject, 'body' => $body );
+	}
+
+	/** What the welcome email to this affiliate would say (Control preview; the password link is a placeholder). */
+	public static function invite_preview( int $id ) {
+		$p = ATC_Catalog::party( $id );
+		if ( ! $p || 'affiliate' !== $p['type'] ) {
+			return new WP_Error( 'atc_not_found', 'Affiliate not found.', array( 'status' => 404 ) );
+		}
+		return self::invite_mail( $id, $p, home_url( '/portal/set-password/?key=…' ) ) + array( 'to' => $p['email'], 'source' => self::source( $id ) );
+	}
+
+	/**
+	 * Affiliates from another program (Cancun Airport Transportation's, exported from Dexter), as pending.
+	 * Skips emails we already have (any affiliate or provider) and repeated rows. Rows: name, email, contact, phone, website, city, country, legacy_id.
+	 */
+	public static function import( array $rows, string $source = 'cat-dexter' ): array {
+		global $wpdb;
+		$added = 0;
+		$skip  = array( 'exists' => 0, 'email' => 0, 'repeat' => 0 );
+		$seen  = array();
+		foreach ( $rows as $r ) {
+			$email = strtolower( sanitize_email( (string) ( $r['email'] ?? '' ) ) );
+			if ( ! is_email( $email ) ) {
+				++$skip['email'];
+				continue;
+			}
+			if ( isset( $seen[ $email ] ) ) {
+				++$skip['repeat'];
+				continue;
+			}
+			$seen[ $email ] = 1;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'parties' ) . ' WHERE LOWER(email) = %s LIMIT 1', $email ) ) ) {
+				++$skip['exists'];
+				continue;
+			}
+			$site = esc_url_raw( (string) ( $r['website'] ?? '' ) );
+			if ( $site && ! preg_match( '#^https?://#i', $site ) ) {
+				$site = esc_url_raw( 'https://' . preg_replace( '#^/+#', '', (string) $r['website'] ) );
+			}
+			$c = strtoupper( (string) ( $r['country_code'] ?? '' ) );
+			$wpdb->insert(
+				self::t( 'parties' ),
+				array(
+					'type'         => 'affiliate',
+					'name'         => mb_substr( sanitize_text_field( (string) ( $r['name'] ?? '' ) ) ?: $email, 0, 190 ),
+					'contact_name' => mb_substr( sanitize_text_field( (string) ( $r['contact'] ?? '' ) ), 0, 190 ),
+					'email'        => $email,
+					'phone'        => mb_substr( preg_replace( '/[^0-9+]/', '', (string) ( $r['phone'] ?? '' ) ), 0, 40 ),
+					'website'      => mb_substr( $site, 0, 190 ) ?: null,
+					'country'      => 2 === strlen( $c ) ? $c : null,
+					'ref_code'     => self::new_code(),
+					'status'       => 'pending',
+					'created_at'   => self::now(),
+					'updated_at'   => self::now(),
+				)
+			);
+			$new = (int) $wpdb->insert_id;
+			if ( $new ) {
+				$wpdb->insert( self::t( 'legacy' ), array( 'source' => sanitize_key( $source ), 'object_type' => 'affiliate', 'legacy_id' => mb_substr( (string) ( $r['legacy_id'] ?? '' ), 0, 64 ), 'new_id' => $new, 'created_at' => self::now() ) );
+				++$added;
+			}
+		}
+		ATC_Install::log( 'affiliate', 0, 'imported', array( 'source' => $source, 'added' => $added ) + $skip );
+		return array( 'added' => $added, 'skipped' => $skip );
+	}
+
+	/** Approve and invite the next pending affiliates of one source ('cat', 'old' or 'all'), a few at a time. */
+	public static function invite_batch( string $source, int $limit = 25, array $only = array() ): array {
+		global $wpdb;
+		$ids = array_map( 'intval', $wpdb->get_col( "SELECT id FROM " . self::t( 'parties' ) . " WHERE type = 'affiliate' AND status = 'pending' AND invited_at IS NULL ORDER BY id" ) ); // phpcs:ignore
+		if ( $only ) {
+			$ids = array_values( array_intersect( $ids, array_map( 'intval', $only ) ) );
+		}
+		$sent = array();
+		$fail = array();
+		foreach ( $ids as $id ) {
+			if ( count( $sent ) + count( $fail ) >= $limit ) {
+				break;
+			}
+			if ( 'all' !== $source && self::source( $id ) !== $source ) {
+				continue;
+			}
+			$res = self::save( $id, array( 'status' => 'live' ) );
+			if ( is_array( $res ) && empty( $res['warning'] ) ) {
+				$sent[] = $id;
+			} else {
+				$fail[] = array( 'id' => $id, 'why' => is_wp_error( $res ) ? $res->get_error_message() : (string) ( $res['warning'] ?? '' ) );
+			}
+		}
+		$left = 0;
+		foreach ( array_map( 'intval', $wpdb->get_col( "SELECT id FROM " . self::t( 'parties' ) . " WHERE type = 'affiliate' AND status = 'pending' AND invited_at IS NULL" ) ) as $id ) { // phpcs:ignore
+			if ( ( 'all' === $source || self::source( $id ) === $source ) && ( ! $only || in_array( $id, array_map( 'intval', $only ), true ) ) ) {
+				++$left;
+			}
+		}
+		return array( 'sent' => $sent, 'failed' => $fail, 'left' => $left );
+	}
+
 	/** The affiliate's sign-in, and an email with a link to choose a password. */
 	public static function invite( int $id ) {
 		global $wpdb;
@@ -504,9 +643,9 @@ final class ATC_Affiliates {
 		$name    = $p['contact_name'] ?: $p['name'];
 		$rate    = self::rate_bp( $p ) / 100;
 		$subject = 'Welcome to the Airport Transportation affiliate program';
-		$legacy  = (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM ' . self::t( 'legacy' ) . " WHERE object_type = 'affiliate' AND new_id = %d LIMIT 1", $id ) );
-		$intro   = $legacy ? "Some time ago you applied to become an affiliate of Airport Transportation. Thank you for waiting: we have just launched our new affiliate program, and your account is ready.\n\n" : '';
-		$body    = "Hi {$name},\n\n{$intro}Your affiliate account is approved. You earn {$rate}% of every completed booking made through your links, for 30 days after each click.\n\nChoose your password here (the link works for 7 days):\n{$link}\n\nYour link: " . self::link( (string) $p['ref_code'] ) . "\n\nIn your affiliate panel you can make a link to any page, put our booking box on your own website (Links → Booking widget), see your clicks, bookings and commission, book for your clients, and add your payout details. Commissions are paid on the " . (int) ATC_Settings::get( 'payout_day' ) . "th of each month once you have at least " . ATC_Book::money( (int) ATC_Settings::get( 'payout_minimum_cents' ) ) . ".\n\nSign in any time at " . home_url( '/login/' ) . "\n\nAirport Transportation";
+		$mail    = self::invite_mail( $id, $p, $link );
+		$subject = $mail['subject'];
+		$body    = $mail['body'];
 		$to      = $email;
 		$test    = (string) ATC_Settings::get( 'invite_test_to' );
 		if ( '' !== $test ) {

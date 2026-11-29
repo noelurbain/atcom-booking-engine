@@ -216,6 +216,9 @@ final class ATC_REST_Control {
 		self::route( '/affiliates', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Affiliates::list( (string) $r['status'] ) ) ) );
 		self::route( '/affiliates/(?P<id>\\d+)', array( 'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Affiliates::get( (int) $r['id'] ) ), 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Affiliates::save( (int) $r['id'], self::body( $r ) ) ) ) );
 		self::route( '/affiliates/(?P<id>\\d+)/invite', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Affiliates::invite( (int) $r['id'] ) ) ) );
+		self::route( '/affiliates/(?P<id>\\d+)/invite-preview', array( 'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Affiliates::invite_preview( (int) $r['id'] ) ) ) );
+		self::route( '/affiliates/import', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Affiliates::import( (array) ( self::body( $r )['rows'] ?? array() ), (string) ( self::body( $r )['source'] ?? 'cat-dexter' ) ) ) ) );
+		self::route( '/affiliates/invite-batch', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Affiliates::invite_batch( sanitize_key( (string) ( self::body( $r )['source'] ?? 'cat' ) ), max( 1, min( 60, (int) ( self::body( $r )['limit'] ?? 25 ) ) ), (array) ( self::body( $r )['only'] ?? array() ) ) ) ) );
 
 		// Payouts.
 		self::route( '/payouts', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Payouts::run( (string) $r['period'] ) ), 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::approve( (string) ( self::body( $r )['period'] ?? '' ) ) ) ) );
