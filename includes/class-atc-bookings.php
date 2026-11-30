@@ -125,7 +125,7 @@ final class ATC_Bookings {
 				$route = $iata;
 			}
 			[ $tone, $label ] = self::status_label( $r['status'], $snap );
-			$name             = trim( $r['first_name'] . ' ' . mb_substr( (string) $r['last_name'], 0, 1 ) . ( $r['last_name'] ? '.' : '' ) );
+			$name             = trim( $r['first_name'] . ' ' . $r['last_name'] );
 			$out[]            = array(
 				'number'   => $r['number'],
 				'travel'   => $leg ? self::local( $leg['pickup_at'], $tz ) : null,

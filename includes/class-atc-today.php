@@ -94,7 +94,7 @@ final class ATC_Today {
 				'in_hours' => $left,
 				'airport'  => (string) ( $r['iata'] ?: ( $snap['iata'] ?? '' ) ),
 				'place'    => 'arrival' === $r['direction'] ? (string) $r['to_place'] : (string) $r['from_place'],
-				'traveler' => trim( $r['first_name'] . ' ' . mb_substr( (string) $r['last_name'], 0, 1 ) . '.' ),
+				'traveler' => trim( $r['first_name'] . ' ' . $r['last_name'] ),
 				'pax'      => (int) $r['pax'],
 				'vehicle'  => (string) $r['vehicle'],
 				'provider' => (string) $r['provider'],
