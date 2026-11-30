@@ -3374,6 +3374,9 @@
               })))
             : h('div', null, h('dt', { text: 'Providers' }), h('dd', { text: r.sellable + ' selling' + (r.providers > r.sellable ? ' · ' + (r.providers - r.sellable) + ' not yet' : '') })),
           r.state === 'hub' ? null : h('div', null, h('dt', { text: 'Local companies' }), h('dd', { class: r.priced >= data.target ? '' : 'cov-low', text: comp }))),
+        r.fails && r.fails.length ? h('div', { class: 'cov-fails' }, h('span', { class: 'small strong', text: 'Why searches found nothing (30 days):' }), h('ul', null, r.fails.map(function (f) {
+          return h('li', null, h('strong', { text: f.n + ' × ' }), f.label + (f.reason === 'party' && f.pax ? ' (up to ' + f.pax + ' people)' : ''), f.dests.length ? h('div', { class: 'small atc-muted', text: f.dests.join(' · ') }) : null);
+        }))) : null,
         h('div', { class: 'cov-next' }, r.next ? h('span', null, h('span', { class: 'small atc-muted', text: 'Next: ' }), h('strong', { text: r.next })) : h('span', { class: 'small atc-muted', text: 'Nothing to do' }), h('span', { class: 'cov-links' }, pageEl, r.id ? ' · ' : null, r.id ? h('a', { href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: 'Open in Content' }) : null)));
     }
     function draw() {

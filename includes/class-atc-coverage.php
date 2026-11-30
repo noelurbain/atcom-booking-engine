@@ -15,7 +15,17 @@ final class ATC_Coverage {
 
 	const CACHE  = 'atc_coverage_v1';
 	const VOLUME = 'atc_coverage_volume'; // IATA => monthly Google searches for "{label} airport transportation" (+ transfer, shuttle, taxi)
-	const TARGET = 5;                     // companies with prices we look for at each airport
+	const TARGET = 5;
+
+	/** Why a search found nothing (ATC_Search reasons), in words. */
+	const REASONS = array(
+		'coverage'       => 'Outside every zone drawn at this airport',
+		'none'           => 'In a zone, but no provider prices that area for this trip',
+		'notice'         => 'Pickup too soon for the providers\' minimum notice',
+		'party'          => 'More passengers than any vehicle offered',
+		'blocked'        => 'Providers blocked that date or time',
+		'no_destination' => 'Destination not found on the map',
+	);                     // companies with prices we look for at each airport
 
 	private static function t( string $n ): string {
 		return ATC_Schema::table( $n );
@@ -46,6 +56,18 @@ final class ATC_Coverage {
 		$search = array();
 		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT airport_id, COUNT(DISTINCT visitor) people, COUNT(*) n, SUM(results = 0) none FROM ' . self::t( 'searches' ) . ' WHERE human = 1 AND created_at >= %s AND airport_id > 0 GROUP BY airport_id', $since ), ARRAY_A ) as $s ) { // phpcs:ignore
 			$search[ (int) $s['airport_id'] ] = $s;
+		}
+		// Why searches found nothing, per airport: the cause and a few of the places people typed.
+		$fails = array();
+		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT airport_id, COALESCE(reason, \'none\') reason, COUNT(*) n, GROUP_CONCAT(DISTINCT dest SEPARATOR \'||\') dests, MAX(pax) pax, MIN(lead_days) lead FROM ' . self::t( 'searches' ) . ' WHERE human = 1 AND created_at >= %s AND airport_id > 0 AND results = 0 GROUP BY airport_id, reason ORDER BY n DESC', $since ), ARRAY_A ) as $f ) { // phpcs:ignore
+			$d = array_values( array_filter( array_map( static fn( $x ) => trim( preg_replace( '/^g:[^~]*~/', '', $x ) ), explode( '||', (string) $f['dests'] ) ) ) );
+			$fails[ (int) $f['airport_id'] ][] = array(
+				'reason' => $f['reason'],
+				'label'  => self::REASONS[ $f['reason'] ] ?? $f['reason'],
+				'n'      => (int) $f['n'],
+				'dests'  => array_slice( $d, 0, 4 ),
+				'pax'    => (int) $f['pax'],
+			);
 		}
 		// Bookings, last 30 days.
 		$books = array();
@@ -106,6 +128,7 @@ final class ATC_Coverage {
 				'searches'  => (int) $s['n'],
 				'none'      => $none,
 				'bookings'  => $books[ $id ] ?? 0,
+				'fails'     => $fails[ $id ] ?? array(),
 				'volume'    => $v,
 				'score'     => $score,
 				'next'      => self::next( $state, $priced, count( $ids ), $invited + $joined, (bool) $page, $page['status'] ?? '' ),

@@ -351,6 +351,7 @@ final class ATC_Search {
 		$blocked   = null === $utc ? array() : ATC_Blocks::covering( array_column( $raw, 'party_id' ), (string) $utc );
 		$too_small = 0;
 		$too_soon  = array();
+		$n_blocked = 0;
 		$largest   = 0;
 		foreach ( $raw as $o ) {
 			$largest = max( $largest, (int) $o['max_passengers'] );
@@ -360,6 +361,7 @@ final class ATC_Search {
 			}
 			// The provider blocked this time (days off, cars committed elsewhere).
 			if ( $blocked && ATC_Blocks::is_blocked( $blocked, (int) $o['party_id'], (int) $o['vehicle_type_id'] ) ) {
+				++$n_blocked;
 				continue;
 			}
 			if ( null !== $lead && $lead < (int) $o['min_notice'] ) {
@@ -412,6 +414,8 @@ final class ATC_Search {
 			} elseif ( $too_small ) {
 				$res['reason']  = 'party';
 				$res['largest'] = $largest;
+			} elseif ( $n_blocked ) {
+				$res['reason'] = 'blocked';
 			} else {
 				$res['reason']  = 'none';
 				$res['nearest'] = self::nearest_served( $airport, $lat, $lng, $direction );
