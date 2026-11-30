@@ -210,6 +210,37 @@ final class ATC_Trips {
 		return array( 'drivers' => self::drivers( $pid ), 'id' => (int) $wpdb->insert_id );
 	}
 
+	/** Change a driver's name, phone or languages (Control or the provider). */
+	public static function update_driver( int $pid, int $id, array $in ) {
+		global $wpdb;
+		$t   = self::t( 'drivers' );
+		$own = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE id = %d AND party_id = %d", $id, $pid ) ); // phpcs:ignore
+		if ( ! $own ) {
+			return new WP_Error( 'atc_driver', 'Driver not found.', array( 'status' => 404 ) );
+		}
+		$data = array();
+		if ( isset( $in['name'] ) ) {
+			$name = mb_substr( trim( sanitize_text_field( (string) $in['name'] ) ), 0, 190 );
+			if ( '' === $name ) {
+				return new WP_Error( 'atc_driver', 'Type the driver’s name.', array( 'status' => 400 ) );
+			}
+			$data['name'] = $name;
+		}
+		if ( isset( $in['phone'] ) ) {
+			$data['phone'] = mb_substr( preg_replace( '/[^0-9+ ]/', '', (string) $in['phone'] ), 0, 40 ) ?: null;
+		}
+		if ( isset( $in['languages'] ) ) {
+			$data['languages'] = mb_substr( sanitize_text_field( (string) $in['languages'] ), 0, 100 ) ?: null;
+		}
+		if ( ! empty( $in['remove'] ) ) {
+			$data = array( 'status' => 'archived' );
+		}
+		if ( $data ) {
+			$wpdb->update( $t, $data, array( 'id' => $id ) );
+		}
+		return array( 'drivers' => self::drivers( $pid ) );
+	}
+
 	/* ---------- Actions on a ride ---------- */
 
 	/** The ride, if it is this provider's. */

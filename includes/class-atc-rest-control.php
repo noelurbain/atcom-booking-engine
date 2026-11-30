@@ -423,6 +423,7 @@ final class ATC_REST_Control {
 							'provider' => $party,
 							'services' => ATC_Catalog::services( $id ),
 							'vehicles' => ATC_Catalog::vehicles( $id ),
+							'drivers'  => ATC_Trips::drivers( $id ),
 							'fleet'    => ATC_Partner::fleet( $id ),
 							'documents' => ATC_Partner::documents( $id ),
 							'doc_types' => ATC_Partner::doc_types(),
@@ -619,6 +620,8 @@ final class ATC_REST_Control {
 				'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Catalog::save_vehicle( (int) $r['id'], self::body( $r ) ) ),
 			)
 		);
+		self::route( '/providers/(?P<id>\d+)/drivers', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Trips::add_driver( (int) $r['id'], self::body( $r ) ) ) ) );
+		self::route( '/providers/(?P<id>\d+)/drivers/(?P<did>\d+)', array( 'PUT' => static fn( WP_REST_Request $r ) => self::out( ATC_Trips::update_driver( (int) $r['id'], (int) $r['did'], self::body( $r ) ) ) ) );
 		self::route(
 			'/providers/(?P<id>\d+)/vehicles/(?P<vid>\d+)',
 			array(

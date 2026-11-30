@@ -165,8 +165,9 @@ final class ATC_Demo {
 			$wpdb->query( 'DELETE FROM ' . self::t( 'booking_legs' ) . " WHERE booking_id IN ({$in})" ); // phpcs:ignore
 			$wpdb->query( "DELETE FROM {$b} WHERE id IN ({$in})" ); // phpcs:ignore
 		}
-		$d = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'drivers' ) . " WHERE party_id = %d AND status = 'demo'", self::PARTY ) ); // phpcs:ignore
-		$v = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'vehicles' ) . " WHERE party_id = %d AND status = 'demo'", self::PARTY ) ); // phpcs:ignore
+		// Noel (30 Nov): keep CAT's drivers and units from the sheet as real ones, editable in the portal.
+		$d = (int) $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'drivers' ) . " SET status = 'active' WHERE party_id = %d AND status = 'demo'", self::PARTY ) ); // phpcs:ignore
+		$v = (int) $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'vehicles' ) . " SET status = 'active' WHERE party_id = %d AND status = 'demo'", self::PARTY ) ); // phpcs:ignore
 		return array( 'removed' => count( $ids ), 'drivers' => $d, 'units' => $v, 'left' => self::count() );
 	}
 }

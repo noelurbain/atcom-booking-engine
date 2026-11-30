@@ -371,13 +371,13 @@ final class ATC_Book {
 				endif;
 				if ( $res['offers'] ) :
 					foreach ( $res['offers'] as $i => $o ) :
-						$next = home_url( '/checkout/?' . ATC_Search::query( $q, array( 'service' => $o['service_id'] ) ) );
+						$next = home_url( '/checkout/?' . ATC_Search::query( array_merge( $q, array( 'combo' => (string) ( $o['combo'] ?? '' ) ) ), array( 'service' => $o['service_id'] ) ) );
 						?>
 						<article class="ab-offer" data-ab-offer data-name="<?php echo esc_attr( $o['name'] ); ?>" data-provider="<?php echo esc_attr( $o['provider'] ); ?>" data-vt="<?php echo (int) $o['vehicle_type_id']; ?>" data-price="<?php echo esc_attr( self::money( $o['retail'] ) ); ?>" data-href="<?php echo esc_url( $next ); ?>">
 							<div class="ab-pic"><?php $img = ATC_Catalog::vehicle_image( $o['slug'] ); echo $img ? '<img src="' . esc_url( $img ) . '" alt="" width="320" height="200" loading="lazy">' : self::vehicle_icon(); // phpcs:ignore ?></div>
 							<div class="ab-info">
 								<h2><?php echo esc_html( $o['name'] ); ?></h2>
-								<span class="ab-muted">Up to <?php echo (int) $o['max_passengers']; ?> passengers · <?php echo (int) $o['max_bags']; ?> bags</span>
+								<span class="ab-muted"><?php echo esc_html( self::capacity( $o ) ); ?></span>
 								<span>Private · Flight monitored · <?php echo (int) $o['free_wait']; ?> min free waiting · Free cancellation up to <?php echo (int) $free; ?> h</span>
 								<?php if ( ! empty( $o['estimate'] ) ) : ?>
 									<span class="ab-by">by a local partner we confirm within 24 hours · your card is only charged once your driver is confirmed</span>
@@ -497,6 +497,13 @@ final class ATC_Book {
 	}
 
 	/** The vehicle card used on the side of steps 2 and 3. */
+	/** "Up to 8 passengers · 8 checked bags · 8 carry-ons" (a carry-on per passenger), and the vehicles for a group. */
+	private static function capacity( array $o ): string {
+		$pax = (int) ( $o['max_passengers'] ?? 0 );
+		$txt = 'Up to ' . $pax . ' passengers · ' . (int) ( $o['max_bags'] ?? 0 ) . ' checked bags · ' . $pax . ' carry-ons';
+		return ! empty( $o['units_total'] ) ? $txt . ' · ' . (int) $o['units_total'] . ' vehicles, same company, all at the same time' : $txt;
+	}
+
 	private static function transfer_card( array $o, array $q, array $air, string $to, int $total, string $cta = '', array $legs = array(), string $tz = 'UTC' ): string {
 		$round = 'round_trip' === $q['trip'];
 		$pax   = (int) $q['adults'] + (int) $q['children'];
@@ -507,7 +514,7 @@ final class ATC_Book {
 			<h2><?php echo $round ? 'Your round trip' : 'Your transfer'; ?></h2>
 			<div class="ab-veh">
 				<?php echo $img ? '<img src="' . esc_url( $img ) . '" alt="" width="120" height="75">' : ''; ?>
-				<span><strong><?php echo esc_html( $o['name'] ); ?> · private</strong><small class="ab-muted">Up to <?php echo (int) ( $o['max_passengers'] ?? 0 ); ?> passengers · <?php echo (int) ( $o['max_bags'] ?? 0 ); ?> bags</small><small class="ab-muted">by <?php echo esc_html( $o['provider'] ); ?></small></span>
+				<span><strong><?php echo esc_html( $o['name'] ); ?> · private<?php echo ! empty( $o['units_total'] ) ? ', ' . (int) $o['units_total'] . ' vehicles' : ''; ?></strong><small class="ab-muted"><?php echo esc_html( self::capacity( $o ) ); ?></small><small class="ab-muted">by <?php echo esc_html( $o['provider'] ); ?></small></span>
 			</div>
 			<div class="ab-lines">
 				<?php if ( $round ) : ?>
@@ -535,8 +542,9 @@ final class ATC_Book {
 		$q     = $res['query'];
 		$sid   = $b ? (int) ( $b['legs'][0]['service_id'] ?? 0 ) : ( isset( $_GET['service'] ) ? (int) $_GET['service'] : 0 ); // phpcs:ignore
 		$offer = null;
+		$combo = (string) ( $q['combo'] ?? '' );
 		foreach ( $res['offers'] as $o ) {
-			if ( $o['service_id'] === $sid ) {
+			if ( '' !== $combo ? ( $o['combo'] ?? '' ) === $combo : ( empty( $o['combo'] ) && $o['service_id'] === $sid ) ) {
 				$offer = $o;
 			}
 		}
@@ -711,7 +719,7 @@ final class ATC_Book {
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-notes">
 						<h2 id="ab-h-notes">Notes for your driver <span class="ab-muted">(optional)</span></h2>
-						<div class="ab-field"><label for="ab-notes" class="screen-reader-text">Notes for your driver</label><textarea id="ab-notes" name="notes" rows="3" maxlength="1000" placeholder="e.g. we travel with a stroller, or a child seat is needed"><?php echo esc_textarea( $v( 'notes' ) ); ?></textarea></div>
+						<div class="ab-field"><label for="ab-notes" class="screen-reader-text">Notes for your driver</label><textarea id="ab-notes" name="notes" rows="3" maxlength="1000" placeholder="e.g. we travel with a stroller. If you added an Extra stop, write its address here."><?php echo esc_textarea( $v( 'notes' ) ); ?></textarea></div>
 					</section>
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-code">

@@ -32,10 +32,28 @@ final class ATC_Checkout {
 	 */
 	public static function offer( array $q, int $service_id ) {
 		global $wpdb;
-		$res = ATC_Search::run( $q );
+		$res   = ATC_Search::run( $q );
+		$combo = (string) ( $q['combo'] ?? '' );
+		$dir   = 'round_trip' === $q['trip'] ? 'round_trip' : 'one_way';
 		foreach ( $res['offers'] as $o ) {
-			if ( $o['service_id'] === $service_id ) {
-				$dir   = 'round_trip' === $q['trip'] ? 'round_trip' : 'one_way';
+			// Several vehicles of one provider (a group): every unit's price, summed.
+			if ( '' !== $combo && ( $o['combo'] ?? '' ) === $combo ) {
+				$o['provider_cents'] = 0;
+				$o['retail']         = 0;
+				foreach ( $o['units'] as &$u ) {
+					$pr = $wpdb->get_row( $wpdb->prepare( 'SELECT retail_cents, provider_cents FROM ' . self::t( 'prices' ) . ' WHERE service_id = %d AND zone_id = %d AND direction = %s AND valid_from IS NULL', (int) $u['service_id'], (int) ( $u['zone_id'] ?? $res['destination']['zone_id'] ), $dir ), ARRAY_A );
+					if ( ! $pr ) {
+						break 2;
+					}
+					$u['retail']          = (int) $pr['retail_cents'];
+					$u['provider_cents']  = (int) $pr['provider_cents'];
+					$o['retail']         += $u['qty'] * $u['retail'];
+					$o['provider_cents'] += $u['qty'] * $u['provider_cents'];
+				}
+				unset( $u );
+				return array( 'offer' => $o, 'search' => $res );
+			}
+			if ( '' === $combo && empty( $o['combo'] ) && $o['service_id'] === $service_id ) {
 				$price = $wpdb->get_row( $wpdb->prepare( 'SELECT retail_cents, provider_cents FROM ' . self::t( 'prices' ) . ' WHERE service_id = %d AND zone_id = %d AND direction = %s AND valid_from IS NULL', $service_id, (int) ( $o['zone_id'] ?? $res['destination']['zone_id'] ), $dir ), ARRAY_A );
 				if ( ! $price ) {
 					break;
@@ -215,6 +233,7 @@ final class ATC_Checkout {
 			'zone'     => ! empty( $o['zone_id'] ) && (int) $o['zone_id'] !== (int) $s['destination']['zone_id'] ? (string) ( ATC_Catalog::zone( (int) $o['zone_id'] )['name'] ?? $s['destination']['zone'] ) : $s['destination']['zone'],
 			'vehicle'  => $o['name'],
 			'slug'     => $o['slug'],
+			'units'    => ! empty( $o['units'] ) ? array_map( static fn( $u ) => array( 'service_id' => (int) $u['service_id'], 'name' => $u['name'], 'qty' => (int) $u['qty'] ), $o['units'] ) : null,
 			'provider' => $o['provider'],
 			'whatsapp' => $c['whatsapp'],
 			'phone_country' => $c['country'],
@@ -302,20 +321,33 @@ final class ATC_Checkout {
 		}
 		}
 		$n = count( $legs );
-		foreach ( $legs as $i => $l ) {
-			$last = $i === $n - 1;
-			$wpdb->insert(
-				$t,
-				$l + array(
-					'booking_id'     => $booking_id,
-					'service_id'     => (int) $o['service_id'],
-					'party_id'       => (int) $o['party_id'],
-					'zone_id'        => (int) ( $o['zone_id'] ?? $s['destination']['zone_id'] ) ?: null,
-					'retail_cents'   => $last ? $o['retail'] - intdiv( $o['retail'], $n ) * ( $n - 1 ) : intdiv( $o['retail'], $n ),
-					'provider_cents' => $last ? $o['provider_cents'] - intdiv( $o['provider_cents'], $n ) * ( $n - 1 ) : intdiv( $o['provider_cents'], $n ),
-					'status'         => 'held',
-				)
-			);
+		// One set of rides per vehicle: a group in 3 minibuses is 3 rides each way, each with its own driver.
+		$cars = array();
+		if ( ! empty( $o['units'] ) ) {
+			foreach ( $o['units'] as $u ) {
+				for ( $k = 0; $k < (int) $u['qty']; $k++ ) {
+					$cars[] = array( 'service_id' => (int) $u['service_id'], 'zone_id' => (int) ( $u['zone_id'] ?? 0 ), 'retail' => (int) $u['retail'], 'provider_cents' => (int) $u['provider_cents'] );
+				}
+			}
+		} else {
+			$cars[] = array( 'service_id' => (int) $o['service_id'], 'zone_id' => (int) ( $o['zone_id'] ?? 0 ), 'retail' => (int) $o['retail'], 'provider_cents' => (int) $o['provider_cents'] );
+		}
+		foreach ( $cars as $car ) {
+			foreach ( $legs as $i => $l ) {
+				$last = $i === $n - 1;
+				$wpdb->insert(
+					$t,
+					$l + array(
+						'booking_id'     => $booking_id,
+						'service_id'     => $car['service_id'],
+						'party_id'       => (int) $o['party_id'],
+						'zone_id'        => ( $car['zone_id'] ?: (int) $s['destination']['zone_id'] ) ?: null,
+						'retail_cents'   => $last ? $car['retail'] - intdiv( $car['retail'], $n ) * ( $n - 1 ) : intdiv( $car['retail'], $n ),
+						'provider_cents' => $last ? $car['provider_cents'] - intdiv( $car['provider_cents'], $n ) * ( $n - 1 ) : intdiv( $car['provider_cents'], $n ),
+						'status'         => 'held',
+					)
+				);
+			}
 		}
 	}
 

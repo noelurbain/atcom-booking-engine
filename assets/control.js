@@ -3559,7 +3559,7 @@
         ['details', 'Details', form],
         ['prices', 'Prices', priceWrap],
         ['zones', 'Vehicles and zones', servicesCard(id, d)],
-        ['vehicles', 'Vehicle list', vehiclesCard(id, d.vehicles)],
+        ['vehicles', 'Vehicles and drivers', (state.provDrivers = d.drivers || [], vehiclesCard(id, d.vehicles))],
         ['fleet', 'Fleet', fleetCard(id, d.fleet || { counts: {} })],
         ['extras', 'Extras', h('section', { class: 'card pad' }, h('div', { class: 'row-flat' }, h('h2', { text: 'Extras' }), h('a', { class: 'btn', href: C.base + 'providers/' + id + '/extras/', 'data-go': 'providers/' + id + '/extras', text: 'Edit their extras' })))]
       ].concat(d.closure && !d.closure.closure ? [['closure', 'Close account', closureCard(id, d.closure)]] : []).filter(function (x) { return x && x[2]; });
@@ -3768,7 +3768,7 @@
       add(tbody, h('tr', null,
         h('td', { class: 'strong', text: v.make_model + (v.year ? ' ' + v.year : '') }),
         h('td', { text: v.vehicle_type }), h('td', { text: v.plate || '' }), h('td', { text: v.seats || '' }), h('td', { text: v.insurance_until || '' }),
-        h('td', null, h('button', { class: 'link danger', type: 'button', onclick: function () {
+        h('td', null, h('button', { class: 'link', type: 'button', style: 'margin-right:12px', onclick: function () { edit(v); }, text: 'Edit' }), h('button', { class: 'link danger', type: 'button', onclick: function () {
           if (!confirm('Remove this vehicle?')) return;
           api('DELETE', '/providers/' + partyId + '/vehicles/' + v.id).then(function () { toast('Removed.'); viewProvider(partyId); }).catch(fail);
         }, text: 'Remove' }))));
@@ -3783,20 +3783,54 @@
       seats: h('input', { type: 'number', min: 1, max: 60 }),
       ins: h('input', { type: 'date' })
     };
+    var editing = 0;
+    var submit = h('button', { class: 'btn dark', type: 'submit', text: 'Add vehicle' });
+    var formLabel = h('p', { class: 'label', text: 'Add a vehicle' });
+    function edit(v) {
+      editing = v.id; f.model.value = v.make_model || ''; f.year.value = v.year || ''; f.type.value = v.vehicle_type_id; f.plate.value = v.plate || ''; f.seats.value = v.seats || ''; f.ins.value = v.insurance_until || '';
+      submit.textContent = 'Save vehicle'; formLabel.textContent = 'Edit ' + (v.make_model || 'vehicle'); formLabel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     var form = h('form', { class: 'grid6', onsubmit: function (e) {
       e.preventDefault();
-      api('POST', '/providers/' + partyId + '/vehicles', { make_model: f.model.value, year: f.year.value, vehicle_type_id: f.type.value, plate: f.plate.value, seats: f.seats.value || null, insurance_until: f.ins.value })
-        .then(function () { toast('Vehicle added.'); viewProvider(partyId); }).catch(fail);
+      var body = { make_model: f.model.value, year: f.year.value, vehicle_type_id: f.type.value, plate: f.plate.value, seats: f.seats.value || null, insurance_until: f.ins.value };
+      (editing ? api('PUT', '/providers/' + partyId + '/vehicles/' + editing, body) : api('POST', '/providers/' + partyId + '/vehicles', body))
+        .then(function () { toast(editing ? 'Vehicle saved.' : 'Vehicle added.'); viewProvider(partyId); }).catch(fail);
     } },
-      field('Make and model', f.model), field('Year', f.year), field('Category', f.type), field('Plate', f.plate), field('Seats', f.seats), field('Insurance until', f.ins),
-      h('div', { class: 'atc-actions' }, h('button', { class: 'btn dark', type: 'submit', text: 'Add vehicle' })));
+      field('Unit, or make and model', f.model), field('Year', f.year), field('Category', f.type), field('Plate', f.plate), field('Seats', f.seats), field('Insurance until', f.ins),
+      h('div', { class: 'atc-actions' }, submit));
 
-    return h('section', { class: 'card pad' },
+    return h('div', null, h('section', { class: 'card pad' },
       h('h2', { text: 'Vehicles' }),
       h('div', { class: 'scroll' }, h('table', null,
         h('thead', null, h('tr', null, ['Vehicle', 'Category', 'Plate', 'Seats', 'Insurance until', ''].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
         tbody)),
-      h('p', { class: 'label', text: 'Add a vehicle' }), form);
+      formLabel, form), driversCard(partyId, state.provDrivers || []));
+  }
+
+  // The provider's drivers (as used in Operations): change a name or phone, remove one, add one.
+  function driversCard(partyId, drivers) {
+    var tbody = h('tbody');
+    drivers.forEach(function (d) {
+      var n = h('input', { type: 'text', value: d.name, 'aria-label': 'Name' });
+      var p = h('input', { type: 'tel', value: d.phone || '', 'aria-label': 'Phone' });
+      var l = h('input', { type: 'text', value: d.languages || '', 'aria-label': 'Languages' });
+      add(tbody, h('tr', null, h('td', null, n), h('td', null, p), h('td', null, l),
+        h('td', null, h('button', { class: 'link', type: 'button', style: 'margin-right:12px', text: 'Save', onclick: function () {
+          api('PUT', '/providers/' + partyId + '/drivers/' + d.id, { name: n.value, phone: p.value, languages: l.value }).then(function () { toast('Driver saved.'); }).catch(fail);
+        } }), h('button', { class: 'link danger', type: 'button', text: 'Remove', onclick: function () {
+          if (!confirm('Remove ' + d.name + '? Rides already given to this driver keep the name.')) return;
+          api('PUT', '/providers/' + partyId + '/drivers/' + d.id, { remove: 1 }).then(function () { toast('Removed.'); viewProvider(partyId); }).catch(fail);
+        } }))));
+    });
+    if (!drivers.length) add(tbody, h('tr', null, h('td', { colspan: 4, class: 'atc-muted', text: 'No drivers yet.' })));
+    var an = h('input', { type: 'text', placeholder: 'Name' }), ap = h('input', { type: 'tel', placeholder: 'Phone with WhatsApp' }), al = h('input', { type: 'text', placeholder: 'English, Spanish' });
+    var form = h('form', { class: 'grid6', onsubmit: function (e) {
+      e.preventDefault();
+      api('POST', '/providers/' + partyId + '/drivers', { name: an.value, phone: ap.value, languages: al.value }).then(function () { toast('Driver added.'); viewProvider(partyId); }).catch(fail);
+    } }, field('Name', an), field('Phone', ap), field('Languages', al), h('div', { class: 'atc-actions' }, h('button', { class: 'btn dark', type: 'submit', text: 'Add driver' })));
+    return h('section', { class: 'card pad', style: 'margin-top:16px' }, h('h2', { text: 'Drivers (' + drivers.length + ')' }),
+      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['Name', 'Phone', 'Languages', ''].map(function (t) { return h('th', { scope: 'col', text: t }); }))), tbody)),
+      h('p', { class: 'label', text: 'Add a driver' }), form);
   }
 
   /* ---------- Provider onboarding: everyone at a glance ---------- */

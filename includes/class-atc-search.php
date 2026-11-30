@@ -90,6 +90,8 @@ final class ATC_Search {
 			'sort'        => 'rating' === $s( 'sort' ) ? 'rating' : 'price',
 			// The results page this came from (Control → Searches follows it to checkout and payment).
 			'sid'         => (int) $s( 'sid' ),
+			// Several vehicles from one provider for a big group: "serviceId x count", comma separated.
+			'combo'       => preg_replace( '/[^0-9x,]/', '', $s( 'combo' ) ),
 		);
 	}
 
@@ -111,6 +113,7 @@ final class ATC_Search {
 				'children'    => $q['children'] ?: '',
 				'sort'        => 'rating' === ( $q['sort'] ?? '' ) ? 'rating' : '',
 				'sid'         => ! empty( $q['sid'] ) ? (int) $q['sid'] : '',
+				'combo'       => (string) ( $q['combo'] ?? '' ),
 			),
 			static fn( $v ) => '' !== $v && null !== $v
 		);
@@ -273,6 +276,93 @@ final class ATC_Search {
 	 * Run a parsed search. Returns: ok, airport, destination, pickup (local + utc), offers,
 	 * and when nothing can be sold a reason (no_airport | no_destination | coverage | notice | party | none).
 	 */
+	const MAX_UNITS = 8; // most vehicles in one group booking
+
+	/**
+	 * Vehicle combinations for a group too big for one vehicle (Noel, 30 Nov 2026): only from one provider,
+	 * one or two vehicle categories, at most MAX_UNITS vehicles, enough seats for everyone. Each provider's
+	 * cheapest ways, then the 3 cheapest overall (fewer vehicles first on a tie). The combination the
+	 * traveler already picked ($want) is always kept, so checkout finds it again.
+	 */
+	public static function combos( array $pool, int $pax, string $want = '' ): array {
+		$by = array();
+		foreach ( $pool as $o ) {
+			$k = $o['party_id'] . ':' . $o['vehicle_type_id'];
+			if ( ! isset( $by[ $o['party_id'] ][ $k ] ) || $o['retail'] < $by[ $o['party_id'] ][ $k ]['retail'] ) {
+				$by[ $o['party_id'] ][ $k ] = $o;
+			}
+		}
+		$all = array();
+		foreach ( $by as $types ) {
+			$types = array_values( $types );
+			$n     = count( $types );
+			for ( $i = 0; $i < $n; $i++ ) {
+				for ( $j = $i; $j < $n; $j++ ) {
+					$a = $types[ $i ];
+					$b = $types[ $j ];
+					for ( $x = 1; $x <= self::MAX_UNITS; $x++ ) {
+						for ( $y = $i === $j ? 0 : 1; $x + $y <= self::MAX_UNITS && ( $i !== $j || 0 === $y ); $y++ ) {
+							$seats = $x * $a['max_passengers'] + $y * $b['max_passengers'];
+							if ( $x + $y < 2 || $seats < $pax ) {
+								continue;
+							}
+							$parts = array( array( $a, $x ) );
+							if ( $y ) {
+								$parts[] = array( $b, $y );
+							}
+							$all[] = self::combo_offer( $parts );
+							break; // more of $b only costs more
+						}
+					}
+				}
+			}
+		}
+		// Real providers before estimated prices, as with single vehicles.
+		if ( array_filter( $all, static fn( $o ) => ! $o['estimate'] ) ) {
+			$all = array_values( array_filter( $all, static fn( $o ) => ! $o['estimate'] ) );
+		}
+		usort( $all, static fn( $p, $q ) => $p['retail'] <=> $q['retail'] ?: $p['units_total'] <=> $q['units_total'] );
+		$out  = array();
+		$seen = array();
+		foreach ( $all as $o ) {
+			if ( isset( $seen[ $o['combo'] ] ) ) {
+				continue;
+			}
+			$seen[ $o['combo'] ] = true;
+			if ( count( $out ) < 3 || $o['combo'] === $want ) {
+				$out[] = $o;
+			}
+		}
+		return $out;
+	}
+
+	/** One combination as an offer card: "3 × Minibus", or "2 × Minibus + 1 × Minivan". */
+	private static function combo_offer( array $parts ): array {
+		$first = $parts[0][0];
+		$o     = $first;
+		$names = array();
+		$codes = array();
+		$units = array();
+		$o['retail']         = 0;
+		$o['max_passengers'] = 0;
+		$o['max_bags']       = 0;
+		$total               = 0;
+		foreach ( $parts as [ $p, $qty ] ) {
+			$names[]               = $qty . ' × ' . $p['name'];
+			$codes[]               = $p['service_id'] . 'x' . $qty;
+			$o['retail']          += $qty * $p['retail'];
+			$o['max_passengers']  += $qty * $p['max_passengers'];
+			$o['max_bags']        += $qty * $p['max_bags'];
+			$total                += $qty;
+			$units[]               = array( 'service_id' => $p['service_id'], 'vehicle_type_id' => $p['vehicle_type_id'], 'name' => $p['name'], 'slug' => $p['slug'], 'qty' => $qty, 'retail' => $p['retail'], 'zone_id' => $p['zone_id'] );
+		}
+		$o['name']        = implode( ' + ', $names );
+		$o['combo']       = implode( ',', $codes );
+		$o['units']       = $units;
+		$o['units_total'] = $total;
+		return $o;
+	}
+
 	public static function run( array $q ): array {
 		$airport = self::find_airport( $q['airport'] );
 		$res     = array( 'query' => $q, 'airport' => null, 'destination' => null, 'offers' => array(), 'reason' => null );
@@ -353,23 +443,28 @@ final class ATC_Search {
 		$too_soon  = array();
 		$n_blocked = 0;
 		$largest   = 0;
+		$pool      = array(); // every offer that could go, whatever its size: for groups bigger than one vehicle
 		foreach ( $raw as $o ) {
 			$largest = max( $largest, (int) $o['max_passengers'] );
-			if ( (int) $o['max_passengers'] < $pax ) {
+			$small   = (int) $o['max_passengers'] < $pax;
+			if ( $small ) {
 				++$too_small;
-				continue;
 			}
 			// The provider blocked this time (days off, cars committed elsewhere).
 			if ( $blocked && ATC_Blocks::is_blocked( $blocked, (int) $o['party_id'], (int) $o['vehicle_type_id'] ) ) {
-				++$n_blocked;
+				if ( ! $small ) {
+					++$n_blocked;
+				}
 				continue;
 			}
 			if ( null !== $lead && $lead < (int) $o['min_notice'] ) {
-				$too_soon[] = (int) $o['min_notice'];
+				if ( ! $small ) {
+					$too_soon[] = (int) $o['min_notice'];
+				}
 				continue;
 			}
 			$rated    = (int) $o['rating_count'] >= self::MIN_REVIEWS && null !== $o['rating_avg'];
-			$offers[] = array(
+			$one      = array(
 					'service_id'      => (int) $o['service_id'],
 					'party_id'        => (int) $o['party_id'],
 					'zone_id'         => (int) $o['zone_id'],
@@ -386,6 +481,14 @@ final class ATC_Search {
 					'sort'            => (int) $o['sort'],
 					'estimate'        => ATC_Estimates::is( (int) $o['party_id'] ),
 			);
+			$pool[] = $one;
+			if ( ! $small ) {
+				$offers[] = $one;
+			}
+		}
+		// A group bigger than any single vehicle: two or more vehicles from the same provider, one booking.
+		if ( ! $offers && $too_small && $pool ) {
+			$offers = self::combos( $pool, $pax, (string) ( $q['combo'] ?? '' ) );
 		}
 		// Estimated prices (market + 25%) only where no real provider sells this trip.
 		if ( array_filter( $offers, static fn( $o ) => ! $o['estimate'] ) ) {

@@ -187,10 +187,21 @@ final class ATC_Operations {
 			$legs_per[ (int) $r['booking_id'] ] = ( $legs_per[ (int) $r['booking_id'] ] ?? 0 ) + 1;
 		}
 
+		// A group in several vehicles: each ride says which vehicle it is ("Minibus · 2 of 3").
+		$car_n = array();
+		$car_i = array();
+		foreach ( $rows as $r ) {
+			$k           = (int) $r['booking_id'] . ':' . $r['direction'];
+			$car_n[ $k ] = ( $car_n[ $k ] ?? 0 ) + 1;
+		}
+
 		$out      = array();
 		$airports = array();
 		$parties  = array();
 		foreach ( $rows as $r ) {
+			$ck           = (int) $r['booking_id'] . ':' . $r['direction'];
+			$car_i[ $ck ] = ( $car_i[ $ck ] ?? 0 ) + 1;
+			$car_of       = $car_n[ $ck ] > 1 ? ' · ' . $car_i[ $ck ] . ' of ' . $car_n[ $ck ] : '';
 			$snap = json_decode( (string) $r['snapshot'], true ) ?: array();
 			$tz   = (string) ( $r['timezone'] ?: ( $snap['timezone'] ?? 'UTC' ) );
 			try {
@@ -254,7 +265,7 @@ final class ATC_Operations {
 				'pax'       => (int) $r['adults'] + (int) $r['children'],
 				'children'  => (int) $r['children'],
 				'bags'      => (int) $r['suitcases'] + (int) $r['carry_ons'],
-				'vehicle'   => (string) ( $r['vehicle'] ?: ( $snap['vehicle'] ?? '' ) ),
+				'vehicle'   => (string) ( $r['vehicle'] ?: ( $snap['vehicle'] ?? '' ) ) . $car_of,
 				'party_id'  => (int) $r['party_id'],
 				'provider'  => (string) ( $r['provider'] ?: '' ),
 				'pphone'    => (string) $r['pphone'],
