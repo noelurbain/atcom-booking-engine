@@ -309,6 +309,19 @@ tr.click:hover td{background:#FBFAF7}
 .ops-table tr.ops-open td:has(> .ops-clip.is-long)::after{content:'▴ less'}
 @media print{.ops-clip{-webkit-line-clamp:unset;max-height:none;display:block}.ops-table td::after{content:none!important}}
 .ops-table tr.ops-open{background:#fffbeb}
+.ops-table tbody tr{cursor:pointer}
+.ops-table tbody tr:hover{background:#fafaf9}
+.ops-table tr.ops-picked{background:#eff6ff}
+.ops-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.ops-flags .chip{font-size:10px;padding:1px 6px}
+.ops-attn{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%;margin-top:4px}
+.ops-drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);background:#fff;box-shadow:-8px 0 24px rgba(0,0,0,.12);z-index:50;display:flex;flex-direction:column}
+.ops-drawer-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:16px;border-bottom:1px solid #e7e5e4}
+.ops-drawer-h h2{margin:2px 0 0;font-size:18px}
+.ops-drawer-b{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.ops-dl .small{margin-bottom:2px}
+.ops-pre{white-space:pre-wrap}
+@media print{.ops-drawer,.ops-attn{display:none!important}}
 .ops-table td.num{text-align:right;white-space:nowrap}
 .ops-table tr.ops-new td:first-child,.ops-table tr.ops-nobody td:first-child{box-shadow:inset 4px 0 0 var(--red)}
 .ops-table tr.ops-seen td:first-child{box-shadow:inset 4px 0 0 var(--warnfg)}

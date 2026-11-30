@@ -345,7 +345,7 @@
   function viewOperations() {
     clear(app);
     var q = new URLSearchParams(location.search);
-    var st = { date: q.get('date') || '', airport: q.get('airport') || '', provider: q.get('provider') || '', cancelled: q.get('cancelled') === '1', find: '', group: true, data: null };
+    var st = { date: q.get('date') || '', airport: q.get('airport') || '', provider: q.get('provider') || '', cancelled: q.get('cancelled') === '1', find: '', group: true, data: null, flag: '' };
     var title = h('h1', { text: 'Operations' });
     var sub = h('p', { class: 'atc-muted', text: 'Every ride of the day, in each airport’s local time. Same columns as the CAT operation sheet.' });
     var dateIn = h('input', { type: 'date', 'aria-label': 'Day', style: 'width:auto' });
@@ -398,6 +398,7 @@
     function visible() {
       if (!st.data) return [];
       return st.data.rows.filter(function (r) {
+        if (st.flag && !r.flags.some(function (f) { return f.key === st.flag; })) return false;
         if (!st.find) return true;
         return [r.number, r.traveler, r.from, r.to, r.provider, r.flight, r.phone].join(' ').toLowerCase().indexOf(st.find) >= 0;
       });
@@ -419,21 +420,53 @@
         h('td', null, r.party_id ? h('a', { href: C.base + 'providers/' + r.party_id + '/', 'data-go': 'providers/' + r.party_id, text: r.provider }) : chip('red', 'No provider'),
           r.pphone ? h('div', { class: 'small atc-muted', text: r.pphone }) : null),
         h('td', { class: 'small' }, r.driver || h('span', { class: 'atc-muted', text: '–' }), r.unit ? h('div', { class: 'atc-muted', text: r.unit }) : null),
-        h('td', null, chip(s[0], s[1])),
+        h('td', null, chip(s[0], s[1]), r.flags.length ? h('div', { class: 'ops-flags' }, r.flags.map(function (f) { return h('span', { class: 'chip ' + f.tone, title: f.text, text: flagShort[f.key] || f.text }); })) : null),
         h('td', { class: 'small ops-notes' }, notes ? clip(notes) : h('span', { class: 'atc-muted', text: '–' })),
         h('td', { class: 'small' }, r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid'), r.affiliate ? h('div', { class: 'atc-muted', text: 'Affiliate' }) : null),
         h('td', { class: 'small', text: r.zone }),
         h('td', null, bookingLink(r.number)),
         h('td', { class: 'num', text: cash(r.net) }),
         h('td', { class: 'num strong', text: cash(r.retail) }));
-      // Click anywhere on a long row (not on a link) to open or close all its text.
+      // Click "more" text to open it in the row; click anywhere else on the row for the side panel with everything.
       tr.addEventListener('click', function (e) {
         if (e.target.closest('a,button,input,select')) return;
-        if (!tr.querySelector('.ops-clip.is-long')) return;
-        tr.classList.toggle('ops-open');
+        var cell = e.target.closest('td');
+        if (cell && cell.querySelector('.ops-clip.is-long')) { tr.classList.toggle('ops-open'); return; }
+        openDrawer(r, tr);
       });
       return tr;
     }
+    var flagShort = { duplicate: 'Duplicate?', no_flight: 'No flight', not_paid: 'Not paid', last_minute: 'Last minute', child_seat: 'Child seat' };
+    var flagLong = { duplicate: 'Possible duplicates', no_flight: 'No flight number', not_paid: 'Not paid', last_minute: 'Booked < 24 h before', child_seat: 'Children / child seats' };
+    // Side panel: every detail of one ride without leaving the list.
+    var drawer = null;
+    function closeDrawer() { if (drawer) { drawer.remove(); drawer = null; } document.querySelectorAll('.ops-table tr.ops-picked').forEach(function (x) { x.classList.remove('ops-picked'); }); }
+    function openDrawer(r, tr) {
+      closeDrawer();
+      tr.classList.add('ops-picked');
+      var s = opsStatus[r.status] || ['grey', r.status];
+      function line(k, v) { return v ? h('div', { class: 'ops-dl' }, h('div', { class: 'small atc-muted', text: k }), typeof v === 'string' ? h('div', { text: v }) : v) : null; }
+      function tel(n) { return n ? h('a', { href: 'tel:' + n.replace(/[^+\d]/g, ''), text: n }) : null; }
+      drawer = h('aside', { class: 'ops-drawer', role: 'dialog', 'aria-label': 'Ride ' + r.number },
+        h('div', { class: 'ops-drawer-h' },
+          h('div', null, h('div', { class: 'small atc-muted', text: r.airport + ' · ' + r.kind + ' · ' + r.trip }), h('h2', { text: r.time + ' · ' + r.traveler })),
+          h('button', { class: 'btn', type: 'button', 'aria-label': 'Close', text: '✕', onclick: closeDrawer })),
+        h('div', { class: 'ops-drawer-b' },
+          h('div', { class: 'atc-actions' }, chip(s[0], s[1]), r.flags.map(function (f) { return chip(f.tone, f.text); })),
+          line('Flight', r.flight ? r.flight + (r.flight_at ? (r.kind === 'Departure' ? ' · departs ' : ' · lands ') + r.flight_at : '') : ''),
+          line('From', r.from), line('To', r.to), line('Zone', r.zone),
+          line('Traveler', h('div', null, h('strong', { text: r.traveler }), r.phone ? h('div', null, tel(r.phone)) : null, r.email ? h('div', { class: 'small', text: r.email }) : null)),
+          line('Passengers and bags', r.pax + ' pax' + (r.children ? ' (' + r.children + ' children)' : '') + ' · ' + r.bags + ' bag' + (r.bags === 1 ? '' : 's') + (r.vehicle ? ' · ' + r.vehicle : '')),
+          line('Notes', r.notes ? h('div', { class: 'ops-pre', text: r.notes }) : ''),
+          line('Extras', r.extras.join(', ')),
+          line('Provider', r.party_id ? h('div', null, h('a', { href: C.base + 'providers/' + r.party_id + '/', target: '_blank', rel: 'noopener', text: r.provider }), r.pphone ? h('div', null, tel(r.pphone)) : null) : chip('red', 'No provider')),
+          line('Driver · unit', [r.driver, r.unit].filter(Boolean).join(' · ')),
+          line('Payment', (r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid')) + (r.affiliate ? ' · affiliate booking' : '') + ' · total ' + cash(r.retail) + ' · provider gets ' + cash(r.net)),
+          line('Booked', r.booked),
+          h('a', { class: 'btn dark', href: C.base + 'bookings/' + r.number + '/', target: '_blank', rel: 'noopener', text: 'Open booking ' + r.number + ' ↗' })));
+      app.appendChild(drawer);
+    }
+    document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') closeDrawer(); if (!document.body.contains(box)) { document.removeEventListener('keydown', esc); closeDrawer(); } });
     // Same height for every row: long text shows its first lines and a "more" hint.
     function clip(text) { return h('div', { class: 'ops-clip', title: text || '', text: text || '' }); }
     function markLong(root) {
@@ -457,6 +490,14 @@
         t.new ? chip('red', t.new + ' not confirmed') : null, t.seen ? chip('orange', t.seen + ' seen, not confirmed') : null,
         chip('green', t.accepted + ' confirmed'), t.completed ? chip('grey', t.completed + ' done') : null,
         h('span', { class: 'small atc-muted', text: 'Total ' + cash(t.retail) + ' · providers ' + cash(t.net) + ' · margin ' + cash(t.retail - t.net) })]);
+      // Attention: one button per flag, click to show only those rides.
+      var fl = t.flags || {};
+      var keys = ['duplicate', 'no_flight', 'not_paid', 'last_minute', 'child_seat'].filter(function (k) { return fl[k]; });
+      if (keys.length || st.flag) {
+        add(sum, h('div', { class: 'ops-attn' }, h('strong', { class: 'small', text: 'Needs attention:' }),
+          keys.map(function (k) { return h('button', { type: 'button', class: 'btn small' + (st.flag === k ? ' dark' : ''), text: flagLong[k] + ' · ' + fl[k], onclick: function () { st.flag = st.flag === k ? '' : k; draw(); } }); }),
+          st.flag ? h('button', { type: 'button', class: 'btn small', text: 'Show all rides', onclick: function () { st.flag = ''; draw(); } }) : null));
+      }
       clear(box);
       requestAnimationFrame(function () { markLong(box); });
       if (!st.group || st.airport) { add(box, table(rows, 0)); return; }
@@ -477,7 +518,7 @@
       var cols = [['#', function (r, i) { return i + 1; }], ['Date', function () { return st.data.date; }], ['Time', 'time'], ['Airport', 'airport'], ['Type', 'kind'], ['Trip', 'trip'], ['Vehicle', 'vehicle'],
         ['From', 'from'], ['Traveler', 'traveler'], ['Phone', 'phone'], ['Email', 'email'], ['Pax', 'pax'], ['Bags', 'bags'], ['To', 'to'], ['Flight', 'flight'], ['Flight time', 'flight_at'],
         ['Provider', 'provider'], ['Driver', 'driver'], ['Unit', 'unit'], ['Status', function (r) { return (opsStatus[r.status] || [0, r.status])[1]; }], ['Notes', 'notes'],
-        ['Extras', function (r) { return r.extras.join(', '); }], ['Payment', function (r) { return r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid'); }], ['Zone', 'zone'], ['Reference', 'number'],
+        ['Extras', function (r) { return r.extras.join(', '); }], ['Payment', function (r) { return r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid'); }], ['Zone', 'zone'], ['Reference', 'number'], ['Attention', function (r) { return r.flags.map(function (f) { return f.text; }).join('; '); }],
         ['Provider gets (USD)', function (r) { return (r.net / 100).toFixed(2); }], ['Total (USD)', function (r) { return (r.retail / 100).toFixed(2); }]];
       function cell(v) { v = v === null || v === undefined ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
       var lines = [cols.map(function (c) { return cell(c[0]); }).join(',')];

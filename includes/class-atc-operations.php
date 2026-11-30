@@ -48,6 +48,86 @@ final class ATC_Operations {
 		return '';
 	}
 
+	private static function local( string $utc, string $tz ): string {
+		try {
+			$d = new DateTime( $utc, new DateTimeZone( 'UTC' ) );
+			$d->setTimezone( new DateTimeZone( $tz ?: 'UTC' ) );
+			return $d->format( 'j M Y, H:i' );
+		} catch ( Exception $e ) {
+			return '';
+		}
+	}
+
+	/** Lowercase letters only, so "Jesse  Reséndiz" and "jesse resendiz" match. */
+	private static function norm( string $s ): string {
+		$s = remove_accents( mb_strtolower( $s ) );
+		return (string) preg_replace( '/[^a-z0-9]/', '', $s );
+	}
+
+	/**
+	 * Attention flags on each ride (like the "Attn" flags of dispatch grids):
+	 * duplicate (same traveler, or same flight, same airport and direction within 3 hours, on another booking),
+	 * no flight number on an airport ride, not paid, booked less than 24 h before pickup, child seat asked.
+	 * Cancelled rides get no flags.
+	 */
+	private static function flag( array &$rows ): void {
+		$n = count( $rows );
+		foreach ( $rows as &$r ) {
+			$r['flags'] = array();
+		}
+		unset( $r );
+		for ( $i = 0; $i < $n; $i++ ) {
+			$a = $rows[ $i ];
+			if ( 'cancelled' === $a['status'] ) {
+				continue;
+			}
+			for ( $j = $i + 1; $j < $n; $j++ ) {
+				$b = $rows[ $j ];
+				if ( 'cancelled' === $b['status'] || $a['_bid'] === $b['_bid'] || $a['airport'] !== $b['airport'] || $a['kind'] !== $b['kind'] ) {
+					continue;
+				}
+				if ( abs( strtotime( $a['utc'] . ' UTC' ) - strtotime( $b['utc'] . ' UTC' ) ) > 3 * HOUR_IN_SECONDS ) {
+					continue;
+				}
+				$why = '';
+				if ( '' !== $a['email'] && strtolower( $a['email'] ) === strtolower( $b['email'] ) ) {
+					$why = 'same email';
+				} elseif ( '' !== self::norm( $a['traveler'] ) && self::norm( $a['traveler'] ) === self::norm( $b['traveler'] ) ) {
+					$why = 'same name';
+				} elseif ( '' !== self::norm( $a['phone'] ) && strlen( self::norm( $a['phone'] ) ) >= 7 && substr( self::norm( $a['phone'] ), -8 ) === substr( self::norm( $b['phone'] ), -8 ) ) {
+					$why = 'same phone';
+				} elseif ( '' !== self::norm( $a['flight'] ) && self::norm( $a['flight'] ) === self::norm( $b['flight'] ) && self::norm( $a['to'] . $a['from'] ) === self::norm( $b['to'] . $b['from'] ) ) {
+					$why = 'same flight and hotel';
+				}
+				if ( '' !== $why ) {
+					$rows[ $i ]['flags'][] = array( 'key' => 'duplicate', 'tone' => 'red', 'text' => 'Possible duplicate of ' . $b['number'] . ' (' . $why . ')' );
+					$rows[ $j ]['flags'][] = array( 'key' => 'duplicate', 'tone' => 'red', 'text' => 'Possible duplicate of ' . $a['number'] . ' (' . $why . ')' );
+				}
+			}
+		}
+		foreach ( $rows as &$r ) {
+			if ( 'cancelled' !== $r['status'] ) {
+				if ( 'Transfer' !== $r['kind'] && '' === trim( $r['flight'] ) ) {
+					$r['flags'][] = array( 'key' => 'no_flight', 'tone' => 'red', 'text' => 'No flight number' );
+				}
+				if ( ! $r['paid'] && ! $r['legacy'] ) {
+					$r['flags'][] = array( 'key' => 'not_paid', 'tone' => 'red', 'text' => 'Not paid' );
+				}
+				if ( $r['_booked'] && strtotime( $r['utc'] . ' UTC' ) - $r['_booked'] < DAY_IN_SECONDS ) {
+					$r['flags'][] = array( 'key' => 'last_minute', 'tone' => 'orange', 'text' => 'Booked less than 24 h before' );
+				}
+				$seat = (bool) array_filter( $r['extras'], static fn( $e ) => (bool) preg_match( '/seat|silla|booster/i', $e ) );
+				if ( $seat ) {
+					$r['flags'][] = array( 'key' => 'child_seat', 'tone' => 'blue', 'text' => 'Child seat' );
+				} elseif ( $r['children'] ) {
+					$r['flags'][] = array( 'key' => 'child_seat', 'tone' => 'orange', 'text' => 'Children, no child seat booked' );
+				}
+			}
+			unset( $r['_bid'], $r['_booked'] );
+		}
+		unset( $r );
+	}
+
 	public static function day( array $q ): array {
 		global $wpdb;
 		$date    = self::date( (string) ( $q['date'] ?? '' ) );
@@ -75,7 +155,7 @@ final class ATC_Operations {
 			$where .= ' AND l.party_id = %d';
 			$args[] = $party;
 		}
-		$sql = "SELECT l.*, b.number, b.status bstatus, b.trip_type, b.channel, b.affiliate_id, b.first_name, b.last_name, b.email, b.phone,
+		$sql = "SELECT l.*, b.number, b.status bstatus, b.created_at booked_at, b.trip_type, b.channel, b.affiliate_id, b.first_name, b.last_name, b.email, b.phone,
 				b.adults, b.children, b.total_cents btotal, b.currency, b.snapshot,
 				p.name provider, p.phone pphone, v.name vehicle, z.name zone, z.provider_name zone_public,
 				a.iata, a.timezone, dr.name driver, dr.phone dphone, vh.make_model, vh.plate
@@ -186,7 +266,18 @@ final class ATC_Operations {
 				'retail'    => (int) $r['retail_cents'] + $xr,
 				'net'       => (int) $r['provider_cents'] + $xp,
 				'extras'    => $x,
+				'booked'    => $r['booked_at'] ? self::local( (string) $r['booked_at'], $tz ) : '',
+				'_bid'      => (int) $r['booking_id'],
+				'_booked'   => $r['booked_at'] ? strtotime( $r['booked_at'] . ' UTC' ) : 0,
 			);
+		}
+
+		self::flag( $out );
+		$flags = array();
+		foreach ( $out as $r ) {
+			foreach ( $r['flags'] as $f ) {
+				$flags[ $f['key'] ] = ( $flags[ $f['key'] ] ?? 0 ) + 1;
+			}
 		}
 
 		$count = static fn( string $k ) => count( array_filter( $out, static fn( $r ) => $r['status'] === $k ) );
@@ -212,6 +303,7 @@ final class ATC_Operations {
 				'accepted'   => $count( 'accepted' ),
 				'completed'  => $count( 'completed' ),
 				'no_provider'=> count( array_filter( $out, static fn( $r ) => ! $r['party_id'] ) ),
+				'flags'      => $flags,
 			),
 		);
 	}
