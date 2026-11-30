@@ -181,6 +181,9 @@ final class ATC_Closure {
 		if ( ! $p || ! $c ) {
 			return new WP_Error( 'atc_closure', 'There is no closure to cancel.', array( 'status' => 400 ) );
 		}
+		if ( ! empty( $c['erased_at'] ) ) {
+			return new WP_Error( 'atc_closure', 'This provider\'s data was deleted. They need to sign up again.', array( 'status' => 400 ) );
+		}
 		if ( 'closed' === $c['state'] && 'team' !== $by ) {
 			return new WP_Error( 'atc_closure', 'Your account is closed. Write to us to reopen it.', array( 'status' => 403 ) );
 		}
@@ -196,6 +199,116 @@ final class ATC_Closure {
 				ATC_Partner::mail_team( 'Provider stays: ' . $p['name'], $p['name'] . ( 'closed' === $c['state'] ? ' was reopened' : ' cancelled its closure' ) . ( 'team' === $by ? ' by our team' : ' in the portal' ) . ".\n\n" . home_url( '/control/providers/' . $pid . '/' ) );
 			}
 		);
+		return self::state( $pid );
+	}
+
+	/**
+	 * Permanently delete a closed provider's data, on their request. Only for a closed account with no rides and
+	 * no money ever recorded (those records must stay). What stays, for KEEP_YEARS: company and contact name and
+	 * email (so we never contact them again), the agreement acceptance (date, version, IP), and our activity log.
+	 */
+	const KEEP_YEARS = 5;
+
+	public static function erase( int $pid ) {
+		global $wpdb;
+		$p = ATC_Catalog::party( $pid );
+		$c = self::get( $pid );
+		if ( ! $p || 'provider' !== $p['type'] || 'closed' !== $p['status'] || ! $c ) {
+			return new WP_Error( 'atc_erase', 'Close the account first.', array( 'status' => 400 ) );
+		}
+		$legs  = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'booking_legs' ) . ' WHERE party_id = %d', $pid ) ); // phpcs:ignore
+		$money = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'ledger' ) . ' WHERE party_id = %d', $pid ) ); // phpcs:ignore
+		if ( $legs || $money ) {
+			return new WP_Error( 'atc_erase', 'This provider has rides or payments on record, which we must keep. Delete by hand only what the law allows.', array( 'status' => 400 ) );
+		}
+		$done = array();
+		// Photos in the media library (vehicles, drivers).
+		$att = array();
+		foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT photos FROM ' . self::t( 'vehicles' ) . ' WHERE party_id = %d', $pid ) ) as $j ) { // phpcs:ignore
+			$att = array_merge( $att, array_map( 'intval', (array) json_decode( (string) $j, true ) ) );
+		}
+		$att = array_merge( $att, array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT photo_id FROM ' . self::t( 'drivers' ) . ' WHERE party_id = %d AND photo_id IS NOT NULL', $pid ) ) ) ); // phpcs:ignore
+		// Uploaded documents: the files, then the rows.
+		$up  = wp_upload_dir();
+		$dir = trailingslashit( $up['basedir'] ) . 'atc-private/';
+		$n   = 0;
+		foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT file FROM ' . self::t( 'documents' ) . ' WHERE party_id = %d', $pid ) ) as $f ) { // phpcs:ignore
+			$path = $dir . basename( (string) $f );
+			if ( '' !== basename( (string) $f ) && is_file( $path ) ) {
+				wp_delete_file( $path );
+				++$n;
+			}
+		}
+		$done['document_files'] = $n;
+		// Prices and zone links of their services, then everything keyed by the provider.
+		$sids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'services' ) . ' WHERE party_id = %d', $pid ) ) ); // phpcs:ignore
+		if ( $sids ) {
+			$in                     = implode( ',', $sids );
+			$done['prices']         = (int) $wpdb->query( 'DELETE FROM ' . self::t( 'prices' ) . " WHERE service_id IN ({$in})" ); // phpcs:ignore
+			$wpdb->query( 'DELETE FROM ' . self::t( 'service_zones' ) . " WHERE service_id IN ({$in})" ); // phpcs:ignore
+		}
+		foreach ( array( 'services', 'zones', 'vehicles', 'drivers', 'documents', 'extras', 'blocks', 'meeting', 'aliases', 'push_subs' ) as $tb ) {
+			$done[ $tb ] = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( $tb ) . ' WHERE party_id = %d', $pid ) ); // phpcs:ignore
+		}
+		// Our team's notes about them (may hold personal details). The rest of the activity log stays.
+		$done['team_notes'] = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . self::t( 'events' ) . " WHERE object_type = 'party' AND object_id = %d AND action = 'team_note'", $pid ) ); // phpcs:ignore
+		// Directory profile, its logo and images.
+		$post = (int) ( $c['dir_post'] ?? 0 ) ?: ATC_Directory::post_id( $pid );
+		if ( $post && ATC_Directory::PT === get_post_type( $post ) ) {
+			$meta = get_post_meta( $post, '_atc', true );
+			if ( is_array( $meta ) && ! empty( $meta['logo'] ) ) {
+				$att[] = (int) attachment_url_to_postid( (string) $meta['logo'] );
+			}
+			foreach ( get_children( array( 'post_parent' => $post, 'post_type' => 'attachment', 'fields' => 'ids' ) ) as $a ) {
+				$att[] = (int) $a;
+			}
+			wp_delete_post( $post, true );
+			delete_option( 'atc_blc_' . $post );
+			$done['directory_profile'] = 1;
+		}
+		$att = array_unique( array_filter( $att ) );
+		foreach ( $att as $a ) {
+			if ( 'attachment' === get_post_type( $a ) ) {
+				wp_delete_attachment( $a, true );
+			}
+		}
+		$done['images'] = count( $att );
+		// Their sign-in accounts (not if the person also belongs to another company or is on our team).
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		$users = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT user_id FROM ' . self::t( 'party_users' ) . ' WHERE party_id = %d', $pid ) ) ); // phpcs:ignore
+		$wpdb->delete( self::t( 'party_users' ), array( 'party_id' => $pid ) );
+		$done['logins'] = 0;
+		foreach ( $users as $u ) {
+			$other = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'party_users' ) . ' WHERE user_id = %d', $u ) ); // phpcs:ignore
+			if ( ! $other && ! user_can( $u, 'manage_options' ) && ! user_can( $u, 'atc_manage' ) ) {
+				wp_delete_user( $u );
+				++$done['logins'];
+			}
+		}
+		delete_option( 'atc_docs_follow_' . $pid );
+		// The company row keeps only what we keep on purpose.
+		$wpdb->update(
+			self::t( 'parties' ),
+			array(
+				'legal_name'         => null,
+				'phone'              => null,
+				'languages'          => null,
+				'payout_details'     => null,
+				'website'            => null,
+				'about'              => null,
+				'fleet'              => null,
+				'extra_airports'     => null,
+				'home_airport_id'    => null,
+				'min_notice_minutes' => null,
+				'updated_at'         => current_time( 'mysql', true ),
+			),
+			array( 'id' => $pid )
+		);
+		$c['erased_at']  = current_time( 'mysql', true );
+		$c['keep_until'] = gmdate( 'Y-m-d', strtotime( '+' . self::KEEP_YEARS . ' years' ) );
+		$c['erased']     = $done;
+		self::put( $pid, $c );
+		ATC_Install::log( 'party', $pid, 'data_erased', $done );
 		return self::state( $pid );
 	}
 

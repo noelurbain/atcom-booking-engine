@@ -3289,12 +3289,18 @@
         undo.disabled = true;
         api('DELETE', '/providers/' + id + '/closure').then(function () { toast(c.state === 'closed' ? 'Reopened.' : 'Closure cancelled.'); viewProvider(id); }).catch(function (x) { undo.disabled = false; fail(x); });
       } });
+      var eraseBtn = h('button', { class: 'btn danger', type: 'button', text: 'Delete their data permanently…', onclick: function () {
+        if (!window.confirm('Delete this provider\'s data for good? Prices, zones, vehicles, drivers, documents, photos, payout details, directory profile and logins. We keep only their name, email, agreement acceptance and our log for 5 years. This cannot be undone.')) return;
+        eraseBtn.disabled = true;
+        api('POST', '/providers/' + id + '/erase').then(function () { toast('Their data is deleted.'); viewProvider(id); }).catch(function (x) { eraseBtn.disabled = false; fail(x); });
+      } });
       return h('section', { class: 'card pad' },
         h('h2', { text: c.state === 'closed' ? 'Account closed' : 'Closing after the last ride' }),
         h('p', null, h('span', { class: 'chip ' + (c.state === 'closed' ? 'red' : 'orange'), text: c.state === 'closed' ? 'Closed ' + day(c.closed_at) : 'Listing off · ' + st.upcoming + ' ride' + (st.upcoming === 1 ? '' : 's') + ' left, last ' + day(st.last) })),
         h('p', null, 'Asked ' + day(c.asked_at) + (c.by === 'team' ? ' by our team' : ' in the portal') + '. Reason: ', h('strong', { text: reasons[c.reason] || c.reason })),
         c.note ? h('p', { class: 'prewrap', text: '“' + c.note + '”' }) : null,
-        h('div', { class: 'atc-actions' }, undo));
+        c.erased_at ? h('p', { class: 'small atc-muted', text: 'Their data was deleted on ' + day(c.erased_at) + ' at their request. We keep their name, email, agreement acceptance and our log until ' + c.keep_until + '.' }) : null,
+        h('div', { class: 'atc-actions' }, c.erased_at ? null : undo, c.state === 'closed' && !c.erased_at ? eraseBtn : null));
     }
     var why = h('select', null, [h('option', { value: '', text: 'Reason they gave' })].concat(Object.keys(reasons).map(function (k) { return h('option', { value: k, text: reasons[k] }); })));
     var note = h('input', { type: 'text', maxlength: 500, placeholder: 'Their words (optional)' });

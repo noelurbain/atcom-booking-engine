@@ -147,6 +147,8 @@ final class ATC_REST_Control {
 				'DELETE' => static fn( WP_REST_Request $r ) => self::out( ATC_Closure::cancel( (int) $r['id'], 'team' ) ),
 			)
 		);
+		// Permanently delete a closed provider's data, on their request.
+		self::route( '/providers/(?P<id>\\d+)/erase', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Closure::erase( (int) $r['id'] ) ) ) );
 		self::route( '/providers/(?P<id>\\d+)/bounced', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Today::mark_bounced( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/insights', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Insights::report( $r->get_query_params() ) ) ) );
 		self::route( '/insights/base', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? self::out( ATC_Insights::save_base( (int) ( self::body( $r )['base'] ?? 0 ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can change it.', array( 'status' => 403 ) ) ) );
