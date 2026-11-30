@@ -381,6 +381,7 @@ final class ATC_REST_Portal {
 			)
 		);
 		self::route( '/directory/check', array( 'POST' => static fn() => self::out( ATC_Directory::check_now( self::pid() ) ) ) );
+		self::route( '/directory/visibility', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Directory::set_hidden( self::pid(), ! empty( self::body( $r )['hidden'] ) ) ) ) );
 		self::route(
 			'/directory/logo',
 			array(

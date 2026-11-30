@@ -21,6 +21,7 @@ final class ATC_Directory {
 	const TAX  = 'atc_place';
 	const LINK = '_atc_party_id';
 	const CLAIM_CONTACT = '_atc_claim_contact'; // private: email etc. found for the company (outreach list), never shown
+	const HIDDEN        = '_atc_hidden'; // the provider (or our team) took the profile offline
 	const CLAIM_PENDING = '_atc_claim_pending'; // provider id that asked to claim the profile, waiting for our team
 
 	/** Set by the sign-up while it runs: the profile the new provider is claiming. */
@@ -183,7 +184,7 @@ final class ATC_Directory {
 	/** Approval publishes the profile. */
 	public static function on_live( int $party_id ): void {
 		$pid = self::post_id( $party_id ) ?: self::create( $party_id );
-		if ( $pid && 'publish' !== get_post_status( $pid ) ) {
+		if ( $pid && 'publish' !== get_post_status( $pid ) && ! get_post_meta( $pid, self::HIDDEN, true ) ) {
 			wp_update_post( array( 'ID' => $pid, 'post_status' => 'publish' ) );
 		}
 	}
@@ -475,6 +476,31 @@ final class ATC_Directory {
 		return array( 'services' => array_values( $types ), 'destinations' => array_values( $zones ) );
 	}
 
+	/**
+	 * Take the profile offline or put it back. Offline only hides the directory page: the provider can still be
+	 * booked. Back online publishes it again if the company is live (otherwise when it goes live).
+	 */
+	public static function set_hidden( int $party_id, bool $hidden ) {
+		$pid = self::post_id( $party_id );
+		if ( ! $pid ) {
+			return new WP_Error( 'atc_dir', 'There is no directory profile yet.', array( 'status' => 400 ) );
+		}
+		$p = ATC_Catalog::party( $party_id );
+		if ( $hidden ) {
+			update_post_meta( $pid, self::HIDDEN, 1 );
+			if ( 'publish' === get_post_status( $pid ) ) {
+				wp_update_post( array( 'ID' => $pid, 'post_status' => 'draft' ) );
+			}
+		} else {
+			delete_post_meta( $pid, self::HIDDEN );
+			if ( $p && 'live' === $p['status'] && 'publish' !== get_post_status( $pid ) ) {
+				wp_update_post( array( 'ID' => $pid, 'post_status' => 'publish' ) );
+			}
+		}
+		ATC_Install::log( 'party', $party_id, $hidden ? 'directory_offline' : 'directory_online', array( 'by' => get_current_user_id() ) );
+		return self::profile( $party_id );
+	}
+
 	public static function profile( int $party_id ): array {
 		$p   = ATC_Catalog::party( $party_id );
 		$pid = self::post_id( $party_id );
@@ -499,6 +525,7 @@ final class ATC_Directory {
 		$site = self::site( $pid );
 		return $out + array(
 			'status'       => $post->post_status,
+			'hidden'       => (bool) get_post_meta( $pid, self::HIDDEN, true ),
 			'url'          => 'publish' === $post->post_status ? get_permalink( $pid ) : '',
 			'edit_url'     => get_edit_post_link( $pid, 'raw' ),
 			'title'        => $post->post_title,
@@ -628,7 +655,7 @@ final class ATC_Directory {
 			$m['category'] = 'Ground Transportation';
 		}
 		$p = ATC_Catalog::party( $party_id );
-		if ( $p && 'live' === $p['status'] ) {
+		if ( $p && 'live' === $p['status'] && ! get_post_meta( $pid, self::HIDDEN, true ) ) {
 			$post['post_status'] = 'publish';
 		}
 		$r = wp_update_post( $post, true );

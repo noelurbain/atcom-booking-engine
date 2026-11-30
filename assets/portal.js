@@ -1092,6 +1092,7 @@
       save: function (b) { return api('PUT', '/directory', b); },
       logo: function (fd) { return api('POST', '/directory/logo', fd, true); },
       check: function () { return api('POST', '/directory/check'); },
+      visibility: function (hide) { return api('POST', '/directory/visibility', { hidden: hide ? 1 : 0 }); },
       after: function () { api('GET', '/me').then(function (m) {
         me = m; nav();
         var old = app.querySelector('.stepbar');
@@ -1126,6 +1127,15 @@
       ? h('div', { class: 'row-flat' }, h('p', { style: 'margin:0' }, h('span', { class: 'chip green', text: 'Public' }), ' ', h('span', { class: 'small atc-muted', text: 'Travelers can find this page now.' })),
           h('a', { class: 'btn dark', href: d.url, target: '_blank', rel: 'noopener', text: 'See your live profile ↗' }))
       : h('p', null, h('span', { class: 'chip orange', text: 'Not public yet' }), ' ', h('span', { class: 'small atc-muted', text: d.provider_live ? 'Save to publish it.' : 'It goes public as soon as your company is live (steps 1 to 4 done).' }));
+    if (o.visibility && d.linked) {
+      var visBtn = h('button', { class: d.hidden ? 'btn dark' : 'btn', type: 'button', text: d.hidden ? 'Put the profile back online' : 'Take the profile offline', onclick: function () {
+        visBtn.disabled = true;
+        o.visibility(!d.hidden).then(function (nd) { toast(nd.hidden ? 'The profile is offline.' : (nd.url ? 'The profile is back online.' : 'Done. It goes public when the company is live.')); dirEditor(box, nd, o); }).catch(function (e) { visBtn.disabled = false; fail(e); });
+      } });
+      state = h('div', { class: 'stack', style: 'gap:8px' },
+        d.hidden ? h('p', { style: 'margin:0' }, h('span', { class: 'chip grey', text: 'Offline' }), ' ', h('span', { class: 'small atc-muted', text: 'Travelers can’t see this page. Rides can still be booked as usual.' })) : state,
+        h('div', null, visBtn));
+    }
 
     var logoImg = h('span', { class: 'dir-logo' }, d.logo ? null : h('span', { class: 'small atc-muted', text: 'No logo' }));
     if (d.logo) logoImg.style.backgroundImage = 'url("' + String(d.logo).replace(/["\\\n]/g, '') + '")';
