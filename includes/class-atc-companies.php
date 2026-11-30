@@ -109,7 +109,48 @@ final class ATC_Companies {
 		$est = ATC_Estimates::list( $airport_id );
 		// A company can work at several airports: only its prices for this airport's destinations count here.
 		$here = array_map( 'intval', array_column( ATC_Catalog::zones( $airport_id ), 'id' ) );
-		return array( 'companies' => $rows, 'zones' => $est['zones'], 'vehicles' => $est['vehicles'], 'suggested' => self::suggested( $rows, $here ) );
+		$refs = self::references( $airport_id );
+		return array( 'companies' => $rows, 'references' => array_column( $refs, 'name' ), 'zones' => $est['zones'], 'vehicles' => $est['vehicles'], 'suggested' => self::suggested( array_merge( $rows, $refs ), $here ) );
+	}
+
+	/**
+	 * Booking platforms that sell transfers like we do (Noel 30 Nov): never shown, invited or asked for quotes,
+	 * but the prices on their sites count as a market reference for our estimates. Their profiles stay in draft.
+	 */
+	const REFERENCE = '_atc_price_reference';
+
+	private static function references( int $airport_id ): array {
+		global $wpdb;
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT m.post_id FROM {$wpdb->postmeta} m JOIN {$wpdb->postmeta} r ON r.post_id = m.post_id AND r.meta_key = %s AND r.meta_value = '1' WHERE m.meta_key = %s AND FIND_IN_SET(%d, m.meta_value)", self::REFERENCE, self::AIRPORT, $airport_id ) ); // phpcs:ignore
+		$out = array();
+		foreach ( array_map( 'intval', $ids ) as $id ) {
+			$p     = (array) get_post_meta( $id, self::PRICES, true );
+			$out[] = array(
+				'name'   => html_entity_decode( get_the_title( $id ), ENT_QUOTES ) . ' (platform)',
+				'prices' => array( 'rows' => array_values( (array) ( $p['rows'] ?? array() ) ) ),
+			);
+		}
+		return $out;
+	}
+
+	/** Mark profiles as price reference only (platforms): drafted, kept out of the lists, prices still counted. */
+	public static function set_reference( array $ids, bool $on = true ): array {
+		$done = array();
+		foreach ( array_map( 'intval', $ids ) as $id ) {
+			if ( ATC_Directory::PT !== get_post_type( $id ) ) {
+				continue;
+			}
+			if ( $on ) {
+				update_post_meta( $id, self::REFERENCE, '1' );
+				if ( 'publish' === get_post_status( $id ) ) {
+					wp_update_post( array( 'ID' => $id, 'post_status' => 'draft' ) );
+				}
+			} else {
+				delete_post_meta( $id, self::REFERENCE );
+			}
+			$done[] = $id;
+		}
+		return array( 'updated' => $done );
 	}
 
 	/** Link a directory profile to an airport (so it shows here and gets the price requests). */
@@ -207,7 +248,7 @@ final class ATC_Companies {
 					'vehicle'    => $s['vehicle'],
 					'market'     => $s['market'] / 100,
 					'round_trip' => null === $s['round_trip'] ? '' : $s['round_trip'] / 100,
-					'source'     => 'Median of ' . $s['count'] . ' local compan' . ( 1 === $s['count'] ? 'y' : 'ies' ) . ' (' . current_time( 'j M Y' ) . '): ' . $s['who'],
+					'source'     => 'Median of ' . $s['count'] . ' price' . ( 1 === $s['count'] ? '' : 's' ) . ' (' . current_time( 'j M Y' ) . '): ' . $s['who'],
 				)
 			);
 			if ( ! is_wp_error( $r ) ) {
@@ -366,6 +407,10 @@ final class ATC_Companies {
 			}
 			if ( $rows ) {
 				self::save_prices( $pid, $aid, array( 'rows' => $rows, 'url' => (string) ( $c['prices_url'] ?? '' ) ) );
+			}
+			// A booking platform: prices only, never listed or invited.
+			if ( ! empty( $c['reference'] ) ) {
+				self::set_reference( array( (int) $pid ) );
 			}
 			$report['companies'][] = array( 'name' => $name, 'id' => (int) $pid, 'result' => $new ? 'created' : 'existing', 'prices' => count( $rows ), 'unknown_zones' => array_values( array_unique( $miss ) ), 'email' => $contact['email'] ?? '' );
 		}
