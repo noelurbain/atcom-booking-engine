@@ -232,7 +232,8 @@ final class ATC_Partner {
 		$codes = array();
 		foreach ( $by as $aid => $x ) {
 			$a       = ATC_Catalog::airport( (int) $aid );
-			$name    = $a ? $a['name'] . ( $a['iata'] ? ' (' . $a['iata'] . ')' : '' ) : 'Airport #' . $aid;
+			$place   = $a ? implode( ', ', array_filter( array( trim( (string) $a['city'] ), $a['country'] ? ATC_Directory::country_name( (string) $a['country'] ) : '' ) ) ) : '';
+			$name    = $a ? $a['name'] . ( $a['iata'] ? ' (' . $a['iata'] . ')' : '' ) . ( $place ? ' — ' . $place : '' ) : 'Airport #' . $aid;
 			$codes[] = $a && $a['iata'] ? $a['iata'] : '#' . $aid;
 			$zones   = array_keys( (array) ( $x['zones'] ?? array() ) );
 			sort( $zones );

@@ -434,7 +434,7 @@ final class ATC_Directory {
 		return is_array( $m ) ? $m : array();
 	}
 
-	private static function country_name( string $cc ): string {
+	public static function country_name( string $cc ): string {
 		$cc  = strtoupper( $cc );
 		$own = array( 'US' => 'United States of America', 'GB' => 'United Kingdom', 'AE' => 'United Arab Emirates', 'DO' => 'Dominican Republic', 'MX' => 'Mexico', 'CR' => 'Costa Rica' );
 		if ( isset( $own[ $cc ] ) ) {
