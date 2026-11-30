@@ -460,6 +460,7 @@ final class ATC_REST_Control {
 		self::route( '/coverage', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Coverage::report( ! empty( $r['fresh'] ) ) ) ) );
 		self::route( '/coverage/add-airports', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Coverage::add_missing_airports( max( 1, min( 60, (int) ( self::body( $r )['limit'] ?? 30 ) ) ) ) ) ) );
 		self::route( '/booking-pages', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Booking_Pages::save( self::body( $r ) ) ) ) );
+		self::route( '/coverage/park', array( 'POST' => static function ( WP_REST_Request $r ) { $b = self::body( $r ); return self::out( ATC_Coverage::park( (string) ( $b['iata'] ?? '' ), (string) ( $b['reason'] ?? '' ), (string) ( $b['note'] ?? '' ) ) ); } ) );
 		self::route( '/coverage/add-airport', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Coverage::add_from_place( (string) ( self::body( $r )['place'] ?? '' ) ) ) ) );
 		self::route( '/coverage/volume', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Coverage::save_volume( self::body( $r ) ) ) ) );
 		self::route( '/content/(?P<id>\\d+)', array( 'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Content::airport( (int) $r['id'] ) ) ) );

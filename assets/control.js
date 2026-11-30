@@ -3331,17 +3331,19 @@
     var q = h('input', { type: 'search', placeholder: 'Airport, city or country', class: 'cov-q', oninput: function () { st.q = q.value.trim().toLowerCase(); draw(); } });
     var built = h('span', { class: 'small atc-muted' });
     var refresh = h('button', { class: 'btn', type: 'button', text: 'Refresh', onclick: function () { load(true); } });
-    var stateTxt = { hub: ['Hub (city page)', 'blue'], no_airport: ['Not in our airports', 'red'], cant_sell: ['Can’t sell', 'red'], estimated: ['Estimated prices', 'orange'], sells: ['Sells', 'green'] };
+    var stateTxt = { hub: ['Hub (city page)', 'blue'], no_airport: ['Not in our airports', 'red'], cant_sell: ['Can’t sell', 'red'], estimated: ['Estimated prices', 'orange'], sells: ['Sells', 'green'], parked: ['Parked', 'grey'] };
+    var parkReasons = [['low_demand', 'Low demand'], ['covered', 'Covered by another airport'], ['private', 'Private aviation only']];
     var filters = [
-      ['todo', 'To do', function (r) { return r.state === 'hub' ? !!r.next : (r.state !== 'sells' || !r.page || r.page.status !== 'publish'); }],
+      ['todo', 'To do', function (r) { return r.state === 'parked' ? false : r.state === 'hub' ? !!r.next : (r.state !== 'sells' || !r.page || r.page.status !== 'publish'); }],
       ['wanted', 'Searched, can’t book', function (r) { return r.state !== 'sells' && r.people > 0; }],
       ['nothing', 'Searches that found nothing', function (r) { return r.none > 0; }],
       ['cant_sell', 'Can’t sell', function (r) { return r.state === 'cant_sell'; }],
       ['hub', 'Hubs', function (r) { return r.state === 'hub'; }],
       ['no_airport', 'Page but no airport', function (r) { return r.state === 'no_airport'; }],
       ['estimated', 'Estimated only', function (r) { return r.state === 'estimated'; }],
-      ['no_page', 'No booking page', function (r) { return !r.page || r.page.status !== 'publish'; }],
+      ['no_page', 'No booking page', function (r) { return r.state !== 'parked' && (!r.page || r.page.status !== 'publish'); }],
       ['sells', 'Sells', function (r) { return r.state === 'sells'; }],
+      ['parked', 'Parked', function (r) { return r.state === 'parked'; }],
       ['all', 'All', function () { return true; }]
     ];
     add(app, [
@@ -3377,7 +3379,20 @@
         r.fails && r.fails.length ? h('div', { class: 'cov-fails' }, h('span', { class: 'small strong', text: 'Why searches found nothing (30 days):' }), h('ul', null, r.fails.map(function (f) {
           return h('li', null, h('strong', { text: f.n + ' × ' }), f.label + (f.reason === 'party' && f.pax ? ' (up to ' + f.pax + ' people)' : ''), f.dests.length ? h('div', { class: 'small atc-muted', text: f.dests.join(' · ') }) : null);
         }))) : null,
-        h('div', { class: 'cov-next' }, r.next ? h('span', null, h('span', { class: 'small atc-muted', text: 'Next: ' }), h('strong', { text: r.next })) : h('span', { class: 'small atc-muted', text: 'Nothing to do' }), h('span', { class: 'cov-links' }, pageEl, r.id ? ' · ' : null, r.id ? h('a', { href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: 'Open in Content' }) : null)));
+        r.unparked ? h('div', { class: 'cov-fails' }, h('strong', { class: 'small', text: r.unparked })) : null,
+        r.parked ? h('div', { class: 'cov-parked' }, h('span', { class: 'small strong', text: 'Parked: ' + r.parked.label }), r.parked.note ? h('span', { class: 'small atc-muted', text: ' · ' + r.parked.note }) : null, h('span', { class: 'small atc-muted', text: ' · since ' + r.parked.at + '. It comes back by itself when someone searches it here or a provider adds zones. ' }),
+          h('button', { class: 'btn small', type: 'button', text: 'Bring it back', onclick: function (e) { var b = e.currentTarget; b.disabled = true; api('POST', '/coverage/park', { iata: r.iata, reason: '' }).then(function () { toast(r.iata + ' is back in the list.'); load(true); }).catch(function (x) { b.disabled = false; fail(x); }); } })) : null,
+        h('div', { class: 'cov-next' }, r.next ? h('span', null, h('span', { class: 'small atc-muted', text: 'Next: ' }), h('strong', { text: r.next })) : h('span', { class: 'small atc-muted', text: 'Nothing to do' }), h('span', { class: 'cov-links' }, pageEl, r.id ? ' · ' : null, r.id ? h('a', { href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: 'Open in Content' }) : null, r.id && r.state !== 'sells' && r.state !== 'parked' ? parkCtl(r) : null)));
+    }
+    function parkCtl(r) {
+      var sel = h('select', { class: 'cov-park', 'aria-label': 'Park ' + r.iata }, [h('option', { value: '', text: 'Park…' })].concat(parkReasons.map(function (p) { return h('option', { value: p[0], text: p[1] }); })));
+      sel.addEventListener('change', function () {
+        if (!sel.value) return;
+        var note = sel.value === 'covered' ? (window.prompt('Covered by which airport? (e.g. DOH)') || '') : '';
+        sel.disabled = true;
+        api('POST', '/coverage/park', { iata: r.iata, reason: sel.value, note: note }).then(function () { toast(r.iata + ' parked.'); load(true); }).catch(function (x) { sel.disabled = false; sel.value = ''; fail(x); });
+      });
+      return h('span', null, ' · ', sel);
     }
     function draw() {
       if (!data) return;
@@ -3415,7 +3430,7 @@
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Airports' }), h('span', { class: 'big', text: String(t.airports) })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Sell' }), h('span', { class: 'big', text: String(t.sells) })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Estimated only' }), h('span', { class: 'big', text: String(t.estimated) })),
-          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Can’t sell' }), h('span', { class: 'big', text: String(t.cant_sell + (t.no_airport || 0)) }), h('span', { class: 'small atc-muted', text: (t.hubs || 0) + ' hubs · ' + (t.no_airport || 0) + ' pages without an airport' })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Can’t sell' }), h('span', { class: 'big', text: String(t.cant_sell + (t.no_airport || 0)) }), h('span', { class: 'small atc-muted', text: (t.hubs || 0) + ' hubs · ' + (t.no_airport || 0) + ' pages without an airport · ' + (t.parked || 0) + ' parked' })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searched, can’t book' }), h('span', { class: 'big', text: String(t.wanted) }))
         ]);
         built.textContent = 'Updated ' + d.built.slice(11, 16) + ' UTC';

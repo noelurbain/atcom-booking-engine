@@ -16,6 +16,14 @@ final class ATC_Coverage {
 	const CACHE  = 'atc_coverage_v1';
 	const VOLUME = 'atc_coverage_volume'; // IATA => monthly Google searches for "{label} airport transportation" (+ transfer, shuttle, taxi)
 	const TARGET = 5;
+	const PARKED = 'atc_coverage_parked'; // IATA => [reason, note, at, by, zones]: airports we leave aside for now (Noel, 30 Nov)
+
+	/** Why an airport is parked. It comes back by itself when someone searches it on our site or a provider adds zones there. */
+	const PARK_REASONS = array(
+		'low_demand' => 'Low demand',
+		'covered'    => 'Covered by another airport',
+		'private'    => 'Private aviation only',
+	);
 
 	/** Why a search found nothing (ATC_Search reasons), in words. */
 	const REASONS = array(
@@ -135,6 +143,36 @@ final class ATC_Coverage {
 				'next'      => self::next( $state, $priced, count( $ids ), $invited + $joined, (bool) $page, $page['status'] ?? '' ),
 			);
 		}
+		// Parked airports: left aside on purpose, back in the list on the first search after parking or when zones are added.
+		$parked = (array) get_option( self::PARKED, array() );
+		$pchg   = false;
+		foreach ( $rows as &$x ) {
+			$p = $parked[ $x['iata'] ] ?? null;
+			if ( ! $p ) {
+				continue;
+			}
+			$since_park = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(DISTINCT visitor) FROM ' . self::t( 'searches' ) . ' WHERE human = 1 AND airport_id = %d AND created_at > %s', $x['id'], gmdate( 'Y-m-d H:i:s', (int) $p['at'] ) ) ); // phpcs:ignore
+			$zones_now  = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'zones' ) . ' WHERE airport_id = %d', $x['id'] ) ); // phpcs:ignore
+			if ( $since_park > 0 || $zones_now > (int) ( $p['zones'] ?? 0 ) || 'sells' === $x['state'] ) {
+				unset( $parked[ $x['iata'] ] );
+				$pchg          = true;
+				$x['unparked'] = $since_park > 0 ? 'Back from Parked: ' . $since_park . ' searched it on our site' : 'Back from Parked: a provider added zones';
+				ATC_Install::log( 'airport', (int) $x['id'], 'unparked', array( 'why' => $x['unparked'] ) );
+				continue;
+			}
+			$x['state']  = 'parked';
+			$x['parked'] = array(
+				'reason' => $p['reason'],
+				'label'  => self::PARK_REASONS[ $p['reason'] ] ?? $p['reason'],
+				'note'   => (string) ( $p['note'] ?? '' ),
+				'at'     => gmdate( 'Y-m-d', (int) $p['at'] ),
+			);
+			$x['next']   = '';
+		}
+		unset( $x );
+		if ( $pchg ) {
+			update_option( self::PARKED, $parked, false );
+		}
 		// Booking pages for airports the engine doesn't have yet: nobody can book there.
 		foreach ( $content_pages_only as $r ) {
 			// A hub: a city page that sends travelers to two or more airport pages ("Choose your London airport").
@@ -198,7 +236,7 @@ final class ATC_Coverage {
 			$x['score']   += $x['people'] * 3 + $x['none'] * 2;
 		}
 		unset( $x );
-		$done_row = static fn( $r ) => 'sells' === $r['state'] || ( 'hub' === $r['state'] && '' === $r['next'] );
+		$done_row = static fn( $r ) => 'sells' === $r['state'] || 'parked' === $r['state'] || ( 'hub' === $r['state'] && '' === $r['next'] );
 		usort( $rows, static fn( $x, $y ) => $done_row( $x ) <=> $done_row( $y ) ?: $y['score'] <=> $x['score'] ?: strcmp( $x['iata'], $y['iata'] ) );
 
 		// Airports people searched that we don't have at all.
@@ -223,7 +261,8 @@ final class ATC_Coverage {
 				'cant_sell' => $count( 'cant_sell' ),
 				'no_airport' => $count( 'no_airport' ),
 				'hubs'       => $count( 'hub' ),
-				'no_page'   => count( array_filter( $rows, static fn( $r ) => ! $r['page'] || 'publish' !== $r['page']['status'] ) ),
+				'parked'     => $count( 'parked' ),
+				'no_page'   => count( array_filter( $rows, static fn( $r ) => 'parked' !== $r['state'] && ( ! $r['page'] || 'publish' !== $r['page']['status'] ) ) ),
 				'wanted'    => count( array_filter( $rows, static fn( $r ) => 'sells' !== $r['state'] && $r['people'] > 0 ) ),
 			),
 			'rows'    => $rows,
@@ -231,6 +270,31 @@ final class ATC_Coverage {
 		);
 		set_transient( self::CACHE, $out, 30 * MINUTE_IN_SECONDS );
 		return $out;
+	}
+
+	/** Park an airport (leave it aside for now) or, with an empty reason, bring it back. */
+	public static function park( string $iata, string $reason, string $note = '' ) {
+		global $wpdb;
+		$iata = strtoupper( trim( $iata ) );
+		$id   = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'airports' ) . ' WHERE iata = %s', $iata ) ); // phpcs:ignore
+		if ( ! $id ) {
+			return new WP_Error( 'atc_park', 'No airport with the code ' . $iata . '.', array( 'status' => 404 ) );
+		}
+		$parked = (array) get_option( self::PARKED, array() );
+		if ( '' === $reason ) {
+			unset( $parked[ $iata ] );
+			ATC_Install::log( 'airport', $id, 'unparked', array( 'by' => get_current_user_id() ) );
+		} else {
+			if ( ! isset( self::PARK_REASONS[ $reason ] ) ) {
+				return new WP_Error( 'atc_park', 'Pick a reason.', array( 'status' => 400 ) );
+			}
+			$zones = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'zones' ) . ' WHERE airport_id = %d', $id ) ); // phpcs:ignore
+			$parked[ $iata ] = array( 'reason' => $reason, 'note' => sanitize_text_field( $note ), 'at' => time(), 'by' => get_current_user_id(), 'zones' => $zones );
+			ATC_Install::log( 'airport', $id, 'parked', array( 'reason' => $reason, 'note' => $note ) );
+		}
+		update_option( self::PARKED, $parked, false );
+		delete_transient( self::CACHE );
+		return array( 'iata' => $iata, 'parked' => isset( $parked[ $iata ] ) );
 	}
 
 	/** The one next step for an airport. */
