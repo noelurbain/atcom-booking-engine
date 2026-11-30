@@ -103,7 +103,8 @@
   });
   document.addEventListener('click', function (e) {
     var a = e.target.closest('a[data-go]');
-    if (a) { e.preventDefault(); go(a.getAttribute('data-go')); }
+    // Ctrl/Cmd/Shift-click or middle-click: let the browser open a new tab or window.
+    if (a && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) { e.preventDefault(); go(a.getAttribute('data-go')); }
   });
   document.querySelectorAll('a[data-view]').forEach(function (a) {
     a.addEventListener('click', function (e) { e.preventDefault(); go(a.getAttribute('data-view')); });
@@ -1031,7 +1032,7 @@
           var over = q.pay_up_to && Math.round(o.amount * 100) > q.pay_up_to;
           add(offers, h('div', { class: 'card pad', style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between' }, who,
             h('div', { class: 'atc-actions' }, over ? h('span', { class: 'chip red', text: 'Over the ' + cash(q.pay_up_to) + ' we can pay' }) : h('span', { class: 'chip green', text: 'Within ' + cash(q.pay_up_to) }),
-              h('a', { class: 'btn dark', href: C.base + 'bookings/' + q.booking + '/', 'data-go': 'bookings/' + q.booking, text: 'Give the ride in the booking' }))));
+              h('a', { class: 'btn dark', href: C.base + 'bookings/' + q.booking + '/', target: '_blank', rel: 'noopener', text: 'Give the ride in the booking' }))));
           return;
         }
         add(offers, h('div', { class: 'card pad', style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between' },
@@ -1298,7 +1299,8 @@
 
   /* ---------- Bookings ---------- */
 
-  function bookingLink(n) { return h('a', { class: 'strong ref', href: C.base + 'bookings/' + n + '/', 'data-go': 'bookings/' + n, text: n }); }
+  // Bookings always open in a new tab, so the list you came from stays where it was.
+  function bookingLink(n) { return h('a', { class: 'strong ref', href: C.base + 'bookings/' + n + '/', target: '_blank', rel: 'noopener', title: 'Opens in a new tab', text: n }); }
 
   function viewBookings() {
     clear(app);
