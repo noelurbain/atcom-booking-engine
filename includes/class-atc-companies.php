@@ -214,7 +214,25 @@ final class ATC_Companies {
 				++$n;
 			}
 		}
-		return array( 'applied' => $n ) + self::list( $airport_id );
+		// Estimates we made from company medians that no company here backs any more (a company was
+		// removed, e.g. a booking platform like ours, Noel 30 Nov) are taken down. Hand-set ones stay.
+		global $wpdb;
+		$keep   = array();
+		foreach ( $list['suggested'] as $s ) {
+			$keep[ $s['zone_id'] . ':' . $s['vehicle'] ] = true;
+		}
+		$zones  = array_map( 'intval', array_column( ATC_Catalog::zones( $airport_id ), 'id' ) );
+		$pruned = 0;
+		if ( $zones ) {
+			$rows = $wpdb->get_results( 'SELECT zone_id, vehicle_type_id FROM ' . ATC_Schema::table( 'estimates' ) . " WHERE source LIKE 'Median of %' AND zone_id IN (" . implode( ',', $zones ) . ')', ARRAY_A ); // phpcs:ignore
+			foreach ( (array) $rows as $e ) {
+				if ( empty( $keep[ $e['zone_id'] . ':' . $e['vehicle_type_id'] ] ) ) {
+					ATC_Estimates::save( array( 'zone_id' => (int) $e['zone_id'], 'vehicle' => (int) $e['vehicle_type_id'], 'market' => '' ) );
+					++$pruned;
+				}
+			}
+		}
+		return array( 'applied' => $n, 'removed' => $pruned ) + self::list( $airport_id );
 	}
 
 	/**
