@@ -330,32 +330,65 @@ final class ATC_Directory {
 		return array( 'rows' => $rows, 'waiting' => count( array_filter( $rows, static fn( $r ) => '' === $r['invited'] ) ) );
 	}
 
-	private static function claim_mail( int $pid ): array {
-		$title = get_the_title( $pid );
-		$m     = self::meta( $pid );
-		$where = trim( (string) ( $m['location'] ?? '' ) );
+	private static function claim_mail( int $pid, string $airport = '' ): array {
+		$title = html_entity_decode( get_the_title( $pid ), ENT_QUOTES );
+		if ( '' === $airport ) {
+			$aid = (int) strtok( (string) get_post_meta( $pid, '_atc_airport', true ), ',' );
+			$a   = $aid ? ATC_Catalog::airport( $aid ) : null;
+			$airport = $a ? (string) $a['name'] : '';
+		}
+		$from  = '' !== $airport ? $airport : 'your airport';
 		$claim = add_query_arg( 'claim', $pid, home_url( '/partners/provider/' ) ) . '#form';
-		$body  = '<p style="margin:0 0 14px">Hello,</p>'
-			. '<p style="margin:0 0 14px">' . esc_html( $title ) . ' has a profile in the AirportTransportation.com directory of airport transfer companies' . ( $where ? ' in ' . esc_html( $where ) : '' ) . ': <a href="' . esc_url( get_permalink( $pid ) ) . '">see your profile</a>.</p>'
-			. '<p style="margin:0 0 14px">Claim it to write your own description, add your logo and website, and start receiving bookings from travelers arriving at your airport. Joining is free: we only earn a commission on the bookings we send you, and you set your own prices.</p>'
-			. '<p style="margin:0 0 14px">If this is not your company, or you would rather not be listed, just reply to this email and we will take care of it.</p>';
+		$p     = static fn( string $h ) => '<p style="margin:0 0 14px">' . $h . '</p>';
+		$li    = static fn( string $h ) => '<li style="margin:0 0 6px">' . $h . '</li>';
+		$body  = $p( 'Hello,' )
+			. $p( 'Travelers come to AirportTransportation.com to book their ride from ' . esc_html( $from ) . ', and ' . esc_html( $title ) . ' already has a free profile in our directory: <a href="' . esc_url( get_permalink( $pid ) ) . '">see your profile</a>.' )
+			. $p( 'Claim it to:' )
+			. '<ul style="margin:0 0 14px;padding-left:20px">'
+			. $li( 'write your own description and add your logo, photos and website' )
+			. $li( 'set your own prices for each vehicle and destination' )
+			. $li( 'receive bookings from travelers landing at ' . esc_html( $from ) )
+			. '</ul>'
+			. $p( 'Joining is free. You set your prices, and we only earn a commission on the bookings we send you. There is no exclusivity, so you keep all your other channels.' )
+			. '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:#FBA53E;border-radius:10px"><a href="' . esc_url( $claim ) . '" style="display:inline-block;padding:14px 26px;font-weight:800;font-size:15px;color:#15171C;text-decoration:none">Claim my profile</a></td></tr></table>'
+			. $p( 'If this isn\'t your company, or you\'d rather not be listed, just reply to this email and we\'ll take care of it.' )
+			. $p( 'If you really can\'t find the answer you are looking for, you can send a WhatsApp message to <a href="https://wa.me/17869438732">+1 786 943 8732</a>.' )
+			. '<p style="margin:18px 0 0">Noel<br><span style="color:#6B6862">Airport Transportation – We take you to your destination</span></p>';
 		return array(
-			'subject' => $title . ', your profile on AirportTransportation.com',
-			'html'    => ATC_Mail::wrap( 'Your company is in our directory', $body, 'Claim my profile', $claim ),
+			'subject' => $title . ', your free profile for ' . ( '' !== $airport ? $airport . ' ' : 'airport ' ) . 'transfers on AirportTransportation.com',
+			'html'    => ATC_Mail::wrap( 'Your company is in our directory', $body, '', '', 'Claim your free profile and receive bookings from travelers landing at ' . $from . '.' ),
 		);
+	}
+
+	/** The companies we found at these airports (coverage batches) that can be invited: an email, not joined, not invited yet. Platforms are never in it. */
+	public static function claim_batch( array $airport_ids ): array {
+		$rows = array();
+		foreach ( array_map( 'intval', $airport_ids ) as $aid ) {
+			$a = ATC_Catalog::airport( $aid );
+			if ( ! $a ) {
+				continue;
+			}
+			foreach ( ATC_Companies::list( $aid )['companies'] as $c ) {
+				if ( isset( $rows[ $c['id'] ] ) || ! empty( $c['contact']['party'] ) || '' === $c['contact']['email'] || ! self::claimable( (int) $c['id'] ) ) {
+					continue;
+				}
+				$rows[ $c['id'] ] = array( 'id' => (int) $c['id'], 'title' => $c['name'], 'email' => $c['contact']['email'], 'airport' => (string) $a['name'], 'invited' => (string) get_post_meta( (int) $c['id'], self::CLAIM_INVITED, true ) );
+			}
+		}
+		return array_values( $rows );
 	}
 
 	/**
 	 * Staff: send the claim invitation. With $test, one sample (the first profile) goes to $test instead.
 	 * Otherwise up to $limit companies not invited yet get it; call again until "left" is 0.
 	 */
-	public static function send_claim_invites( int $limit = 20, string $test = '' ) {
-		$list = self::claim_invites()['rows'];
+	public static function send_claim_invites( int $limit = 20, string $test = '', array $airports = array() ) {
+		$list = $airports ? self::claim_batch( $airports ) : self::claim_invites()['rows'];
 		if ( '' !== $test ) {
 			if ( ! $list || ! is_email( $test ) ) {
 				return new WP_Error( 'atc_claim', 'Nothing to send.', array( 'status' => 400 ) );
 			}
-			$m = self::claim_mail( $list[0]['id'] );
+			$m = self::claim_mail( $list[0]['id'], (string) ( $list[0]['airport'] ?? '' ) );
 			ATC_Mail::send( $test, '[TEST, would go to ' . $list[0]['email'] . '] ' . $m['subject'], $m['html'], array( 'kind' => 'directory_claim_test' ) );
 			return array( 'sent' => 0, 'test' => $test, 'left' => count( array_filter( $list, static fn( $r ) => '' === $r['invited'] ) ) );
 		}
@@ -368,7 +401,7 @@ final class ATC_Directory {
 			if ( $sent + $fail >= $limit ) {
 				break;
 			}
-			$m = self::claim_mail( $r['id'] );
+			$m = self::claim_mail( $r['id'], (string) ( $r['airport'] ?? '' ) );
 			if ( ATC_Mail::send( $r['email'], $m['subject'], $m['html'], array( 'kind' => 'directory_claim' ) ) ) {
 				update_post_meta( $r['id'], self::CLAIM_INVITED, current_time( 'mysql', true ) );
 				++$sent;
@@ -376,7 +409,7 @@ final class ATC_Directory {
 				++$fail;
 			}
 		}
-		$left = count( array_filter( self::claim_invites()['rows'], static fn( $r ) => '' === $r['invited'] ) );
+		$left = count( array_filter( $airports ? self::claim_batch( $airports ) : self::claim_invites()['rows'], static fn( $r ) => '' === $r['invited'] ) );
 		return array( 'sent' => $sent, 'failed' => $fail, 'left' => $fail ? 0 : $left );
 	}
 

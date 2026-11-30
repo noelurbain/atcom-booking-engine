@@ -450,10 +450,12 @@ final class ATC_REST_Control {
 		self::route(
 			'/directory/claim-invites',
 			array(
-				'GET'  => static fn() => rest_ensure_response( ATC_Directory::claim_invites() ),
+				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( $r['airports'] ? array( 'rows' => ATC_Directory::claim_batch( array_map( 'intval', explode( ',', (string) $r['airports'] ) ) ) ) : ATC_Directory::claim_invites() ),
 				'POST' => static function ( WP_REST_Request $r ) {
-					$b = self::body( $r );
-					return self::out( ATC_Directory::send_claim_invites( 20, ! empty( $b['test'] ) ? wp_get_current_user()->user_email : '' ) );
+					$b    = self::body( $r );
+					$to   = ! empty( $b['test'] ) ? ( is_email( (string) ( $b['test_to'] ?? '' ) ) ? (string) $b['test_to'] : wp_get_current_user()->user_email ) : '';
+					$airs = array_map( 'intval', (array) ( $b['airports'] ?? array() ) );
+					return self::out( ATC_Directory::send_claim_invites( (int) ( $b['limit'] ?? 20 ) ?: 20, $to, $airs ) );
 				},
 			)
 		);
