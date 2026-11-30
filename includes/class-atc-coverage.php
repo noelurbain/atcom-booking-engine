@@ -25,6 +25,7 @@ final class ATC_Coverage {
 		'party'          => 'More passengers than any vehicle offered',
 		'blocked'        => 'Providers blocked that date or time',
 		'no_destination' => 'Destination not found on the map',
+		'no_airport'     => 'The airport was not in our system yet (it is now)',
 	);                     // companies with prices we look for at each airport
 
 	private static function t( string $n ): string {
