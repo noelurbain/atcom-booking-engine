@@ -3345,7 +3345,7 @@
       var about = p.about ? h('section', { class: 'card pad' }, h('h2', { text: 'About the company (from sign-up)' }), h('p', { class: 'prewrap', text: p.about })) : null;
       var priceWrap = h('div', null, h('h2', { class: 'pe-title', text: 'Prices' }), h('div', { class: 'pe-root', id: 'atc-prices' }));
       var sections = [
-        ['closure', 'Closure', closureCard(id, d.closure)],
+        d.closure && d.closure.closure ? ['closure', 'Closure', closureCard(id, d.closure)] : null,
         ['summary', 'Summary', summaryCard(id, d)],
         ['directory', 'Directory', directoryCard(id)],
         ['about', 'About', about],
@@ -3357,7 +3357,7 @@
         ['vehicles', 'Vehicle list', vehiclesCard(id, d.vehicles)],
         ['fleet', 'Fleet', fleetCard(id, d.fleet || { counts: {} })],
         ['extras', 'Extras', h('section', { class: 'card pad' }, h('div', { class: 'row-flat' }, h('h2', { text: 'Extras' }), h('a', { class: 'btn', href: C.base + 'providers/' + id + '/extras/', 'data-go': 'providers/' + id + '/extras', text: 'Edit their extras' })))]
-      ].filter(function (x) { return x[2]; });
+      ].concat(d.closure && !d.closure.closure ? [['closure', 'Close account', closureCard(id, d.closure)]] : []).filter(function (x) { return x && x[2]; });
       var links = {};
       var nav = h('nav', { class: 'pv-nav', 'aria-label': 'Sections' }, sections.map(function (x) {
         links[x[0]] = h('a', { href: '#pv-' + x[0], text: x[1], onclick: function (e) { e.preventDefault(); document.getElementById('pv-' + x[0]).scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
