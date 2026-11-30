@@ -684,7 +684,7 @@ final class ATC_Affiliates {
 		);
 	}
 
-	/** Bookings credited to an affiliate: no traveler contacts, first name and initial only. */
+	/** Bookings credited to an affiliate: no traveler name or contacts, except on bookings the affiliate made themselves for a client. */
 	public static function bookings( int $id, int $page = 1, bool $all = false ): array {
 		global $wpdb;
 		$b    = self::t( 'bookings' );
@@ -714,12 +714,13 @@ final class ATC_Affiliates {
 		$out   = array();
 		foreach ( $rows as $r ) {
 			$snap  = json_decode( (string) $r['snapshot'], true ) ?: array();
+			$mine  = (int) $r['own'] && 'affiliate' === ( $snap['booked_by']['as'] ?? '' );
 			$out[] = array(
+				'traveler'   => $mine ? trim( $r['first_name'] . ' ' . $r['last_name'] ) : '',
 				'number'     => $r['number'],
 				'booked'     => substr( (string) $r['created_at'], 0, 10 ),
 				'trip'       => $r['pickup'] ? substr( (string) $r['pickup'], 0, 10 ) : '',
 				'where'      => trim( ( $snap['iata'] ?? '' ) . ' · ' . ( $snap['to'] ?? '' ), ' ·' ),
-				'traveler'   => trim( $r['first_name'] . ' ' . mb_substr( (string) $r['last_name'], 0, 1 ) . ( $r['last_name'] ? '.' : '' ) ),
 				'status'     => $r['status'],
 				'total'      => (int) $r['total_cents'],
 				'commission' => null === $r['commission'] ? 0 : (int) $r['commission'],

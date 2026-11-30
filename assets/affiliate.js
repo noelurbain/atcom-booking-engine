@@ -236,10 +236,10 @@
       clear(box);
       if (!d.rows.length) { add(box, h('p', { class: 'atc-muted', text: 'No bookings yet. Share your link to start.' })); return; }
       add(box, h('div', { class: 'table-wrap' }, h('table', { class: 'list' },
-        h('thead', null, h('tr', null, ['Booked', 'Reservation', 'Trip', 'Traveler', 'Status', 'Total', 'Your commission'].map(function (t) { return h('th', { text: t }); }))),
+        h('thead', null, h('tr', null, ['Booked', 'Reservation', 'Trip', 'Status', 'Total', 'Your commission'].map(function (t) { return h('th', { text: t }); }))),
         h('tbody', null, d.rows.map(function (r) {
-          return h('tr', null, h('td', { text: r.booked }), h('td', null, h('strong', { text: r.number }), r.for_client ? h('div', { class: 'small atc-muted', text: 'Booked by you' }) : null, r.referral ? h('div', { class: 'small atc-muted', text: 'Referral' }) : null),
-            h('td', null, h('div', { text: r.where }), h('div', { class: 'small atc-muted', text: r.trip })), h('td', { text: r.traveler }),
+          return h('tr', null, h('td', { text: r.booked }), h('td', null, h('strong', { text: r.number }), r.for_client ? h('div', { class: 'small atc-muted', text: 'Booked by you' + (r.traveler ? ' for ' + r.traveler : '') }) : null, r.referral ? h('div', { class: 'small atc-muted', text: 'Referral' }) : null),
+            h('td', null, h('div', { text: r.where }), h('div', { class: 'small atc-muted', text: r.trip })),
             h('td', null, h('span', { class: 'chip ' + ({ confirmed: 'blue', completed: 'green', cancelled: 'grey' }[r.status] || 'grey'), text: r.status })),
             h('td', { class: 'num', text: money(r.total) }), h('td', { class: 'num' }, h('strong', { text: money(r.commission) }), h('div', { class: 'small atc-muted', text: r.cstatus })));
         })))));
