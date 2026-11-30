@@ -18,7 +18,7 @@ final class ATC_Coverage {
 	const TARGET = 5;
 	const PARKED = 'atc_coverage_parked'; // IATA => [reason, note, at, by, zones]: airports we leave aside for now (Noel, 30 Nov)
 
-	/** Why an airport is parked. It comes back by itself when someone searches it on our site or a provider adds zones there. */
+	/** Why an airport is parked. A low-demand airport comes back by itself when someone searches it on our site or a provider adds zones there; the others stay parked until brought back. */
 	const PARK_REASONS = array(
 		'low_demand' => 'Low demand',
 		'covered'    => 'Covered by another airport',
@@ -153,7 +153,8 @@ final class ATC_Coverage {
 			}
 			$since_park = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(DISTINCT visitor) FROM ' . self::t( 'searches' ) . ' WHERE human = 1 AND airport_id = %d AND created_at > %s', $x['id'], gmdate( 'Y-m-d H:i:s', (int) $p['at'] ) ) ); // phpcs:ignore
 			$zones_now  = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'zones' ) . ' WHERE airport_id = %d', $x['id'] ) ); // phpcs:ignore
-			if ( $since_park > 0 || $zones_now > (int) ( $p['zones'] ?? 0 ) || 'sells' === $x['state'] ) {
+			// Only "low demand" comes back by itself; "covered" and "private" stay parked until someone brings them back.
+			if ( 'low_demand' === $p['reason'] && ( $since_park > 0 || $zones_now > (int) ( $p['zones'] ?? 0 ) || 'sells' === $x['state'] ) ) {
 				unset( $parked[ $x['iata'] ] );
 				$pchg          = true;
 				$x['unparked'] = $since_park > 0 ? 'Back from Parked: ' . $since_park . ' searched it on our site' : 'Back from Parked: a provider added zones';
