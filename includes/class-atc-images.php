@@ -31,6 +31,7 @@ class ATC_Images {
 		register_rest_route( self::NS, '/control/images', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'rest_list' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/images/(?P<id>\d+)', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_make' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/routes/(?P<id>\d+)/meta', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_route_meta' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/images/(?P<id>\d+)/alt', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_alt' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/images/(?P<id>\d+)/prompt', array( 'methods' => 'GET', 'callback' => static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'prompt' => self::prompt( (int) $r['id'] ) ) ), 'permission_callback' => $team ) );
 	}
 
@@ -180,8 +181,29 @@ class ATC_Images {
 		}
 		$body   = (array) $r->get_json_params();
 		$prompt = trim( (string) ( $body['prompt'] ?? '' ) );
-		$res    = self::make( $id, '' !== $prompt ? $prompt : self::prompt( $id ) );
+		$alt    = sanitize_text_field( (string) ( $body['alt'] ?? '' ) );
+		$res    = self::make( $id, '' !== $prompt ? $prompt : self::prompt( $id ), $alt );
 		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/** ALT text a generated image gets when none is written: what it shows and the route ("Tulum – private transfer from Cancún Airport"). */
+	public static function default_alt( int $post_id ): string {
+		$dest = self::destination( $post_id );
+		$ap   = self::airport_label( html_entity_decode( get_the_title( $post_id ), ENT_QUOTES ) );
+		return $dest . ( $ap ? ' – private transfer from ' . $ap . ' Airport' : ' – private airport transfer' );
+	}
+
+	/** POST {alt}: set the ALT text of the page's own featured image (one made or uploaded for this page). */
+	public static function rest_alt( WP_REST_Request $r ) {
+		$id    = (int) $r['id'];
+		$thumb = (int) get_post_thumbnail_id( $id );
+		if ( ! $thumb || (int) get_post_field( 'post_parent', $thumb ) !== $id ) {
+			return new WP_Error( 'atc_not_own', 'This page has no image of its own (it uses a shared photo).', array( 'status' => 400 ) );
+		}
+		$alt = sanitize_text_field( (string) ( ( (array) $r->get_json_params() )['alt'] ?? '' ) );
+		$alt = '' !== $alt ? $alt : self::default_alt( $id );
+		update_post_meta( $thumb, '_wp_attachment_image_alt', $alt );
+		return rest_ensure_response( array( 'id' => $id, 'media' => $thumb, 'alt' => $alt ) );
 	}
 
 	/** Image models this key can use, newest first (gpt-image / chatgpt-image), from OpenAI. */
@@ -253,7 +275,7 @@ class ATC_Images {
 	}
 
 	/** @return array|WP_Error */
-	public static function make( int $post_id, string $prompt ) {
+	public static function make( int $post_id, string $prompt, string $alt = '' ) {
 		$key = self::key();
 		if ( '' === $key ) {
 			return new WP_Error( 'atc_no_key', 'Add your OpenAI key to wp-config.php first: define( \'ATC_OPENAI_KEY\', \'sk-...\' );', array( 'status' => 400 ) );
@@ -288,7 +310,7 @@ class ATC_Images {
 			return new WP_Error( 'atc_upload', 'The image could not be added to the Media Library.', array( 'status' => 500 ) );
 		}
 		wp_update_attachment_metadata( $att, wp_generate_attachment_metadata( $att, $up['file'] ) );
-		update_post_meta( $att, '_wp_attachment_image_alt', $dest );
+		update_post_meta( $att, '_wp_attachment_image_alt', '' !== $alt ? $alt : self::default_alt( $post_id ) );
 
 		$old = (int) get_post_thumbnail_id( $post_id );
 		set_post_thumbnail( $post_id, $att );
