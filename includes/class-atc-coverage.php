@@ -38,7 +38,7 @@ final class ATC_Coverage {
 		foreach ( ATC_Content::overview() as $r ) {
 			if ( $r['airport_id'] ) {
 				$content[ (int) $r['airport_id'] ] = $r;
-			} elseif ( ! empty( $r['page'] ) && 'publish' === $r['page']['status'] ) {
+			} elseif ( ! empty( $r['page'] ) && 'publish' === $r['page']['status'] && ! get_post_meta( (int) $r['page']['id'], ATC_Noindex::REDIRECT, true ) ) {
 				$content_pages_only[] = $r;
 			}
 		}
@@ -113,6 +113,10 @@ final class ATC_Coverage {
 		}
 		// Booking pages for airports the engine doesn't have yet: nobody can book there.
 		foreach ( $content_pages_only as $r ) {
+			// A hub: a city page that sends travelers to two or more airport pages ("Choose your London airport").
+			preg_match_all( '#href="/([a-z0-9-]+-airport-transportation)/?"#', (string) get_post_field( 'post_content', (int) $r['page']['id'] ), $hm );
+			$links  = array_values( array_unique( $hm[1] ?? array() ) );
+			$is_hub = count( $links ) >= 2;
 			$iata   = strtoupper( (string) $r['iata'] );
 			$v      = isset( $vol[ $iata ] ) ? (int) $vol[ $iata ] : null;
 			$rows[] = array(
@@ -121,7 +125,8 @@ final class ATC_Coverage {
 				'name'      => (string) ( $r['page']['title'] ?? $iata ),
 				'city'      => preg_replace( '/\s*Airport Transportation.*$/i', '', (string) ( $r['page']['title'] ?? '' ) ),
 				'country'   => (string) $r['country'],
-				'state'     => 'no_airport',
+				'state'     => $is_hub ? 'hub' : 'no_airport',
+				'links'     => $links,
 				'providers' => 0,
 				'sellable'  => 0,
 				'estimated' => 0,
@@ -137,10 +142,38 @@ final class ATC_Coverage {
 				'bookings'  => 0,
 				'volume'    => $v,
 				'score'     => null === $v ? 0 : (int) round( sqrt( max( 0, $v ) ) ),
-				'next'      => 'Add the airport, then find ' . self::TARGET . ' companies with prices',
+				'next'      => $is_hub ? '' : 'Add the airport, then find ' . self::TARGET . ' companies with prices',
 			);
 		}
-		usort( $rows, static fn( $x, $y ) => ( 'sells' === $x['state'] ) <=> ( 'sells' === $y['state'] ) ?: $y['score'] <=> $x['score'] ?: strcmp( $x['iata'], $y['iata'] ) );
+		// Hubs: how many of their airports can be booked, and their searchers and searches added up.
+		$by_slug = array();
+		foreach ( $rows as $i => $x ) {
+			if ( ! empty( $x['page']['url'] ) ) {
+				$by_slug[ trim( (string) wp_parse_url( $x['page']['url'], PHP_URL_PATH ), '/' ) ] = $i;
+			}
+		}
+		foreach ( $rows as &$x ) {
+			if ( 'hub' !== $x['state'] ) {
+				continue;
+			}
+			$air = array();
+			foreach ( $x['links'] as $slug ) {
+				if ( isset( $by_slug[ $slug ] ) ) {
+					$y     = $rows[ $by_slug[ $slug ] ];
+					$air[] = array( 'iata' => $y['iata'], 'id' => $y['id'], 'state' => $y['state'] );
+					$x['people'] += $y['people'];
+					$x['none']   += $y['none'];
+				}
+			}
+			$sell          = count( array_filter( $air, static fn( $a ) => in_array( $a['state'], array( 'sells', 'estimated' ), true ) ) );
+			$x['airports'] = $air;
+			$x['sellable'] = $sell;
+			$x['next']     = $sell < count( $air ) ? 'Make its airports bookable (' . $sell . ' of ' . count( $air ) . ' can be booked)' : '';
+			$x['score']   += $x['people'] * 3 + $x['none'] * 2;
+		}
+		unset( $x );
+		$done_row = static fn( $r ) => 'sells' === $r['state'] || ( 'hub' === $r['state'] && '' === $r['next'] );
+		usort( $rows, static fn( $x, $y ) => $done_row( $x ) <=> $done_row( $y ) ?: $y['score'] <=> $x['score'] ?: strcmp( $x['iata'], $y['iata'] ) );
 
 		// Airports people searched that we don't have at all.
 		$missing = $wpdb->get_results( $wpdb->prepare( 'SELECT airport_text name, COUNT(DISTINCT visitor) people, COUNT(*) n FROM ' . self::t( 'searches' ) . " WHERE human = 1 AND created_at >= %s AND airport_id = 0 AND airport_text <> '' GROUP BY airport_text ORDER BY people DESC, n DESC LIMIT 40", $since ), ARRAY_A ); // phpcs:ignore
@@ -161,6 +194,7 @@ final class ATC_Coverage {
 				'estimated' => $count( 'estimated' ),
 				'cant_sell' => $count( 'cant_sell' ),
 				'no_airport' => $count( 'no_airport' ),
+				'hubs'       => $count( 'hub' ),
 				'no_page'   => count( array_filter( $rows, static fn( $r ) => ! $r['page'] || 'publish' !== $r['page']['status'] ) ),
 				'wanted'    => count( array_filter( $rows, static fn( $r ) => 'sells' !== $r['state'] && $r['people'] > 0 ) ),
 			),
@@ -208,7 +242,7 @@ final class ATC_Coverage {
 		$done = array();
 		$n    = 0;
 		foreach ( ATC_Content::overview() as $r ) {
-			if ( $r['airport_id'] || empty( $r['page'] ) || 'publish' !== $r['page']['status'] ) {
+			if ( $r['airport_id'] || empty( $r['page'] ) || 'publish' !== $r['page']['status'] || get_post_meta( (int) $r['page']['id'], ATC_Noindex::REDIRECT, true ) ) {
 				continue;
 			}
 			$iata = strtoupper( (string) $r['iata'] );

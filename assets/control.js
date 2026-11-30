@@ -3331,12 +3331,13 @@
     var q = h('input', { type: 'search', placeholder: 'Airport, city or country', class: 'cov-q', oninput: function () { st.q = q.value.trim().toLowerCase(); draw(); } });
     var built = h('span', { class: 'small atc-muted' });
     var refresh = h('button', { class: 'btn', type: 'button', text: 'Refresh', onclick: function () { load(true); } });
-    var stateTxt = { no_airport: ['Not in our airports', 'red'], cant_sell: ['Can’t sell', 'red'], estimated: ['Estimated prices', 'orange'], sells: ['Sells', 'green'] };
+    var stateTxt = { hub: ['Hub (city page)', 'blue'], no_airport: ['Not in our airports', 'red'], cant_sell: ['Can’t sell', 'red'], estimated: ['Estimated prices', 'orange'], sells: ['Sells', 'green'] };
     var filters = [
-      ['todo', 'To do', function (r) { return r.state !== 'sells' || !r.page || r.page.status !== 'publish'; }],
+      ['todo', 'To do', function (r) { return r.state === 'hub' ? !!r.next : (r.state !== 'sells' || !r.page || r.page.status !== 'publish'); }],
       ['wanted', 'Searched, can’t book', function (r) { return r.state !== 'sells' && r.people > 0; }],
       ['nothing', 'Searches that found nothing', function (r) { return r.none > 0; }],
       ['cant_sell', 'Can’t sell', function (r) { return r.state === 'cant_sell'; }],
+      ['hub', 'Hubs', function (r) { return r.state === 'hub'; }],
       ['no_airport', 'Page but no airport', function (r) { return r.state === 'no_airport'; }],
       ['estimated', 'Estimated only', function (r) { return r.state === 'estimated'; }],
       ['no_page', 'No booking page', function (r) { return !r.page || r.page.status !== 'publish'; }],
@@ -3366,8 +3367,13 @@
         h('dl', { class: 'cov-nums' },
           h('div', null, h('dt', { text: 'Our searchers' }), h('dd', { text: String(r.people) + (r.none ? ' · ' + r.none + ' found nothing' : '') })),
           h('div', null, h('dt', { text: 'Google / month' }), h('dd', null, vol)),
-          h('div', null, h('dt', { text: 'Providers' }), h('dd', { text: r.sellable + ' selling' + (r.providers > r.sellable ? ' · ' + (r.providers - r.sellable) + ' not yet' : '') })),
-          h('div', null, h('dt', { text: 'Local companies' }), h('dd', { class: r.priced >= data.target ? '' : 'cov-low', text: comp }))),
+          r.state === 'hub'
+            ? h('div', { class: 'cov-hub' }, h('dt', { text: 'Its airports (' + r.sellable + ' of ' + (r.airports || []).length + ' bookable)' }), h('dd', null, (r.airports || []).map(function (a) {
+                var ok = a.state === 'sells' || a.state === 'estimated';
+                return a.id ? h('a', { class: 'chip ' + (ok ? 'green' : 'red'), href: C.base + 'content/' + a.id + '/', 'data-go': 'content/' + a.id, text: a.iata }) : h('span', { class: 'chip ' + (ok ? 'green' : 'red'), text: a.iata });
+              })))
+            : h('div', null, h('dt', { text: 'Providers' }), h('dd', { text: r.sellable + ' selling' + (r.providers > r.sellable ? ' · ' + (r.providers - r.sellable) + ' not yet' : '') })),
+          r.state === 'hub' ? null : h('div', null, h('dt', { text: 'Local companies' }), h('dd', { class: r.priced >= data.target ? '' : 'cov-low', text: comp }))),
         h('div', { class: 'cov-next' }, r.next ? h('span', null, h('span', { class: 'small atc-muted', text: 'Next: ' }), h('strong', { text: r.next })) : h('span', { class: 'small atc-muted', text: 'Nothing to do' }), h('span', { class: 'cov-links' }, pageEl, r.id ? ' · ' : null, r.id ? h('a', { href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: 'Open in Content' }) : null)));
     }
     function draw() {
@@ -3400,7 +3406,7 @@
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Airports' }), h('span', { class: 'big', text: String(t.airports) })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Sell' }), h('span', { class: 'big', text: String(t.sells) })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Estimated only' }), h('span', { class: 'big', text: String(t.estimated) })),
-          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Can’t sell' }), h('span', { class: 'big', text: String(t.cant_sell + (t.no_airport || 0)) }), h('span', { class: 'small atc-muted', text: (t.no_airport || 0) + ' with a page but no airport yet' })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Can’t sell' }), h('span', { class: 'big', text: String(t.cant_sell + (t.no_airport || 0)) }), h('span', { class: 'small atc-muted', text: (t.hubs || 0) + ' hubs · ' + (t.no_airport || 0) + ' pages without an airport' })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searched, can’t book' }), h('span', { class: 'big', text: String(t.wanted) }))
         ]);
         built.textContent = 'Updated ' + d.built.slice(11, 16) + ' UTC';

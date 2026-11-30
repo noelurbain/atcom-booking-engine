@@ -358,3 +358,5 @@ tr.click:hover td{background:#FBFAF7}
   .cov-nums{grid-template-columns:repeat(4,1fr)}
   .cov-missing{columns:2}
 }
+.cov-hub{grid-column:span 2}.cov-hub dd{display:flex;flex-wrap:wrap;gap:4px}.cov-hub .chip{text-decoration:none}
+@media (min-width:900px){.cov-hub{grid-column:span 2}}

@@ -42,7 +42,7 @@ final class ATC_Noindex {
 	}
 
 	public static function redirect(): void {
-		if ( ! is_singular( 'post' ) ) {
+		if ( ! is_singular( array( 'post', 'atc_booking', 'atc_route' ) ) ) {
 			return;
 		}
 		$to = (string) get_post_meta( (int) get_queried_object_id(), self::REDIRECT, true );
@@ -58,7 +58,7 @@ final class ATC_Noindex {
 	 */
 	public static function apply( array $in ): array {
 		$done = array( 'noindex' => 0, 'redirect' => 0, 'undo' => 0, 'skipped' => array() );
-		$ok   = static fn( $id ) => 'post' === get_post_type( $id ) && 'publish' === get_post_status( $id );
+		$ok   = static fn( $id ) => in_array( get_post_type( $id ), array( 'post', 'atc_booking', 'atc_route' ), true ) && 'publish' === get_post_status( $id );
 		foreach ( array_map( 'intval', (array) ( $in['noindex'] ?? array() ) ) as $id ) {
 			if ( ! $ok( $id ) ) {
 				$done['skipped'][] = $id;
