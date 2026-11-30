@@ -212,6 +212,35 @@ final class ATC_Partner {
 		wp_mail( $email, $subject, $body, array( 'From: Airport Transportation <' . ATC_Settings::get( 'from_email' ) . '>' ) );
 	}
 
+	/** For team emails: the airports a provider sells at, with the destinations and vehicles there. */
+	public static function coverage_text( int $party_id ): array {
+		$by = array();
+		foreach ( ATC_Catalog::services( $party_id ) as $sv ) {
+			if ( 'live' !== $sv['status'] ) {
+				continue;
+			}
+			$aid = (int) $sv['airport_id'];
+			$by[ $aid ]['vehicles'][ $sv['vehicle_type'] ] = true;
+			foreach ( $sv['zone_ids'] as $zid ) {
+				$z = ATC_Catalog::zone( (int) $zid );
+				if ( $z ) {
+					$by[ $aid ]['zones'][ trim( (string) $z['name'] ) ] = true;
+				}
+			}
+		}
+		$lines = array();
+		$codes = array();
+		foreach ( $by as $aid => $x ) {
+			$a       = ATC_Catalog::airport( (int) $aid );
+			$name    = $a ? $a['name'] . ( $a['iata'] ? ' (' . $a['iata'] . ')' : '' ) : 'Airport #' . $aid;
+			$codes[] = $a && $a['iata'] ? $a['iata'] : '#' . $aid;
+			$zones   = array_keys( (array) ( $x['zones'] ?? array() ) );
+			sort( $zones );
+			$lines[] = 'Airport: ' . $name . "\nDestinations (" . count( $zones ) . '): ' . ( $zones ? implode( ', ', $zones ) : 'none yet' ) . "\nVehicles: " . implode( ', ', array_keys( $x['vehicles'] ) );
+		}
+		return array( 'iata' => implode( ', ', $codes ), 'text' => $lines ? implode( "\n\n", $lines ) : 'No live services yet.' );
+	}
+
 	public static function mail_team( string $subject, string $body ): void {
 		wp_mail( ATC_Settings::get( 'from_email' ), $subject, $body );
 	}
@@ -1150,7 +1179,8 @@ final class ATC_Partner {
 		}
 		ATC_Install::log( 'party', $party_id, 'went_live_automatically', array() );
 		ATC_Mail::defer( static function () use ( $p, $party_id ) {
-			self::mail_team( 'Provider live: ' . $p['name'], $p['name'] . " finished its setup and is now live (automatic).\n\nDocuments and payout details may still be missing. Check: " . home_url( '/control/providers/' . $party_id . '/' ) );
+			$where = self::coverage_text( $party_id );
+			self::mail_team( 'Provider live: ' . $p['name'] . ( $where['iata'] ? ' (' . $where['iata'] . ')' : '' ), $p['name'] . " finished its setup and is now live (automatic).\n\n" . $where['text'] . "\n\nDocuments and payout details may still be missing. Check: " . home_url( '/control/providers/' . $party_id . '/' ) );
 			ATC_Mail::provider_live( $p );
 		} );
 		return true;
