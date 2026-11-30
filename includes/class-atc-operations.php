@@ -27,6 +27,18 @@ final class ATC_Operations {
 		return $now->format( 'Y-m-d' );
 	}
 
+	/** Flight time as H:i, whether it is stored as "17:20", "17:20:00" or a full date and time. */
+	private static function hm( string $t ): string {
+		$t = trim( $t );
+		if ( '' === $t || str_starts_with( $t, '0000-00-00' ) ) {
+			return '';
+		}
+		if ( preg_match( '/(\d{1,2}):(\d{2})/', $t, $m ) ) {
+			return sprintf( '%02d:%s', (int) $m[1], $m[2] );
+		}
+		return '';
+	}
+
 	public static function day( array $q ): array {
 		global $wpdb;
 		$date    = self::date( (string) ( $q['date'] ?? '' ) );
@@ -142,7 +154,7 @@ final class ATC_Operations {
 				'from'      => (string) $r['from_place'],
 				'to'        => (string) $r['to_place'],
 				'flight'    => trim( (string) $r['flight_airline'] . ' ' . (string) $r['flight_number'] ),
-				'flight_at' => $r['flight_time'] ? substr( (string) $r['flight_time'], 0, 5 ) : '',
+				'flight_at' => self::hm( (string) $r['flight_time'] ),
 				'traveler'  => trim( $r['first_name'] . ' ' . $r['last_name'] ),
 				'phone'     => (string) $r['phone'],
 				'email'     => (string) $r['email'],

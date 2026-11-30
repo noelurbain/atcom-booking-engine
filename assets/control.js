@@ -405,25 +405,41 @@
     function chip(c, t) { return h('span', { class: 'chip ' + c, text: t }); }
     function row(r, i) {
       var s = opsStatus[r.status] || ['grey', r.status];
-      var flight = r.flight ? r.flight + (r.flight_at ? ' · ' + r.flight_at : '') : '';
-      return h('tr', { class: 'ops-' + r.status + (r.party_id ? '' : ' ops-nobody') },
+      // The flight sits with the airport end of the ride: under From on arrivals, under To on departures.
+      var flight = r.flight ? h('div', { class: 'ops-flight', text: '✈ ' + r.flight + (r.flight_at ? ' · ' + (r.kind === 'Departure' ? 'departs ' : 'lands ') + r.flight_at : '') }) : null;
+      var notes = r.notes + (r.extras.length ? (r.notes ? ' · ' : '') + 'Extras: ' + r.extras.join(', ') : '');
+      var tr = h('tr', { class: 'ops-' + r.status + (r.party_id ? '' : ' ops-nobody') },
         h('td', { class: 'small atc-muted', text: String(i + 1) }),
         h('td', null, h('strong', { class: 'ops-time', text: r.time }), h('div', { class: 'small atc-muted', text: r.airport })),
         h('td', null, h('strong', { text: r.kind }), h('div', { class: 'small atc-muted', text: r.trip + (r.vehicle ? ' · ' + r.vehicle : '') })),
-        h('td', null, r.from, r.kind === 'Departure' && flight ? h('div', { class: 'small atc-muted', text: 'Flight ' + flight }) : null),
-        h('td', null, h('strong', { text: r.traveler }), h('div', { class: 'small' }, r.phone ? h('a', { href: 'tel:' + r.phone.replace(/[^+\d]/g, ''), text: r.phone }) : null)),
+        h('td', { class: 'ops-place' }, r.kind !== 'Departure' ? flight : null, clip(r.from)),
+        h('td', { class: 'ops-who' }, h('strong', { class: 'ops-name', text: r.traveler }), h('div', { class: 'small' }, r.phone ? h('a', { href: 'tel:' + r.phone.replace(/[^+\d]/g, ''), text: r.phone }) : null)),
         h('td', { class: 'strong', text: String(r.pax) + (r.children ? ' (' + r.children + ' ch)' : '') }),
-        h('td', null, r.to, r.kind === 'Arrival' && flight ? h('div', { class: 'small atc-muted', text: 'Flight ' + flight }) : null),
+        h('td', { class: 'ops-place' }, r.kind === 'Departure' ? flight : null, clip(r.to)),
         h('td', null, r.party_id ? h('a', { href: C.base + 'providers/' + r.party_id + '/', 'data-go': 'providers/' + r.party_id, text: r.provider }) : chip('red', 'No provider'),
           r.pphone ? h('div', { class: 'small atc-muted', text: r.pphone }) : null),
         h('td', { class: 'small' }, r.driver || h('span', { class: 'atc-muted', text: '–' }), r.unit ? h('div', { class: 'atc-muted', text: r.unit }) : null),
         h('td', null, chip(s[0], s[1])),
-        h('td', { class: 'small ops-notes', text: r.notes + (r.extras.length ? (r.notes ? ' · ' : '') + 'Extras: ' + r.extras.join(', ') : '') }),
+        h('td', { class: 'small ops-notes' }, notes ? clip(notes) : h('span', { class: 'atc-muted', text: '–' })),
         h('td', { class: 'small' }, r.legacy ? 'Old site' : (r.paid ? 'Paid' : 'Not paid'), r.affiliate ? h('div', { class: 'atc-muted', text: 'Affiliate' }) : null),
         h('td', { class: 'small', text: r.zone }),
         h('td', null, bookingLink(r.number)),
         h('td', { class: 'num', text: cash(r.net) }),
         h('td', { class: 'num strong', text: cash(r.retail) }));
+      // Click anywhere on a long row (not on a link) to open or close all its text.
+      tr.addEventListener('click', function (e) {
+        if (e.target.closest('a,button,input,select')) return;
+        if (!tr.querySelector('.ops-clip.is-long')) return;
+        tr.classList.toggle('ops-open');
+      });
+      return tr;
+    }
+    // Same height for every row: long text shows its first lines and a "more" hint.
+    function clip(text) { return h('div', { class: 'ops-clip', title: text || '', text: text || '' }); }
+    function markLong(root) {
+      root.querySelectorAll('.ops-clip').forEach(function (c) {
+        if (c.scrollHeight > c.clientHeight + 2) { c.classList.add('is-long'); c.closest('tr').classList.add('ops-has-long'); }
+      });
     }
     var head = ['#', 'Time', 'Type', 'From', 'Traveler', 'Pax', 'To', 'Provider', 'Driver · unit', 'Status', 'Notes', 'Payment', 'Zone', 'Reference', 'Provider gets', 'Total'];
     function table(rows, from) {
@@ -442,6 +458,7 @@
         chip('green', t.accepted + ' confirmed'), t.completed ? chip('grey', t.completed + ' done') : null,
         h('span', { class: 'small atc-muted', text: 'Total ' + cash(t.retail) + ' · providers ' + cash(t.net) + ' · margin ' + cash(t.retail - t.net) })]);
       clear(box);
+      requestAnimationFrame(function () { markLong(box); });
       if (!st.group || st.airport) { add(box, table(rows, 0)); return; }
       var by = {}; var order = [];
       rows.forEach(function (r) { if (!by[r.airport]) { by[r.airport] = []; order.push(r.airport); } by[r.airport].push(r); });

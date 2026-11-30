@@ -295,7 +295,20 @@ tr.click:hover td{background:#FBFAF7}
 .ops-table th{position:sticky;top:0;background:#fff;z-index:1;white-space:nowrap}
 .ops-table td{vertical-align:top}
 .ops-time{font-size:16px}
-.ops-notes{max-width:260px;white-space:normal}
+.ops-notes{min-width:240px;width:260px;white-space:normal}
+.ops-place{min-width:170px;width:200px}
+.ops-who{min-width:150px}
+.ops-name{display:block}
+.ops-flight{font-weight:600;font-size:12px;margin-bottom:2px;white-space:nowrap}
+/* Same row height for everyone: 3 lines, then a "more" hint; click the row to read it all. */
+.ops-clip{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;line-height:1.35;max-height:calc(1.35em * 3)}
+.ops-table tr.ops-has-long{cursor:pointer}
+.ops-clip.is-long::after{content:''}
+.ops-table td:has(> .ops-clip.is-long)::after{content:'▾ more';display:block;font-size:11px;font-weight:600;color:#c2410c;margin-top:2px}
+.ops-table tr.ops-open .ops-clip{-webkit-line-clamp:unset;max-height:none;display:block}
+.ops-table tr.ops-open td:has(> .ops-clip.is-long)::after{content:'▴ less'}
+@media print{.ops-clip{-webkit-line-clamp:unset;max-height:none;display:block}.ops-table td::after{content:none!important}}
+.ops-table tr.ops-open{background:#fffbeb}
 .ops-table td.num{text-align:right;white-space:nowrap}
 .ops-table tr.ops-new td:first-child,.ops-table tr.ops-nobody td:first-child{box-shadow:inset 4px 0 0 var(--red)}
 .ops-table tr.ops-seen td:first-child{box-shadow:inset 4px 0 0 var(--warnfg)}
