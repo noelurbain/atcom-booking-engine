@@ -178,8 +178,10 @@ final class ATC_Coverage {
 		usort( $rows, static fn( $x, $y ) => $done_row( $x ) <=> $done_row( $y ) ?: $y['score'] <=> $x['score'] ?: strcmp( $x['iata'], $y['iata'] ) );
 
 		// Airports people searched that we don't have at all.
+		self::relink_searches();
 		$missing = $wpdb->get_results( $wpdb->prepare( 'SELECT airport_text name, COUNT(DISTINCT visitor) people, COUNT(*) n FROM ' . self::t( 'searches' ) . " WHERE human = 1 AND created_at >= %s AND airport_id = 0 AND airport_text <> '' GROUP BY airport_text ORDER BY people DESC, n DESC LIMIT 40", $since ), ARRAY_A ); // phpcs:ignore
 		foreach ( $missing as &$m ) {
+			$m['place']  = preg_match( '/^g:([^~]+)~/', (string) $m['name'], $pm ) ? $pm[1] : '';
 			$m['name']   = preg_replace( '/^g:[^~]*~/', '', (string) $m['name'] );
 			$m['people'] = (int) $m['people'];
 			$m['n']      = (int) $m['n'];
@@ -290,6 +292,41 @@ final class ATC_Coverage {
 			}
 		}
 		return array( 'done' => $done, 'left' => $left );
+	}
+
+	/**
+	 * Searches typed before an airport existed in the engine ("g:{google place id}~{name}") are linked to it once
+	 * we have it (same Google place, or same name), so they count for that airport.
+	 */
+	public static function relink_searches(): int {
+		global $wpdb;
+		$st    = self::t( 'searches' );
+		$at    = self::t( 'airports' );
+		$texts = $wpdb->get_col( "SELECT DISTINCT airport_text FROM {$st} WHERE airport_id = 0 AND airport_text <> '' LIMIT 500" ); // phpcs:ignore
+		$n     = 0;
+		foreach ( $texts as $txt ) {
+			$place = preg_match( '/^g:([^~]+)~/', (string) $txt, $m ) ? $m[1] : '';
+			$name  = trim( preg_replace( '/^g:[^~]*~/', '', (string) $txt ) );
+			$id    = $place ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$at} WHERE google_place_id = %s LIMIT 1", $place ) ) : 0; // phpcs:ignore
+			if ( ! $id && '' !== $name ) {
+				$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$at} WHERE name = %s OR iata = %s LIMIT 1", $name, strtoupper( $name ) ) ); // phpcs:ignore
+			}
+			if ( $id ) {
+				$n += (int) $wpdb->query( $wpdb->prepare( "UPDATE {$st} SET airport_id = %d WHERE airport_id = 0 AND airport_text = %s", $id, $txt ) ); // phpcs:ignore
+			}
+		}
+		return $n;
+	}
+
+	/** Add an airport people searched for, from its Google place (its IATA code is set in Airports). */
+	public static function add_from_place( string $place_id ) {
+		$a = ATC_Catalog::airport_from_google( $place_id );
+		if ( is_wp_error( $a ) ) {
+			return $a;
+		}
+		self::relink_searches();
+		delete_transient( self::CACHE );
+		return array( 'id' => (int) $a['id'], 'name' => $a['name'], 'is_new' => ! empty( $a['is_new'] ) );
 	}
 
 	/** Note Google volume for airports: array( IATA => number ), or null to clear one. */

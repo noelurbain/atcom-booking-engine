@@ -3392,8 +3392,14 @@
       shown.forEach(function (r) { add(list, card(r)); });
       if (rows.length > shown.length) add(list, h('p', { class: 'small atc-muted', text: 'Showing the first 120 of ' + rows.length + '. Search to find others.' }));
       if (st.f === 'wanted' || st.f === 'todo') {
-        if (data.missing.length) add(list, h('section', { class: 'card pad' }, h('h2', { text: 'Searched, but not in our airports' }), h('p', { class: 'small atc-muted', text: 'People typed these in the last 30 days. Add the airport first (Airports), then research it.' }),
-          h('ul', { class: 'cov-missing' }, data.missing.map(function (m) { return h('li', null, h('strong', { text: m.name }), h('span', { class: 'small atc-muted', text: ' · ' + m.people + ' ' + (m.people === 1 ? 'person' : 'people') })); }))));
+        if (data.missing.length) add(list, h('section', { class: 'card pad' }, h('h2', { text: 'Searched, but not in our airports' }), h('p', { class: 'small atc-muted', text: 'People typed these in the last 30 days and we don’t have them yet. Add the airport here, set its 3-letter code in Airports, then research it.' }),
+          h('ul', { class: 'cov-missing' }, data.missing.map(function (m) {
+            var add = m.place ? h('button', { class: 'btn small', type: 'button', text: 'Add this airport', onclick: function () {
+              add.disabled = true;
+              api('POST', '/coverage/add-airport', { place: m.place }).then(function (a) { toast((a.is_new ? 'Added: ' : 'Already had it: ') + a.name + '. Set its 3-letter code in Airports.'); load(true); }).catch(function (x) { add.disabled = false; fail(x); });
+            } }) : h('span', { class: 'small atc-muted', text: ' (not an airport)' });
+            return h('li', null, h('strong', { text: m.name }), h('span', { class: 'small atc-muted', text: ' · ' + m.people + ' ' + (m.people === 1 ? 'person' : 'people') + ' ' }), add);
+          }))));
       }
     }
     function load(fresh) {
