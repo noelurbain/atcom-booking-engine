@@ -334,3 +334,27 @@ tr.click:hover td{background:#FBFAF7}
   .ops-table{font-size:10px}.ops-table th{position:static}
   .card{box-shadow:none;border:1px solid #ccc;break-inside:auto}
 }
+
+/* Coverage (mobile first: one card per airport, a compact row on wide screens) */
+.cov-tools{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.cov-q{width:100%;max-width:420px}
+.cov-pills{display:flex;flex-wrap:wrap;gap:6px}
+.cov-list{display:flex;flex-direction:column;gap:10px}
+.cov-row{display:grid;gap:10px;padding:14px}
+.cov-id{display:flex;gap:12px;align-items:center}
+.cov-iata{font-weight:800;font-size:18px;min-width:52px;text-decoration:none}
+.cov-state{display:flex;gap:6px;flex-wrap:wrap}
+.cov-nums{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin:0}
+.cov-nums dt{font-size:12px;color:var(--muted);font-weight:700}
+.cov-nums dd{margin:0;font-size:14px}
+.cov-nums .cov-low{color:var(--red)}
+.cov-vol{width:100%;max-width:110px;padding:4px 8px}
+.cov-next{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.cov-links{font-size:13px}
+.cov-missing{margin:0;padding-left:18px;columns:1}
+@media (min-width:900px){
+  .cov-tools{flex-direction:row;align-items:center;flex-wrap:wrap}
+  .cov-row{grid-template-columns:minmax(180px,1.2fr) 150px minmax(320px,2.4fr) minmax(220px,1.6fr);align-items:center}
+  .cov-nums{grid-template-columns:repeat(4,1fr)}
+  .cov-missing{columns:2}
+}

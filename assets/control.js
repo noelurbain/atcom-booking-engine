@@ -121,6 +121,7 @@
     if (parts[0] === 'providers' && parts[1]) return viewProvider(parseInt(parts[1], 10));
     if (parts[0] === 'content' && parts[1]) return viewContentAirport(parseInt(parts[1], 10));
     if (parts[0] === 'content') return viewContent();
+    if (parts[0] === 'coverage') return viewCoverage();
     if (parts[0] === 'extras') return viewExtrasCatalog();
     if (parts[0] === 'providers') return viewProviders();
     if (parts[0] === 'import') return viewImport();
@@ -3315,6 +3316,96 @@
       h('div', { class: 'atc-actions' }, btn));
     var open = h('button', { class: 'btn', type: 'button', text: 'Close their account…', onclick: function () { box.hidden = false; open.hidden = true; } });
     return h('section', { class: 'card pad' }, h('div', { class: 'row-flat' }, h('h2', { text: 'Close the account' }), open), box);
+  }
+
+  /* ---------- Coverage: where people want rides and whether we can sell them ---------- */
+
+  function viewCoverage() {
+    clear(app);
+    var st = { f: 'todo', q: '' };
+    try { st.f = localStorage.getItem('atc_cov_f') || 'todo'; } catch (e) {}
+    var data = null;
+    var list = h('div', { class: 'cov-list' }, h('p', { class: 'atc-muted', text: 'Loading… (the first load takes a few seconds)' }));
+    var sum = h('div', { class: 'stats cov-stats' });
+    var pills = h('div', { class: 'pe-bar cov-pills' });
+    var q = h('input', { type: 'search', placeholder: 'Airport, city or country', class: 'cov-q', oninput: function () { st.q = q.value.trim().toLowerCase(); draw(); } });
+    var built = h('span', { class: 'small atc-muted' });
+    var refresh = h('button', { class: 'btn', type: 'button', text: 'Refresh', onclick: function () { load(true); } });
+    var stateTxt = { cant_sell: ['Can’t sell', 'red'], estimated: ['Estimated prices', 'orange'], sells: ['Sells', 'green'] };
+    var filters = [
+      ['todo', 'To do', function (r) { return r.state !== 'sells' || !r.page || r.page.status !== 'publish'; }],
+      ['wanted', 'Searched, can’t book', function (r) { return r.state !== 'sells' && r.people > 0; }],
+      ['cant_sell', 'Can’t sell', function (r) { return r.state === 'cant_sell'; }],
+      ['estimated', 'Estimated only', function (r) { return r.state === 'estimated'; }],
+      ['no_page', 'No booking page', function (r) { return !r.page || r.page.status !== 'publish'; }],
+      ['sells', 'Sells', function (r) { return r.state === 'sells'; }],
+      ['all', 'All', function () { return true; }]
+    ];
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Coverage' }), h('p', { class: 'atc-muted', text: 'Every airport: do people want rides there, and can they book one? Ranked by our searches (last 30 days) mixed with Google searches. For each airport we look for at least 5 local companies with prices, add their directory profiles and invite them; estimated prices can go on with one.' }))),
+      sum, h('div', { class: 'cov-tools' }, q, pills, h('div', { class: 'row-flat' }, built, refresh)), list
+    ]);
+    function n(x) { return x === null || x === undefined ? '–' : String(x); }
+    function card(r) {
+      var s = stateTxt[r.state];
+      var vol = h('input', { type: 'number', min: 0, step: 10, value: r.volume === null ? '' : r.volume, placeholder: '–', class: 'cov-vol', 'aria-label': 'Google searches a month for ' + r.iata, onchange: function () {
+        var b = {}; b[r.iata] = vol.value === '' ? null : parseInt(vol.value, 10);
+        api('POST', '/coverage/volume', b).then(function () { r.volume = b[r.iata]; toast('Saved. Refresh to re-rank.'); }).catch(fail);
+      } });
+      var pageEl = r.page
+        ? h('a', { href: r.page.url, target: '_blank', rel: 'noopener', text: r.page.status === 'publish' ? 'Booking page ↗' : 'Booking page (draft) ↗' })
+        : h('span', { class: 'atc-muted', text: 'No booking page' });
+      var comp = r.companies + ' found · ' + r.priced + ' with prices' + (r.invited ? ' · ' + r.invited + ' invited' : '') + (r.joined ? ' · ' + r.joined + ' joined' : '');
+      return h('article', { class: 'cov-row card' },
+        h('div', { class: 'cov-id' },
+          h('a', { class: 'cov-iata', href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: r.iata }),
+          h('div', null, h('strong', { text: r.city || r.name }), h('div', { class: 'small atc-muted', text: r.name + (r.country ? ' · ' + r.country : '') }))),
+        h('div', { class: 'cov-state' }, h('span', { class: 'chip ' + s[1], text: s[0] }), r.bookings ? h('span', { class: 'chip green', text: r.bookings + ' booked' }) : null),
+        h('dl', { class: 'cov-nums' },
+          h('div', null, h('dt', { text: 'Our searchers' }), h('dd', { text: String(r.people) + (r.none ? ' · ' + r.none + ' found nothing' : '') })),
+          h('div', null, h('dt', { text: 'Google / month' }), h('dd', null, vol)),
+          h('div', null, h('dt', { text: 'Providers' }), h('dd', { text: r.sellable + ' selling' + (r.providers > r.sellable ? ' · ' + (r.providers - r.sellable) + ' not yet' : '') })),
+          h('div', null, h('dt', { text: 'Local companies' }), h('dd', { class: r.priced >= data.target ? '' : 'cov-low', text: comp }))),
+        h('div', { class: 'cov-next' }, r.next ? h('span', null, h('span', { class: 'small atc-muted', text: 'Next: ' }), h('strong', { text: r.next })) : h('span', { class: 'small atc-muted', text: 'Nothing to do' }), h('span', { class: 'cov-links' }, pageEl, ' · ', h('a', { href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: 'Open in Content' }))));
+    }
+    function draw() {
+      if (!data) return;
+      try { localStorage.setItem('atc_cov_f', st.f); } catch (e) {}
+      clear(pills);
+      var f = filters.filter(function (x) { return x[0] === st.f; })[0] || filters[0];
+      filters.forEach(function (x) {
+        var cnt = data.rows.filter(x[2]).length;
+        add(pills, h('button', { type: 'button', class: 'pe-pill' + (st.f === x[0] ? ' on' : ''), 'aria-pressed': st.f === x[0] ? 'true' : 'false', text: x[1] + ' · ' + cnt, onclick: function () { st.f = x[0]; draw(); } }));
+      });
+      var rows = data.rows.filter(f[2]).filter(function (r) { return !st.q || (r.iata + ' ' + r.city + ' ' + r.name + ' ' + r.country).toLowerCase().indexOf(st.q) >= 0; });
+      clear(list);
+      var shown = rows.slice(0, 120);
+      if (!shown.length) add(list, h('p', { class: 'atc-muted', text: 'No airports here.' }));
+      shown.forEach(function (r) { add(list, card(r)); });
+      if (rows.length > shown.length) add(list, h('p', { class: 'small atc-muted', text: 'Showing the first 120 of ' + rows.length + '. Search to find others.' }));
+      if (st.f === 'wanted' || st.f === 'todo') {
+        if (data.missing.length) add(list, h('section', { class: 'card pad' }, h('h2', { text: 'Searched, but not in our airports' }), h('p', { class: 'small atc-muted', text: 'People typed these in the last 30 days. Add the airport first (Airports), then research it.' }),
+          h('ul', { class: 'cov-missing' }, data.missing.map(function (m) { return h('li', null, h('strong', { text: m.name }), h('span', { class: 'small atc-muted', text: ' · ' + m.people + ' ' + (m.people === 1 ? 'person' : 'people') })); }))));
+      }
+    }
+    function load(fresh) {
+      refresh.disabled = true;
+      api('GET', '/coverage' + (fresh ? '?fresh=1' : '')).then(function (d) {
+        data = d;
+        var t = d.totals;
+        clear(sum);
+        add(sum, [
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Airports' }), h('span', { class: 'big', text: String(t.airports) })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Sell' }), h('span', { class: 'big', text: String(t.sells) })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Estimated only' }), h('span', { class: 'big', text: String(t.estimated) })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Can’t sell' }), h('span', { class: 'big', text: String(t.cant_sell) })),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searched, can’t book' }), h('span', { class: 'big', text: String(t.wanted) }))
+        ]);
+        built.textContent = 'Updated ' + d.built.slice(11, 16) + ' UTC';
+        draw();
+      }).catch(fail).then(function () { refresh.disabled = false; });
+    }
+    load(false);
   }
 
   function viewProvider(id) {

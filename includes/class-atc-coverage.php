@@ -1,0 +1,185 @@
+<?php
+/**
+ * Coverage: one row per airport, "people want it and can we sell it?".
+ * For each airport: live providers, local companies found (and how many publish prices, were invited, joined),
+ * estimated prices, the booking page, our own searches (people and searches with nothing to sell) and the
+ * Google search volume we noted. Ranked by a mix of our searches and Google volume (Noel, 30 Nov).
+ * Rules (Noel, 30 Nov): estimated prices can go on with 1 company price; when we research an airport we look
+ * for at least 5 companies with prices, create their directory profiles and invite them to join.
+ * Built in one pass and cached for 30 minutes ("Refresh" rebuilds it).
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class ATC_Coverage {
+
+	const CACHE  = 'atc_coverage_v1';
+	const VOLUME = 'atc_coverage_volume'; // IATA => monthly Google searches for "{label} airport transportation" (+ transfer, shuttle, taxi)
+	const TARGET = 5;                     // companies with prices we look for at each airport
+
+	private static function t( string $n ): string {
+		return ATC_Schema::table( $n );
+	}
+
+	public static function report( bool $fresh = false ): array {
+		if ( ! $fresh ) {
+			$c = get_transient( self::CACHE );
+			if ( is_array( $c ) ) {
+				return $c;
+			}
+		}
+		global $wpdb;
+		$since = gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS );
+		$vol   = (array) get_option( self::VOLUME, array() );
+
+		// What Content already knows (booking page, providers, sellable, estimated), by airport id.
+		$content = array();
+		foreach ( ATC_Content::overview() as $r ) {
+			if ( $r['airport_id'] ) {
+				$content[ (int) $r['airport_id'] ] = $r;
+			}
+		}
+		// Our searches, last 30 days, people only.
+		$search = array();
+		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT airport_id, COUNT(DISTINCT visitor) people, COUNT(*) n, SUM(results = 0) none FROM ' . self::t( 'searches' ) . ' WHERE human = 1 AND created_at >= %s AND airport_id > 0 GROUP BY airport_id', $since ), ARRAY_A ) as $s ) { // phpcs:ignore
+			$search[ (int) $s['airport_id'] ] = $s;
+		}
+		// Bookings, last 30 days.
+		$books = array();
+		foreach ( $wpdb->get_results( $wpdb->prepare( 'SELECT sv.airport_id a, COUNT(DISTINCT b.id) n FROM ' . self::t( 'bookings' ) . ' b JOIN ' . self::t( 'booking_legs' ) . ' l ON l.booking_id = b.id JOIN ' . self::t( 'services' ) . " sv ON sv.id = l.service_id WHERE b.status IN ('confirmed','completed') AND b.created_at >= %s AND b.number NOT LIKE 'DEMO%%' GROUP BY sv.airport_id", $since ), ARRAY_A ) as $b ) { // phpcs:ignore
+			$books[ (int) $b['a'] ] = (int) $b['n'];
+		}
+
+		$rows = array();
+		foreach ( $wpdb->get_results( 'SELECT id, iata, name, city, country FROM ' . self::t( 'airports' ) . ' ORDER BY iata', ARRAY_A ) as $a ) { // phpcs:ignore
+			$id  = (int) $a['id'];
+			$c   = $content[ $id ] ?? array();
+			$ids = ATC_Companies::ids_for( $id );
+			if ( $ids ) {
+				update_meta_cache( 'post', $ids );
+			}
+			$priced  = 0;
+			$invited = 0;
+			$joined  = 0;
+			foreach ( $ids as $pid ) {
+				$pr = get_post_meta( $pid, ATC_Companies::PRICES, true );
+				if ( is_array( $pr ) && ! empty( $pr['rows'] ) ) {
+					++$priced;
+				}
+				if ( get_post_meta( $pid, ATC_Directory::LINK, true ) ) {
+					++$joined;
+				} elseif ( get_post_meta( $pid, ATC_Directory::CLAIM_INVITED, true ) ) {
+					++$invited;
+				}
+			}
+			$s      = $search[ $id ] ?? array( 'people' => 0, 'n' => 0, 'none' => 0 );
+			$iata   = strtoupper( (string) $a['iata'] );
+			$v      = isset( $vol[ $iata ] ) ? (int) $vol[ $iata ] : null;
+			$sell   = (int) ( $c['sellable'] ?? 0 );
+			$est    = (int) ( $c['estimated'] ?? 0 );
+			$page   = $c['page'] ?? null;
+			$people = (int) $s['people'];
+			$none   = (int) $s['none'];
+			// Mix: our own searchers weigh most, then searches that found nothing, then Google volume.
+			$score  = $people * 3 + $none * 2 + ( null === $v ? 0 : (int) round( sqrt( max( 0, $v ) ) ) );
+			$state  = $sell ? 'sells' : ( $est ? 'estimated' : 'cant_sell' );
+			$rows[] = array(
+				'id'        => $id,
+				'iata'      => $iata,
+				'name'      => $a['name'],
+				'city'      => $a['city'],
+				'country'   => $a['country'],
+				'state'     => $state,
+				'providers' => (int) ( $c['providers'] ?? 0 ),
+				'sellable'  => $sell,
+				'estimated' => $est,
+				'zones'     => (int) ( $c['zones'] ?? 0 ),
+				'companies' => count( $ids ),
+				'priced'    => $priced,
+				'invited'   => $invited,
+				'joined'    => $joined,
+				'page'      => $page ? array( 'id' => $page['id'], 'url' => $page['url'], 'status' => $page['status'] ) : null,
+				'people'    => $people,
+				'searches'  => (int) $s['n'],
+				'none'      => $none,
+				'bookings'  => $books[ $id ] ?? 0,
+				'volume'    => $v,
+				'score'     => $score,
+				'next'      => self::next( $state, $priced, count( $ids ), $invited + $joined, (bool) $page, $page['status'] ?? '' ),
+			);
+		}
+		usort( $rows, static fn( $x, $y ) => ( 'sells' === $x['state'] ) <=> ( 'sells' === $y['state'] ) ?: $y['score'] <=> $x['score'] ?: strcmp( $x['iata'], $y['iata'] ) );
+
+		// Airports people searched that we don't have at all.
+		$missing = $wpdb->get_results( $wpdb->prepare( 'SELECT airport_text name, COUNT(DISTINCT visitor) people, COUNT(*) n FROM ' . self::t( 'searches' ) . " WHERE human = 1 AND created_at >= %s AND airport_id = 0 AND airport_text <> '' GROUP BY airport_text ORDER BY people DESC, n DESC LIMIT 40", $since ), ARRAY_A ); // phpcs:ignore
+		foreach ( $missing as &$m ) {
+			$m['name']   = preg_replace( '/^g:[^~]*~/', '', (string) $m['name'] );
+			$m['people'] = (int) $m['people'];
+			$m['n']      = (int) $m['n'];
+		}
+		unset( $m );
+
+		$count = static fn( $st ) => count( array_filter( $rows, static fn( $r ) => $r['state'] === $st ) );
+		$out   = array(
+			'built'   => current_time( 'mysql', true ),
+			'target'  => self::TARGET,
+			'totals'  => array(
+				'airports'  => count( $rows ),
+				'sells'     => $count( 'sells' ),
+				'estimated' => $count( 'estimated' ),
+				'cant_sell' => $count( 'cant_sell' ),
+				'no_page'   => count( array_filter( $rows, static fn( $r ) => ! $r['page'] || 'publish' !== $r['page']['status'] ) ),
+				'wanted'    => count( array_filter( $rows, static fn( $r ) => 'sells' !== $r['state'] && $r['people'] > 0 ) ),
+			),
+			'rows'    => $rows,
+			'missing' => $missing,
+		);
+		set_transient( self::CACHE, $out, 30 * MINUTE_IN_SECONDS );
+		return $out;
+	}
+
+	/** The one next step for an airport. */
+	private static function next( string $state, int $priced, int $companies, int $contacted, bool $page, string $page_status ): string {
+		if ( 'cant_sell' === $state ) {
+			if ( $priced >= 1 ) {
+				return 'Set estimated prices from the ' . $priced . ' compan' . ( 1 === $priced ? 'y' : 'ies' ) . ' with prices';
+			}
+			return $companies ? 'Find their prices (' . $companies . ' found, none with prices yet)' : 'Find ' . self::TARGET . ' companies with prices';
+		}
+		if ( ! $page ) {
+			return 'Build the booking page';
+		}
+		if ( 'publish' !== $page_status ) {
+			return 'Publish the booking page';
+		}
+		if ( 'estimated' === $state ) {
+			if ( $priced < self::TARGET ) {
+				return 'Find ' . ( self::TARGET - $priced ) . ' more compan' . ( 1 === self::TARGET - $priced ? 'y' : 'ies' ) . ' with prices';
+			}
+			if ( $contacted < $companies ) {
+				return 'Invite the companies to join';
+			}
+			return 'Wait for a company to join';
+		}
+		return '';
+	}
+
+	/** Note Google volume for airports: array( IATA => number ), or null to clear one. */
+	public static function save_volume( array $in ) {
+		$vol = (array) get_option( self::VOLUME, array() );
+		foreach ( $in as $iata => $n ) {
+			$iata = strtoupper( preg_replace( '/[^A-Za-z]/', '', (string) $iata ) );
+			if ( 3 !== strlen( $iata ) ) {
+				continue;
+			}
+			if ( null === $n || '' === $n ) {
+				unset( $vol[ $iata ] );
+			} else {
+				$vol[ $iata ] = max( 0, (int) $n );
+			}
+		}
+		update_option( self::VOLUME, $vol, false );
+		delete_transient( self::CACHE );
+		return array( 'saved' => count( $in ) );
+	}
+}
