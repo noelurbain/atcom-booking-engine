@@ -214,3 +214,9 @@ table.ops-p tr.ops-saved{background:#f0fdf4}
 .ops-p-flags .chip{font-size:10px;padding:1px 6px}
 table.ops-p select{min-width:150px;max-width:190px;font-size:13px;padding:6px 8px}
 table.ops-p select.ops-empty{border-color:#f59e0b;background:#fffbeb}
+
+/* Account closure */
+.atc-shell label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; }
+.atc-shell label.check input { margin-top: 3px; width: 20px; height: 20px; flex: 0 0 auto; }
+.atc-shell .stack { display: flex; flex-direction: column; gap: 14px; }
+.atc-shell [hidden] { display: none !important; }

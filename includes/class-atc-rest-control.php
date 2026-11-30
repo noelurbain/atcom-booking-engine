@@ -140,6 +140,13 @@ final class ATC_REST_Control {
 			'DELETE' => static fn() => current_user_can( 'atc_settings' ) ? rest_ensure_response( ATC_Demo::clear() ) : new WP_Error( 'atc_forbidden', 'Only admins.', array( 'status' => 403 ) ),
 		) );
 		self::route( '/operations', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Operations::day( $r->get_query_params() ) ) ) );
+		self::route(
+			'/providers/(?P<id>\\d+)/closure',
+			array(
+				'POST'   => static fn( WP_REST_Request $r ) => self::out( ATC_Closure::request( (int) $r['id'], self::body( $r ), 'team' ) ),
+				'DELETE' => static fn( WP_REST_Request $r ) => self::out( ATC_Closure::cancel( (int) $r['id'], 'team' ) ),
+			)
+		);
 		self::route( '/providers/(?P<id>\\d+)/bounced', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Today::mark_bounced( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/insights', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Insights::report( $r->get_query_params() ) ) ) );
 		self::route( '/insights/base', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? self::out( ATC_Insights::save_base( (int) ( self::body( $r )['base'] ?? 0 ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can change it.', array( 'status' => 403 ) ) ) );
@@ -420,6 +427,7 @@ final class ATC_REST_Control {
 							'place'     => ATC_Directory::list_info()[ $id ] ?? null,
 							'last_seen' => ATC_Partner::last_seen( $id ),
 							'blocks'    => ATC_Blocks::list( $id ),
+							'closure'   => ATC_Closure::state( $id ),
 						)
 					);
 				},

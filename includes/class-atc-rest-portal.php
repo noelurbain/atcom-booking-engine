@@ -66,6 +66,7 @@ final class ATC_REST_Portal {
 		}
 		return array(
 			'provider'      => array_intersect_key( $party, array_flip( array( 'id', 'name', 'legal_name', 'contact_name', 'email', 'phone', 'languages', 'website', 'about', 'country', 'min_notice_minutes', 'status', 'agreement_accepted_at', 'agreement_version' ) ) ),
+			'closure'       => ATC_Closure::state( $pid ),
 			'airport'       => $airport,
 			'airports'      => ATC_Partner::airports_overview( $pid ),
 			'tour'          => (object) ATC_Partner::tour( get_current_user_id() ),
@@ -240,6 +241,15 @@ final class ATC_REST_Portal {
 					$res = ATC_Partner::request_email_change( get_current_user_id(), (string) ( $b['email'] ?? '' ), (string) ( $b['current'] ?? '' ) );
 					return is_wp_error( $res ) ? $res : rest_ensure_response( self::me() );
 				},
+			)
+		);
+		// Close the account: at once with no rides left, otherwise after the last booked ride.
+		self::route(
+			'/account/close',
+			array(
+				'GET'    => static fn() => rest_ensure_response( ATC_Closure::state( self::pid() ) ),
+				'POST'   => static fn( WP_REST_Request $r ) => self::out( ATC_Closure::request( self::pid(), self::body( $r ), 'provider' ) ),
+				'DELETE' => static fn() => self::out( ATC_Closure::cancel( self::pid(), 'provider' ) ),
 			)
 		);
 

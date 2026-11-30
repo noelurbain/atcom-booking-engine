@@ -1959,8 +1959,57 @@
       } },
         h('h2', { text: 'Password' }),
         h('div', { class: 'grid2' }, field('Current password', cur), field('New password (at least 10 characters)', nw)),
-        h('div', { class: 'atc-actions' }, pBtn))
+        h('div', { class: 'atc-actions' }, pBtn)),
+      closeCard()
     ]);
+  }
+
+  /* Close the account: at once with no rides booked, otherwise after the last booked ride. */
+  function closeCard() {
+    var st = me.closure || {};
+    var c = st.closure;
+    function day(utc) { return utc ? new Date(utc.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+    function done(d, msg) { me.closure = d; toast(msg); clear(app); viewAccount(); }
+    if (c && c.state === 'closed') {
+      return h('section', { class: 'card pad' }, h('h2', { text: 'Account closed' }),
+        h('p', { text: 'Your account was closed on ' + day(c.closed_at) + '. Travelers can no longer book you and your directory profile is offline.' }),
+        h('p', { class: 'small atc-muted', text: 'Money we owe you is paid on the usual payout date. To come back, write to us.' }));
+    }
+    if (c && c.state === 'closing') {
+      var keep = h('button', { class: 'btn dark', type: 'button', text: 'Keep my account open', onclick: function () {
+        keep.disabled = true;
+        api('DELETE', '/account/close').then(function (d) { done(d, 'Your account stays open and travelers can book you again.'); }).catch(function (x) { keep.disabled = false; fail(x); });
+      } });
+      return h('section', { class: 'card pad' }, h('h2', { text: 'Your account is closing' }),
+        h('p', { class: 'chip orange', text: 'Travelers can no longer book you' }),
+        h('p', { text: st.upcoming ? 'You still have ' + st.upcoming + ' booked ride' + (st.upcoming === 1 ? '' : 's') + ', the last one on ' + day(st.last) + '. Please do them as booked, or hand back any you can’t do. Your account then closes by itself.' : 'Your account closes within the hour.' }),
+        h('div', { class: 'atc-actions' }, keep));
+    }
+    var reasons = st.reasons || {};
+    var why = h('select', { required: true }, [h('option', { value: '', text: 'Choose a reason' })].concat(Object.keys(reasons).map(function (k) { return h('option', { value: k, text: reasons[k] }); })));
+    var note = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Anything we could have done better? (optional)' });
+    var sure = h('input', { type: 'checkbox' });
+    var btn = h('button', { class: 'btn danger', type: 'submit', text: st.upcoming ? 'Stop new bookings and close' : 'Close my account' });
+    var box = h('form', { class: 'stack', hidden: true, onsubmit: function (e) {
+      e.preventDefault();
+      if (!why.value) { toast('Please choose a reason.', true); return; }
+      if (!sure.checked) { toast('Please tick the box to confirm.', true); return; }
+      btn.disabled = true;
+      api('POST', '/account/close', { reason: why.value, note: note.value }).then(function (d) {
+        done(d, d.closure && d.closure.state === 'closed' ? 'Your account is closed.' : 'Your listing is off. Your account closes after your last ride.');
+      }).catch(function (x) { btn.disabled = false; fail(x); });
+    } },
+      h('p', { text: st.upcoming
+        ? 'You have ' + st.upcoming + ' booked ride' + (st.upcoming === 1 ? '' : 's') + ' (the last on ' + day(st.last) + '). If you close now, travelers stop booking you at once, you do the rides already booked (or hand back any you can’t do), and your account closes by itself after the last one.'
+        : 'You have no booked rides, so your account closes at once: travelers can no longer book you and your directory profile goes offline.' }),
+      h('p', { class: 'small atc-muted', text: 'Money we owe you is paid on the usual payout date, and you can still sign in to see your statements.' }),
+      field('Why are you leaving?', why), field('Tell us more', note),
+      h('label', { class: 'check' }, sure, h('span', { text: ' I want to close the account of ' + ((me.provider && me.provider.name) || 'my company') + '.' })),
+      h('div', { class: 'atc-actions' }, btn));
+    var open = h('button', { class: 'btn', type: 'button', text: 'Close my account…', onclick: function () { box.hidden = false; open.hidden = true; } });
+    return h('section', { class: 'card pad' }, h('h2', { text: 'Close your account' }),
+      h('p', { class: 'small atc-muted', text: 'Stop working with Airport Transportation and take your listing offline.' }),
+      h('div', null, open), box);
   }
 
   /* ---------- Extras ---------- */

@@ -775,7 +775,7 @@ final class ATC_Catalog {
 			$data['payout_currency'] = in_array( $in['payout_currency'], array( 'USD', 'MXN', 'EUR' ), true ) ? $in['payout_currency'] : 'USD';
 		}
 		if ( isset( $in['status'] ) ) {
-			$data['status'] = in_array( $in['status'], array( 'pending', 'live', 'paused', 'suspended', 'archived' ), true ) ? $in['status'] : 'pending';
+			$data['status'] = in_array( $in['status'], array( 'pending', 'live', 'paused', 'suspended', 'closed', 'archived' ), true ) ? $in['status'] : 'pending';
 		}
 
 		$data['updated_at'] = self::now();

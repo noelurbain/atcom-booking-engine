@@ -3268,6 +3268,39 @@
     ]);
   }
 
+  /* Account closure: shown when it is under way or done; otherwise a small "Close for them" form. */
+  function closureCard(id, st) {
+    if (!st) return null;
+    var c = st.closure;
+    function day(utc) { return utc ? new Date(utc.replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+    var reasons = st.reasons || {};
+    if (c) {
+      var undo = h('button', { class: 'btn', type: 'button', text: c.state === 'closed' ? 'Reopen the account' : 'Cancel the closure', onclick: function () {
+        undo.disabled = true;
+        api('DELETE', '/providers/' + id + '/closure').then(function () { toast(c.state === 'closed' ? 'Reopened.' : 'Closure cancelled.'); viewProvider(id); }).catch(function (x) { undo.disabled = false; fail(x); });
+      } });
+      return h('section', { class: 'card pad' },
+        h('h2', { text: c.state === 'closed' ? 'Account closed' : 'Closing after the last ride' }),
+        h('p', null, h('span', { class: 'chip ' + (c.state === 'closed' ? 'red' : 'orange'), text: c.state === 'closed' ? 'Closed ' + day(c.closed_at) : 'Listing off · ' + st.upcoming + ' ride' + (st.upcoming === 1 ? '' : 's') + ' left, last ' + day(st.last) })),
+        h('p', null, 'Asked ' + day(c.asked_at) + (c.by === 'team' ? ' by our team' : ' in the portal') + '. Reason: ', h('strong', { text: reasons[c.reason] || c.reason })),
+        c.note ? h('p', { class: 'prewrap', text: '“' + c.note + '”' }) : null,
+        h('div', { class: 'atc-actions' }, undo));
+    }
+    var why = h('select', null, [h('option', { value: '', text: 'Reason they gave' })].concat(Object.keys(reasons).map(function (k) { return h('option', { value: k, text: reasons[k] }); })));
+    var note = h('input', { type: 'text', maxlength: 500, placeholder: 'Their words (optional)' });
+    var btn = h('button', { class: 'btn danger', type: 'submit', text: st.upcoming ? 'Stop bookings, close after last ride' : 'Close now' });
+    var box = h('form', { hidden: true, onsubmit: function (e) {
+      e.preventDefault();
+      if (!why.value) { toast('Choose the reason.', true); return; }
+      btn.disabled = true;
+      api('POST', '/providers/' + id + '/closure', { reason: why.value, note: note.value }).then(function () { toast('Done. They get an email.'); viewProvider(id); }).catch(function (x) { btn.disabled = false; fail(x); });
+    } }, h('div', { class: 'grid2' }, field('Reason', why), field('Note', note)),
+      h('p', { class: 'small atc-muted', text: st.upcoming ? st.upcoming + ' ride(s) still booked: the listing goes off now and the account closes by itself after the last one.' : 'No rides booked: closes at once and unpublishes their directory profile.' }),
+      h('div', { class: 'atc-actions' }, btn));
+    var open = h('button', { class: 'btn', type: 'button', text: 'Close their account…', onclick: function () { box.hidden = false; open.hidden = true; } });
+    return h('section', { class: 'card pad' }, h('div', { class: 'row-flat' }, h('h2', { text: 'Close the account' }), open), box);
+  }
+
   function viewProvider(id) {
     clear(app);
     add(app, h('p', { class: 'atc-muted', text: 'Loading…' }));
@@ -3286,7 +3319,7 @@
         min_notice: h('input', { type: 'number', min: 0, step: 1, value: p.min_notice_minutes === null ? '' : p.min_notice_minutes / 60, placeholder: '24' }),
         payout_method: h('select', null, ['manual', 'wise', 'bank', 'stripe'].map(function (m) { return h('option', { value: m, selected: p.payout_method === m, text: { manual: 'Manual', wise: 'Wise', bank: 'Bank transfer', stripe: 'Stripe Connect' }[m] }); })),
         payout_currency: h('select', null, ['MXN', 'USD', 'EUR'].map(function (c) { return h('option', { value: c, selected: p.payout_currency === c, text: c }); })),
-        status: h('select', null, ['pending', 'live', 'paused', 'suspended', 'archived'].map(function (s) { return h('option', { value: s, selected: p.status === s, text: s.charAt(0).toUpperCase() + s.slice(1) }); }))
+        status: h('select', null, ['pending', 'live', 'paused', 'suspended', 'closed', 'archived'].map(function (s) { return h('option', { value: s, selected: p.status === s, text: s.charAt(0).toUpperCase() + s.slice(1) }); }))
       };
       var saveBtn = h('button', { class: 'btn dark', type: 'submit', text: 'Save provider' });
       var form = h('form', { class: 'card pad', onsubmit: function (e) {
@@ -3312,6 +3345,7 @@
       var about = p.about ? h('section', { class: 'card pad' }, h('h2', { text: 'About the company (from sign-up)' }), h('p', { class: 'prewrap', text: p.about })) : null;
       var priceWrap = h('div', null, h('h2', { class: 'pe-title', text: 'Prices' }), h('div', { class: 'pe-root', id: 'atc-prices' }));
       var sections = [
+        ['closure', 'Closure', closureCard(id, d.closure)],
         ['summary', 'Summary', summaryCard(id, d)],
         ['directory', 'Directory', directoryCard(id)],
         ['about', 'About', about],
