@@ -73,7 +73,7 @@ final class ATC_Demo {
 			if ( '' !== $un ) {
 				if ( ! isset( $units[ $un ] ) ) {
 					$vt = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT vehicle_type_id FROM ' . self::t( 'services' ) . ' WHERE id = %d', $svc ) ); // phpcs:ignore
-					$wpdb->insert( self::t( 'vehicles' ), array( 'party_id' => self::PARTY, 'vehicle_type_id' => $vt, 'make_model' => 'Unit', 'plate' => $un, 'status' => 'demo' ) );
+					$wpdb->insert( self::t( 'vehicles' ), array( 'party_id' => self::PARTY, 'vehicle_type_id' => $vt, 'make_model' => $un, 'plate' => null, 'status' => 'demo' ) );
 					$units[ $un ] = (int) $wpdb->insert_id;
 				}
 				$vid = $units[ $un ];
@@ -110,8 +110,19 @@ final class ATC_Demo {
 			$arr     = 'arrival' === $r['kind'];
 			$airport = 'Cancún International Airport';
 			$fl      = trim( (string) $r['flight'] );
-			$fnum    = preg_match( '/([A-Z0-9]{2}\s?\d{2,4})\s*$/i', $fl, $m ) ? strtoupper( str_replace( ' ', '', $m[1] ) ) : '';
-			$fair    = trim( $fnum ? preg_replace( '/\s*' . preg_quote( $m[1], '/' ) . '\s*$/i', '', $fl ) : $fl );
+			// "Air Canada 1811" → Air Canada + 1811; "United UA1196" → United + UA1196; "Jetblue B6 771" → Jetblue + B6771.
+			$fnum = '';
+			$fair = $fl;
+			if ( preg_match( '/^(.*?)\s+([A-Z0-9]{2})\s?(\d{1,4})$/i', $fl, $m ) && preg_match( '/\d|^[A-Z]{2}$/', $m[2] ) && ! preg_match( '/^[a-z]+$/', $m[2] ) ) {
+				$fair = trim( $m[1] );
+				$fnum = strtoupper( $m[2] ) . $m[3];
+			} elseif ( preg_match( '/^(.*?)\s*([A-Z]{2})(\d{1,4})$/', $fl, $m ) && '' !== trim( $m[1] ) ) {
+				$fair = trim( $m[1] );
+				$fnum = $m[2] . $m[3];
+			} elseif ( preg_match( '/^(.*?)\s+(\d{1,4})$/', $fl, $m ) ) {
+				$fair = trim( $m[1] );
+				$fnum = $m[2];
+			}
 			$wpdb->insert(
 				self::t( 'booking_legs' ),
 				array(
