@@ -338,7 +338,7 @@ tr.click:hover td{background:#FBFAF7}
 /* Coverage (mobile first: one card per airport, a compact row on wide screens) */
 .cov-tools{display:flex;flex-direction:column;gap:10px;margin:12px 0}
 .cov-q{width:100%;max-width:420px}
-.cov-pills{display:flex;flex-wrap:wrap;gap:6px}
+.cov-pills{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
 .cov-list{display:flex;flex-direction:column;gap:10px}
 .cov-row{display:grid;gap:10px;padding:14px}
 .cov-id{display:flex;gap:12px;align-items:center}
