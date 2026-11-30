@@ -38,8 +38,42 @@ final class ATC_Partner {
 		return $id ? (int) $id : null;
 	}
 
+	const VIEW_META = 'atc_view_provider';
+
 	public static function current_party_id(): ?int {
-		return current_user_can( 'atc_provider_portal' ) ? self::party_id_for_user( get_current_user_id() ) : null;
+		if ( current_user_can( 'atc_provider_portal' ) ) {
+			return self::party_id_for_user( get_current_user_id() );
+		}
+		return self::viewing_id();
+	}
+
+	/** Our team working in a provider's portal (Control → provider → Open their portal), for 8 hours. */
+	public static function viewing_id(): ?int {
+		if ( ! is_user_logged_in() || ! current_user_can( 'atc_manage' ) ) {
+			return null;
+		}
+		$v = (string) get_user_meta( get_current_user_id(), self::VIEW_META, true );
+		if ( false === strpos( $v, '|' ) ) {
+			return null;
+		}
+		list( $id, $until ) = array_map( 'intval', explode( '|', $v ) );
+		if ( $until < time() ) {
+			return null;
+		}
+		$p = $id ? ATC_Catalog::party( $id ) : null;
+		return $p && 'provider' === $p['type'] ? $id : null;
+	}
+
+	/** Start (or with 0, stop) working in a provider's portal. Team only. */
+	public static function set_viewing( int $id ): void {
+		if ( ! current_user_can( 'atc_manage' ) ) {
+			return;
+		}
+		if ( $id ) {
+			update_user_meta( get_current_user_id(), self::VIEW_META, $id . '|' . ( time() + 8 * HOUR_IN_SECONDS ) );
+		} else {
+			delete_user_meta( get_current_user_id(), self::VIEW_META );
+		}
 	}
 
 	/* ---------- Sign-up ---------- */

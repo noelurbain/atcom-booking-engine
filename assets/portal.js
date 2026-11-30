@@ -191,6 +191,7 @@
     var live = me.provider.status === 'live';
     add(side, navLink('', live ? 'Overview' : 'Start here'));
     add(side, navLink('bookings', 'Bookings'));
+    add(side, navLink('operations', 'Operations'));
     add(side, h('div', { class: 'side-h', 'data-nav': 'steps' }, h('span', { text: 'Set up, step by step' }),
       SETUP.map(function (v, i) { return navLink(v[0], v[1], { num: String(i + 1), st: me.steps[v[0]] }); })));
     add(side, h('div', { class: 'side-h' }, h('span', { text: 'More' })));
@@ -207,7 +208,7 @@
     clear(app);
     if (p.indexOf('bookings/') === 0) return viewTrip(p.split('/')[1]);
     if (p.indexOf('tickets/') === 0) return viewTicket(parseInt(p.split('/')[1], 10));
-    var views = { '': viewSetup, company: viewCompany, vehicles: viewVehicles, coverage: viewCoverage, prices: viewPrices, meeting: viewMeeting, bookings: viewTrips,
+    var views = { '': viewSetup, company: viewCompany, vehicles: viewVehicles, coverage: viewCoverage, prices: viewPrices, meeting: viewMeeting, bookings: viewTrips, operations: viewOps,
        documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability };
     var key = views[p] ? p : '';
     views[key]();
@@ -516,6 +517,139 @@
         a.download = 'bookings-' + tripFilter + '.csv'; document.body.appendChild(a); a.click(); a.remove();
       }).catch(fail).then(function () { csv.disabled = false; });
     });
+    load();
+  }
+
+  /* ---------- Operations: one day of rides, give each a driver and a unit ---------- */
+
+  var opsDate = '';
+  function viewOps() {
+    add(app, head('Operations', 'Every ride of the day, in the airport’s local time. Pick the driver and the unit for each ride: it saves right away and the traveler sees who is coming. Drivers and units you add are kept for next time.'));
+    var dateIn = h('input', { type: 'date', 'aria-label': 'Day', style: 'width:auto' });
+    var find = h('input', { type: 'search', placeholder: 'Find a traveler, hotel or reference', 'aria-label': 'Find', style: 'max-width:260px' });
+    var onlyFree = h('label', { class: 'small' }, h('input', { type: 'checkbox' }), ' Only rides without a driver');
+    var sum = h('div', { class: 'atc-actions', style: 'gap:8px;align-items:center' });
+    var addBox = h('div');
+    var body = h('section', { class: 'card' }, h('p', { class: 'atc-muted', style: 'padding:18px', text: 'Loading…' }));
+    var d = null;
+    function btn(t, fn) { return h('button', { type: 'button', class: 'btn', text: t, onclick: fn }); }
+    add(app, [h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' },
+      btn('◀', function () { if (d) { opsDate = d.prev; load(); } }), btn('Today', function () { opsDate = ''; load(); }),
+      btn('Tomorrow', function () { opsDate = 'tomorrow'; load(); }), dateIn, btn('▶', function () { if (d) { opsDate = d.next; load(); } }), find, onlyFree), sum, addBox, body]);
+    dateIn.onchange = function () { if (dateIn.value) { opsDate = dateIn.value; load(); } };
+    var ft; find.oninput = function () { clearTimeout(ft); ft = setTimeout(draw, 200); };
+    onlyFree.querySelector('input').onchange = draw;
+    var STATUS = { 'new': ['red', 'To confirm'], seen: ['red', 'To confirm'], accepted: ['green', 'Confirmed'], completed: ['grey', 'Done'], cancelled: ['grey', 'Cancelled'] };
+
+    function load() {
+      api('GET', '/operations?date=' + encodeURIComponent(opsDate)).then(function (x) { d = x; opsDate = d.date; dateIn.value = d.date; draw(); }).catch(fail);
+    }
+    function save(r, driver, unit, row) {
+      return api('POST', '/legs/' + r.leg_id + '/assign', { driver_id: driver || '', vehicle_id: unit || '' }).then(function () {
+        r.driver_id = +driver || 0; r.vehicle_id = +unit || 0; if (r.status === 'new' || r.status === 'seen') r.status = 'accepted';
+        if (row) row.classList.add('ops-saved');
+        toast('Saved for ' + r.time + ' · ' + r.traveler + '.'); refreshMe(); drawSum();
+      }).catch(fail);
+    }
+    // The pickers: saved drivers / units, plus "Add a new one…" which opens a small form and keeps it.
+    function driverSel(r, row) {
+      var s = h('select', { 'aria-label': 'Driver for ' + r.traveler, class: r.driver_id ? '' : 'ops-empty' },
+        h('option', { value: '', text: 'Choose a driver' }),
+        d.drivers.map(function (x) { return h('option', { value: x.id, selected: x.id === r.driver_id, text: x.name }); }),
+        h('option', { value: 'new', text: '+ Add a new driver…' }));
+      s.onchange = function () {
+        if (s.value === 'new') { s.value = r.driver_id || ''; newDriver(r); return; }
+        s.className = s.value ? '' : 'ops-empty'; save(r, s.value, r.vehicle_id, row);
+      };
+      return s;
+    }
+    function unitSel(r, row) {
+      var s = h('select', { 'aria-label': 'Unit for ' + r.traveler, class: r.vehicle_id ? '' : 'ops-empty' },
+        h('option', { value: '', text: 'Choose a unit' }),
+        d.vehicles.map(function (x) { return h('option', { value: x.id, selected: x.id === r.vehicle_id, text: x.label + (x.type ? ' (' + x.type + ')' : '') }); }),
+        h('option', { value: 'new', text: '+ Add a new unit…' }));
+      s.onchange = function () {
+        if (s.value === 'new') { s.value = r.vehicle_id || ''; newUnit(r); return; }
+        s.className = s.value ? '' : 'ops-empty'; save(r, r.driver_id, s.value, row);
+      };
+      return s;
+    }
+    function form(title, fields, okText, ok) {
+      clear(addBox);
+      var err = h('p', { class: 'small', style: 'color:#b91c1c;margin:0' });
+      var go = h('button', { type: 'button', class: 'btn dark', text: okText });
+      go.onclick = function () { go.disabled = true; err.textContent = ''; ok().catch(function (e) { err.textContent = e.message || String(e); go.disabled = false; }); };
+      add(addBox, h('section', { class: 'card pad', style: 'gap:10px;border:2px solid #f59e0b' }, h('strong', { text: title }), h('div', { class: 'grid2' }, fields), err,
+        h('div', { class: 'atc-actions' }, go, h('button', { type: 'button', class: 'link', text: 'Cancel', onclick: function () { clear(addBox); } }))));
+      var first = addBox.querySelector('input'); if (first) first.focus();
+      addBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    function newDriver(r) {
+      var n = h('input', { type: 'text', placeholder: 'Driver’s name' }), p = h('input', { type: 'tel', placeholder: 'Mobile (optional)' });
+      form('New driver for ' + r.time + ' · ' + r.traveler, [field('Name', n), field('Mobile', p)], 'Save driver and assign', function () {
+        return api('POST', '/drivers', { name: n.value, phone: p.value }).then(function (res) {
+          d.drivers = res.drivers.map(function (x) { return { id: x.id, name: x.name, phone: x.phone }; });
+          clear(addBox); return save(r, res.id, r.vehicle_id).then(draw);
+        });
+      });
+    }
+    function newUnit(r) {
+      var n = h('input', { type: 'text', placeholder: 'e.g. CT 501 or Toyota Hiace' }), p = h('input', { type: 'text', placeholder: 'Plate (optional)' });
+      var t = h('select', null, d.vehicle_types.map(function (x) { return h('option', { value: x.id, selected: x.name === r.vehicle, text: x.name }); }));
+      form('New unit for ' + r.time + ' · ' + r.traveler, [field('Unit number or model', n), field('Plate', p), field('Category', t)], 'Save unit and assign', function () {
+        return api('POST', '/units', { name: n.value, plate: p.value, vehicle_type_id: t.value }).then(function (res) {
+          d.vehicles = res.vehicles; clear(addBox); return save(r, r.driver_id, res.id).then(draw);
+        });
+      });
+    }
+    function drawSum() {
+      var rows = d.rows.filter(function (r) { return r.status !== 'cancelled'; });
+      var free = rows.filter(function (r) { return !r.driver_id; }).length;
+      var noUnit = rows.filter(function (r) { return !r.vehicle_id; }).length;
+      var toConfirm = rows.filter(function (r) { return r.status === 'new' || r.status === 'seen'; }).length;
+      clear(sum);
+      add(sum, [h('strong', { text: d.label + (d.date === d.today ? ' (today)' : '') }),
+        h('span', { class: 'chip blue', text: rows.length + ' ride' + (rows.length === 1 ? '' : 's') }),
+        h('span', { class: 'chip blue', text: d.totals.pax + ' pax' }),
+        toConfirm ? h('span', { class: 'chip red', text: toConfirm + ' to confirm' }) : null,
+        free ? h('span', { class: 'chip orange', text: free + ' without driver' }) : h('span', { class: 'chip green', text: 'Every ride has a driver' }),
+        noUnit ? h('span', { class: 'chip orange', text: noUnit + ' without unit' }) : null,
+        h('span', { class: 'small atc-muted', text: 'You get ' + money(d.totals.net) })]);
+    }
+    function draw() {
+      if (!d) return;
+      drawSum();
+      var q = find.value.trim().toLowerCase(), only = onlyFree.querySelector('input').checked;
+      var rows = d.rows.filter(function (r) {
+        if (only && (r.driver_id || r.status === 'cancelled')) return false;
+        return !q || [r.number, r.traveler, r.from, r.to, r.flight, r.phone].join(' ').toLowerCase().indexOf(q) >= 0;
+      });
+      clear(body);
+      if (!rows.length) { add(body, h('p', { class: 'atc-muted', style: 'padding:18px', text: d.rows.length ? 'No ride matches.' : 'No rides on this day.' })); return; }
+      add(body, h('div', { class: 'scroll' }, h('table', { class: 'ops-p' },
+        h('thead', null, h('tr', null, ['Time', 'Ride', 'From', 'Traveler', 'Pax', 'To', 'Notes', 'Driver', 'Unit', 'Status', 'Reservation'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+        h('tbody', null, rows.map(function (r) {
+          var s = STATUS[r.status] || ['grey', r.status];
+          var flight = r.flight ? h('div', { class: 'ops-p-fl', text: '✈ ' + r.flight + (r.flight_at ? (r.kind === 'Departure' ? ' · departs ' : ' · lands ') + r.flight_at : '') }) : null;
+          var notes = [r.notes, r.extras.length ? 'Extras: ' + r.extras.join(', ') : ''].filter(Boolean).join(' · ');
+          var clip = function (t) { var c = h('div', { class: 'ops-p-clip', title: t, text: t }); c.onclick = function () { c.classList.toggle('open'); }; return c; };
+          var tr = h('tr', { class: 'st-' + r.status });
+          add(tr, [
+            h('td', null, h('strong', { class: 'ops-p-time', text: r.time })),
+            h('td', null, h('strong', { text: r.kind }), h('div', { class: 'small atc-muted', text: r.trip + (r.vehicle ? ' · ' + r.vehicle : '') })),
+            h('td', { class: 'ops-p-place' }, r.kind !== 'Departure' ? flight : null, clip(r.from)),
+            h('td', null, h('strong', { text: r.traveler }), r.phone ? h('div', { class: 'small' }, h('a', { href: 'tel:' + r.phone.replace(/[^+\d]/g, ''), text: r.phone })) : null),
+            h('td', { text: r.pax + (r.children ? ' (' + r.children + ' ch)' : '') + (r.bags ? ' · ' + r.bags + ' bags' : '') }),
+            h('td', { class: 'ops-p-place' }, r.kind === 'Departure' ? flight : null, clip(r.to)),
+            h('td', { class: 'ops-p-notes small' }, notes ? clip(notes) : h('span', { class: 'atc-muted', text: '–' }),
+              r.flags.length ? h('div', { class: 'ops-p-flags' }, r.flags.map(function (f) { return h('span', { class: 'chip ' + f.tone, text: f.text }); })) : null),
+            h('td', null, r.status === 'cancelled' || r.status === 'completed' ? h('span', { text: r.driver || '–' }) : driverSel(r, tr)),
+            h('td', null, r.status === 'cancelled' || r.status === 'completed' ? h('span', { text: r.unit || '–' }) : unitSel(r, tr)),
+            h('td', null, h('span', { class: 'chip ' + s[0], text: s[1] })),
+            h('td', null, h('a', { class: 'strong', href: C.base + 'bookings/' + r.number + '/', target: '_blank', rel: 'noopener', text: r.number }))]);
+          return tr;
+        })))));
+    }
     load();
   }
 

@@ -258,6 +258,8 @@ final class ATC_Operations {
 				'party_id'  => (int) $r['party_id'],
 				'provider'  => (string) ( $r['provider'] ?: '' ),
 				'pphone'    => (string) $r['pphone'],
+				'driver_id' => (int) $r['driver_id'],
+				'vehicle_id'=> (int) $r['vehicle_id'],
 				'driver'    => trim( (string) $r['driver'] . ( $r['dphone'] ? ' · ' . $r['dphone'] : '' ) ),
 				'unit'      => trim( (string) $r['make_model'] . ( $r['plate'] ? ' · ' . $r['plate'] : '' ) ),
 				'status'    => $state,
@@ -310,5 +312,58 @@ final class ATC_Operations {
 				'flags'      => $flags,
 			),
 		);
+	}
+
+	/**
+	 * The provider portal's day view: the same rides, only this provider's, without what the traveler paid,
+	 * affiliates or our own flags. Comes with the provider's saved drivers and units so each ride can get one.
+	 */
+	public static function provider_day( int $pid, array $q ): array {
+		$d = self::day( array( 'date' => (string) ( $q['date'] ?? '' ), 'provider' => $pid, 'cancelled' => ! empty( $q['cancelled'] ) ) );
+		$keep = array( 'no_flight', 'child_seat', 'last_minute' );
+		foreach ( $d['rows'] as &$r ) {
+			unset( $r['retail'], $r['affiliate'], $r['channel'], $r['email'], $r['paid'], $r['legacy'], $r['provider'], $r['pphone'], $r['party_id'] );
+			$r['flags'] = array_values( array_filter( $r['flags'], static fn( $f ) => in_array( $f['key'], $keep, true ) ) );
+		}
+		unset( $r );
+		$t = $d['totals'];
+		$d['totals'] = array(
+			'rides'      => $t['rides'],
+			'pax'        => $t['pax'],
+			'net'        => $t['net'],
+			'new'        => $t['new'] + $t['seen'],
+			'accepted'   => $t['accepted'],
+			'completed'  => $t['completed'],
+			'no_driver'  => count( array_filter( $d['rows'], static fn( $r ) => ! $r['driver_id'] && 'cancelled' !== $r['status'] ) ),
+		);
+		unset( $d['parties'] );
+		$d['drivers']       = self::drivers( $pid );
+		$d['vehicles']      = self::units( $pid );
+		$d['vehicle_types'] = array_map( static fn( $v ) => array( 'id' => (int) $v['id'], 'name' => $v['name'] ), ATC_Catalog::vehicle_types() );
+		return $d;
+	}
+
+	/** Every saved driver of the provider (most used first), for the picker. */
+	public static function drivers( int $pid ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT d.id, d.name, d.phone, (SELECT COUNT(*) FROM ' . self::t( 'booking_legs' ) . ' l WHERE l.driver_id = d.id) used FROM ' . self::t( 'drivers' ) . " d WHERE d.party_id = %d AND d.status IN ('active','demo') ORDER BY used DESC, d.name", $pid ), ARRAY_A ); // phpcs:ignore
+		return array_map( static fn( $r ) => array( 'id' => (int) $r['id'], 'name' => (string) $r['name'], 'phone' => (string) $r['phone'] ), $rows );
+	}
+
+	/** Every saved unit (car) of the provider, for the picker. */
+	public static function units( int $pid ): array {
+		return array_map(
+			static fn( $v ) => array( 'id' => (int) $v['id'], 'label' => trim( $v['make_model'] . ( $v['plate'] ? ' · ' . $v['plate'] : '' ) ), 'type' => (string) $v['vehicle_type'] ),
+			ATC_Catalog::vehicles( $pid )
+		);
+	}
+
+	/** Add a unit from the day view (a unit number or a make and model, a plate, a category); saved for next time. */
+	public static function add_unit( int $pid, array $in ) {
+		$res = ATC_Catalog::save_vehicle( $pid, array( 'make_model' => $in['name'] ?? '', 'plate' => $in['plate'] ?? '', 'vehicle_type_id' => $in['vehicle_type_id'] ?? 0 ) );
+		if ( is_wp_error( $res ) ) {
+			return new WP_Error( 'atc_vehicle', 'Give the unit a name or number and pick its category.', array( 'status' => 400 ) );
+		}
+		return array( 'id' => (int) $res['id'], 'vehicles' => self::units( $pid ) );
 	}
 }

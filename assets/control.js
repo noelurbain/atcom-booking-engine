@@ -3335,6 +3335,7 @@
         h('a', { class: 'back', href: C.base + 'providers/', 'data-go': 'providers', text: '← Providers' }),
         h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: p.name }), h('p', { class: 'atc-muted', text: 'Provider since ' + (p.created_at || '').slice(0, 10) + (p.contact_name ? ' · ' + p.contact_name : '') })),
           h('div', { class: 'atc-actions' }, statusChip(p.status),
+            h('a', { class: 'btn', href: '/portal/operations/?view_provider=' + id, target: '_blank', rel: 'noopener', text: 'Open their portal ↗' }),
             p.status !== 'live' ? h('button', { class: 'btn dark', type: 'button', onclick: function () {
               var notReady = ['company', 'vehicles', 'coverage', 'prices'].filter(function (k) { return d.steps[k] && d.steps[k].state !== 'done'; }).map(function (k) { return d.steps[k].name + ' (' + d.steps[k].label + ')'; });
               if (!confirm((notReady.length ? 'Not finished yet: ' + notReady.join(', ') + '.\n\n' : '') + 'Set ' + p.name + ' live? Their offered vehicle categories become bookable and they get an email.')) return;

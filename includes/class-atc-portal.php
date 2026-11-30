@@ -141,10 +141,24 @@ final class ATC_Portal {
 			self::frame_close();
 			exit;
 		}
+		// Our team: work in a provider's portal (e.g. our own companies). ?view_provider=0 stops.
+		if ( current_user_can( 'atc_manage' ) && isset( $_GET['view_provider'] ) ) {
+			$pid = (int) $_GET['view_provider'];
+			ATC_Partner::set_viewing( $pid );
+			if ( $pid ) {
+				ATC_Affiliates::set_viewing( 0 );
+			}
+			$to = $pid ? strtok( home_url( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/portal/' ), '?' ) : home_url( '/control/providers/' );
+			wp_safe_redirect( $to );
+			exit;
+		}
 		// Our team: open an affiliate's panel to see it as they do (view only). ?view_affiliate=0 stops.
 		if ( current_user_can( 'atc_manage' ) && isset( $_GET['view_affiliate'] ) ) {
 			$vid = (int) $_GET['view_affiliate'];
 			ATC_Affiliates::set_viewing( $vid );
+			if ( $vid ) {
+				ATC_Partner::set_viewing( 0 );
+			}
 			wp_safe_redirect( $vid ? home_url( '/portal/' ) : home_url( '/control/affiliates/' ) );
 			exit;
 		}
@@ -495,6 +509,11 @@ final class ATC_Portal {
 		);
 		$js = ATC_URL . 'assets/portal.js?v=' . rawurlencode( ATC_VERSION );
 		self::frame_open( 'Provider portal', 'Provider portal' );
+		$vp = ATC_Partner::viewing_id();
+		if ( $vp && ! current_user_can( 'atc_provider_portal' ) ) {
+			$vpp = ATC_Catalog::party( $vp );
+			echo '<div style="background:#fef3c7;border-bottom:1px solid #f59e0b;padding:8px 16px;font-size:14px;text-align:center">Our team, working in the portal of <strong>' . esc_html( (string) ( $vpp['name'] ?? '' ) ) . '</strong>. What you save here is saved for them. <a href="' . esc_url( home_url( '/portal/?view_provider=0' ) ) . '">Stop</a></div>';
+		}
 		echo '<div class="atc-wrap atc-shell"><nav id="atc-side" class="atc-side" aria-label="Provider menu"></nav><main id="atc-app" class="atc-main" aria-live="polite"><p class="atc-muted">Loading…</p></main></div><div id="atc-toast" role="status" aria-live="polite"></div>';
 		self::seen();
 		ATC_Chat::partner( 'provider', (int) ATC_Partner::current_party_id() );

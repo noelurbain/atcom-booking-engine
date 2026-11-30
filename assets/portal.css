@@ -196,3 +196,21 @@ h2.section{margin:8px 0 0;font-size:18px}
 @media (max-width:900px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cap-warn{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:#FFF4E5;border:1px solid #FAD7A8;font-size:13px;font-weight:600;color:#5A3303}
 .cap-warn[hidden]{display:none}
+/* Operations (day view) */
+table.ops-p{width:100%;border-collapse:collapse;font-size:13px;min-width:1100px}
+table.ops-p th{position:sticky;top:0;background:#FAF8F4;text-align:left;color:#55575D;font-size:12px;padding:8px 10px;white-space:nowrap}
+table.ops-p td{padding:8px 10px;border-top:1px solid #F0ECE5;vertical-align:top}
+table.ops-p tr.st-new td:first-child,table.ops-p tr.st-seen td:first-child{box-shadow:inset 4px 0 0 #dc2626}
+table.ops-p tr.st-accepted td:first-child{box-shadow:inset 4px 0 0 #16a34a}
+table.ops-p tr.st-cancelled{opacity:.55}
+table.ops-p tr.ops-saved{background:#f0fdf4}
+.ops-p-time{font-size:16px}
+.ops-p-place{width:190px;min-width:160px}
+.ops-p-notes{width:240px;min-width:200px}
+.ops-p-fl{font-weight:600;font-size:12px;margin-bottom:2px;white-space:nowrap}
+.ops-p-clip{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;cursor:pointer}
+.ops-p-clip.open{display:block;-webkit-line-clamp:unset}
+.ops-p-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.ops-p-flags .chip{font-size:10px;padding:1px 6px}
+table.ops-p select{min-width:150px;max-width:190px;font-size:13px;padding:6px 8px}
+table.ops-p select.ops-empty{border-color:#f59e0b;background:#fffbeb}
