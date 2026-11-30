@@ -107,7 +107,9 @@ final class ATC_Companies {
 		$order = array( 'joined' => 0, 'signing_up' => 1, 'quoted' => 2, 'asked' => 3, 'invited' => 4, 'found' => 5 );
 		usort( $rows, static fn( $a, $b ) => $order[ $a['state'] ] <=> $order[ $b['state'] ] ?: strcasecmp( $a['name'], $b['name'] ) );
 		$est = ATC_Estimates::list( $airport_id );
-		return array( 'companies' => $rows, 'zones' => $est['zones'], 'vehicles' => $est['vehicles'], 'suggested' => self::suggested( $rows ) );
+		// A company can work at several airports: only its prices for this airport's destinations count here.
+		$here = array_map( 'intval', array_column( ATC_Catalog::zones( $airport_id ), 'id' ) );
+		return array( 'companies' => $rows, 'zones' => $est['zones'], 'vehicles' => $est['vehicles'], 'suggested' => self::suggested( $rows, $here ) );
 	}
 
 	/** Link a directory profile to an airport (so it shows here and gets the price requests). */
@@ -158,10 +160,13 @@ final class ATC_Companies {
 	}
 
 	/** Median price per destination and vehicle across the companies (one way, and round trip when they give one). */
-	private static function suggested( array $companies ): array {
+	private static function suggested( array $companies, array $zone_ids = array() ): array {
 		$cells = array();
 		foreach ( $companies as $c ) {
 			foreach ( $c['prices']['rows'] as $r ) {
+				if ( $zone_ids && ! in_array( (int) $r['zone_id'], $zone_ids, true ) ) {
+					continue;
+				}
 				$k = $r['zone_id'] . ':' . $r['vehicle'];
 				$cells[ $k ]['zone_id']  = (int) $r['zone_id'];
 				$cells[ $k ]['vehicle']  = (int) $r['vehicle'];
