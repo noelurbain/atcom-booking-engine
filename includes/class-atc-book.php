@@ -313,7 +313,7 @@ final class ATC_Book {
 	private static function trust(): string {
 		$tick = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>';
 		$free = (int) ATC_Settings::get( 'free_cancel_hours' );
-		return '<div class="ab-trust"><span>' . $tick . 'Price per vehicle, all taxes included</span><span>' . $tick . 'Free cancellation up to ' . $free . ' h before pickup</span><span>' . $tick . 'Change your flight in Manage booking</span></div>';
+		return '<div class="ab-trust"><span>' . $tick . 'Fixed total price, all taxes included</span><span>' . $tick . 'Free cancellation up to ' . $free . ' h before pickup</span><span>' . $tick . 'Change your flight in Manage booking</span></div>';
 	}
 
 	/** "★ 4.8 (23 reviews)", accessible. */
