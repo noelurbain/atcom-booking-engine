@@ -133,6 +133,60 @@ final class ATC_Companies {
 		return $out;
 	}
 
+	/**
+	 * Control → Local companies: every company we linked to an airport (coverage batches and by hand),
+	 * across all airports, with where we are with each; plus the platforms kept as price reference.
+	 */
+	public static function all(): array {
+		global $wpdb;
+		$metas = $wpdb->get_results( $wpdb->prepare( "SELECT m.post_id, m.meta_value, p.post_status FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type = %s WHERE m.meta_key = %s AND m.meta_value <> ''", ATC_Directory::PT, self::AIRPORT ), ARRAY_A ); // phpcs:ignore
+		$airports = array();
+		foreach ( $metas as $m ) {
+			foreach ( array_filter( array_map( 'intval', explode( ',', (string) $m['meta_value'] ) ) ) as $aid ) {
+				$airports[ $aid ] = true;
+			}
+		}
+		$rows = array();
+		$refs = array();
+		foreach ( array_keys( $airports ) as $aid ) {
+			$a = ATC_Catalog::airport( $aid );
+			if ( ! $a ) {
+				continue;
+			}
+			$label = trim( (string) $a['iata'] . ' · ' . (string) ( $a['city'] ?: $a['name'] ) );
+			foreach ( self::list( $aid )['companies'] as $c ) {
+				if ( ! isset( $rows[ $c['id'] ] ) ) {
+					$rows[ $c['id'] ] = array(
+						'id'       => (int) $c['id'],
+						'name'     => $c['name'],
+						'url'      => $c['url'],
+						'edit'     => admin_url( 'post.php?post=' . (int) $c['id'] . '&action=edit' ),
+						'location' => $c['location'],
+						'email'    => $c['contact']['email'],
+						'phone'    => $c['contact']['phone'] ?: $c['contact']['whatsapp'],
+						'website'  => $c['contact']['website'],
+						'state'    => $c['state'],
+						'invited'  => $c['invited'],
+						'prices'   => 0,
+						'airports' => array(),
+						'added'    => substr( (string) get_post_field( 'post_date', (int) $c['id'] ), 0, 10 ),
+					);
+				}
+				$here = array_map( 'intval', array_column( ATC_Catalog::zones( $aid ), 'id' ) );
+				$rows[ $c['id'] ]['prices'] += count( array_filter( $c['prices']['rows'], static fn( $r ) => in_array( (int) $r['zone_id'], $here, true ) ) );
+				$rows[ $c['id'] ]['airports'][] = array( 'id' => $aid, 'label' => $label );
+			}
+			foreach ( self::references( $aid ) as $r ) {
+				$refs[ $r['name'] ]['name']       = $r['name'];
+				$refs[ $r['name'] ]['airports'][] = $label;
+				$refs[ $r['name'] ]['prices']     = ( $refs[ $r['name'] ]['prices'] ?? 0 ) + count( $r['prices']['rows'] );
+			}
+		}
+		$rows = array_values( $rows );
+		usort( $rows, static fn( $a, $b ) => strcmp( $b['added'], $a['added'] ) ?: strcasecmp( $a['name'], $b['name'] ) );
+		return array( 'rows' => $rows, 'platforms' => array_values( $refs ) );
+	}
+
 	/** Mark profiles as price reference only (platforms): drafted, kept out of the lists, prices still counted. */
 	public static function set_reference( array $ids, bool $on = true ): array {
 		$done = array();

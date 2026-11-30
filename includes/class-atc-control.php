@@ -171,6 +171,7 @@ try {
 		<a href="<?php echo esc_url( home_url( '/control/bookings/' ) ); ?>" data-view="bookings">Bookings</a>
 		<a href="<?php echo esc_url( home_url( '/control/providers/' ) ); ?>" data-view="providers">Providers</a>
 		<a href="<?php echo esc_url( home_url( '/control/coverage/' ) ); ?>" data-view="coverage">Coverage</a>
+		<a href="<?php echo esc_url( home_url( '/control/companies/' ) ); ?>" data-view="companies">Local companies</a>
 		<a href="<?php echo esc_url( home_url( '/control/content/' ) ); ?>" data-view="content">Content</a>
 		<a href="<?php echo esc_url( home_url( '/control/affiliates/' ) ); ?>" data-view="affiliates">Affiliates</a>
 		<span class="off">Prices <i class="soon">soon</i></span>

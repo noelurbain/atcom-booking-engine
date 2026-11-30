@@ -122,6 +122,7 @@
     if (parts[0] === 'content' && parts[1]) return viewContentAirport(parseInt(parts[1], 10));
     if (parts[0] === 'content') return viewContent();
     if (parts[0] === 'coverage') return viewCoverage();
+    if (parts[0] === 'companies') return viewCompanies();
     if (parts[0] === 'extras') return viewExtrasCatalog();
     if (parts[0] === 'providers') return viewProviders();
     if (parts[0] === 'import') return viewImport();
@@ -3319,6 +3320,71 @@
   }
 
   /* ---------- Coverage: where people want rides and whether we can sell them ---------- */
+
+  // Control → Local companies: every company we found for an airport (coverage batches), and where we are with each.
+  function viewCompanies() {
+    clear(app);
+    var st = { f: 'all', q: '', a: '' };
+    var data = null;
+    var list = h('div', null, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var pills = h('div', { class: 'pe-bar cov-pills' });
+    var q = h('input', { type: 'search', placeholder: 'Company, email or city', class: 'cov-q', oninput: function () { st.q = q.value.trim().toLowerCase(); draw(); } });
+    var air = h('select', { 'aria-label': 'Airport', onchange: function () { st.a = air.value; draw(); } });
+    var stateTxt = { found: ['Found', 'grey'], invited: ['Invited', 'blue'], asked: ['Asked for a price', 'orange'], quoted: ['Sent a price', 'orange'], signing_up: ['Signing up', 'green'], joined: ['Joined', 'green'] };
+    var filters = [
+      ['all', 'All', function () { return true; }],
+      ['invited', 'Invited', function (r) { return r.state === 'invited'; }],
+      ['found', 'Not invited', function (r) { return r.state === 'found'; }],
+      ['no_email', 'No email', function (r) { return !r.email; }],
+      ['answered', 'Answered or joined', function (r) { return ['quoted', 'signing_up', 'joined'].indexOf(r.state) >= 0; }],
+      ['priced', 'With prices', function (r) { return r.prices > 0; }],
+      ['platforms', 'Platforms (price reference)', null]
+    ];
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Local companies' }), h('p', { class: 'atc-muted', text: 'The transfer companies we found for each airport: their contacts, the prices on their websites, and where we are with them (invited to claim their profile, asked for a price, signed up). Booking platforms are kept apart: their prices only feed our estimates, they are never listed or invited.' }))),
+      h('div', { class: 'cov-tools' }, q, air, pills), list
+    ]);
+    function draw() {
+      if (!data) return;
+      clear(pills);
+      filters.forEach(function (x) {
+        var cnt = x[0] === 'platforms' ? data.platforms.length : data.rows.filter(x[2]).length;
+        add(pills, h('button', { type: 'button', class: 'pe-pill' + (st.f === x[0] ? ' on' : ''), 'aria-pressed': st.f === x[0] ? 'true' : 'false', text: x[1] + ' · ' + cnt, onclick: function () { st.f = x[0]; draw(); } }));
+      });
+      clear(list);
+      if (st.f === 'platforms') {
+        add(list, h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, ['Platform', 'Airports', 'Price rows'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+          h('tbody', null, data.platforms.map(function (p) { return h('tr', null, h('td', { text: p.name.replace(' (platform)', '') }), h('td', { text: p.airports.join(', ') }), h('td', { text: String(p.prices) })); }))))));
+        return;
+      }
+      var f = filters.filter(function (x) { return x[0] === st.f; })[0][2];
+      var rows = data.rows.filter(f).filter(function (r) {
+        if (st.a && !r.airports.some(function (a) { return String(a.id) === st.a; })) return false;
+        return !st.q || (r.name + ' ' + r.email + ' ' + r.location).toLowerCase().indexOf(st.q) >= 0;
+      });
+      if (!rows.length) { add(list, h('p', { class: 'atc-muted', text: 'No company here.' })); return; }
+      add(list, h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', null,
+        h('thead', null, h('tr', null, ['Company', 'Airport', 'Contact', 'Prices', 'Where we are'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+        h('tbody', null, rows.map(function (r) {
+          var s = stateTxt[r.state] || [r.state, 'grey'];
+          return h('tr', null,
+            h('td', null, h('a', { href: r.url, target: '_blank', rel: 'noopener', text: r.name }), h('div', { class: 'small atc-muted', text: r.location + (r.added ? ' · added ' + r.added : '') })),
+            h('td', null, r.airports.map(function (a) { return h('div', null, h('a', { href: C.base + 'content/' + a.id + '/', 'data-go': 'content/' + a.id, text: a.label })); })),
+            h('td', { class: 'small' }, r.email ? h('div', null, h('a', { href: 'mailto:' + r.email, text: r.email })) : h('div', { class: 'atc-muted', text: 'No email' }), r.phone ? h('div', { text: r.phone }) : null, r.website ? h('div', null, h('a', { href: r.website, target: '_blank', rel: 'noopener', text: 'Website ↗' })) : null),
+            h('td', { text: r.prices ? String(r.prices) : '–' }),
+            h('td', null, h('span', { class: 'chip ' + s[1], text: s[0] }), r.invited ? h('div', { class: 'small atc-muted', text: 'Invited ' + r.invited }) : null));
+        }))))));
+    }
+    api('GET', '/companies/all').then(function (d) {
+      data = d;
+      var seen = {};
+      add(air, h('option', { value: '', text: 'All airports' }));
+      d.rows.forEach(function (r) { r.airports.forEach(function (a) { seen[a.id] = a.label; }); });
+      Object.keys(seen).sort(function (x, y) { return seen[x].localeCompare(seen[y]); }).forEach(function (k) { add(air, h('option', { value: k, text: seen[k] })); });
+      draw();
+    }).catch(function (e) { clear(list); add(list, h('p', { class: 'atc-muted', text: 'Could not load the companies.' })); fail(e); });
+  }
 
   function viewCoverage() {
     clear(app);
