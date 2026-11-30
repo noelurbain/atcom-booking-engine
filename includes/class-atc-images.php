@@ -176,7 +176,7 @@ class ATC_Images {
 
 	public static function rest_make( WP_REST_Request $r ) {
 		$id = (int) $r['id'];
-		if ( 'atc_route' !== get_post_type( $id ) ) {
+		if ( ! in_array( get_post_type( $id ), array( 'atc_route', 'atc_booking' ), true ) ) {
 			return new WP_Error( 'atc_not_found', 'Page not found.', array( 'status' => 404 ) );
 		}
 		$body   = (array) $r->get_json_params();
