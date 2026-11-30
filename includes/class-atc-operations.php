@@ -76,6 +76,7 @@ final class ATC_Operations {
 			$r['flags'] = array();
 		}
 		unset( $r );
+		$dup = array();
 		for ( $i = 0; $i < $n; $i++ ) {
 			$a = $rows[ $i ];
 			if ( 'cancelled' === $a['status'] ) {
@@ -96,14 +97,17 @@ final class ATC_Operations {
 					$why = 'same name';
 				} elseif ( '' !== self::norm( $a['phone'] ) && strlen( self::norm( $a['phone'] ) ) >= 7 && substr( self::norm( $a['phone'] ), -8 ) === substr( self::norm( $b['phone'] ), -8 ) ) {
 					$why = 'same phone';
-				} elseif ( '' !== self::norm( $a['flight'] ) && self::norm( $a['flight'] ) === self::norm( $b['flight'] ) && self::norm( $a['to'] . $a['from'] ) === self::norm( $b['to'] . $b['from'] ) ) {
+				} elseif ( '' !== self::norm( $a['flight'] ) && self::norm( $a['flight'] ) === self::norm( $b['flight'] ) && self::norm( $a['to'] . $a['from'] ) === self::norm( $b['to'] . $b['from'] ) && $a['pax'] === $b['pax'] ) {
 					$why = 'same flight and hotel';
 				}
 				if ( '' !== $why ) {
-					$rows[ $i ]['flags'][] = array( 'key' => 'duplicate', 'tone' => 'red', 'text' => 'Possible duplicate of ' . $b['number'] . ' (' . $why . ')' );
-					$rows[ $j ]['flags'][] = array( 'key' => 'duplicate', 'tone' => 'red', 'text' => 'Possible duplicate of ' . $a['number'] . ' (' . $why . ')' );
+					$dup[ $i ][ $b['number'] ] = $why;
+					$dup[ $j ][ $a['number'] ] = $why;
 				}
 			}
+		}
+		foreach ( $dup as $i => $with ) {
+			$rows[ $i ]['flags'][] = array( 'key' => 'duplicate', 'tone' => 'red', 'text' => 'Possible duplicate of ' . implode( ', ', array_map( static fn( $num, $why ) => $num . ' (' . $why . ')', array_keys( $with ), $with ) ) );
 		}
 		foreach ( $rows as &$r ) {
 			if ( 'cancelled' !== $r['status'] ) {
