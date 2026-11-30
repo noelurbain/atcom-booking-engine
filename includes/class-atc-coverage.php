@@ -197,6 +197,65 @@ final class ATC_Coverage {
 		return '';
 	}
 
+	/**
+	 * Set up the airports that have a booking page but are missing from the engine: find each one with Google
+	 * (its IATA code and the page's name), add it (or link the one we have nearby) and give it the page's IATA code.
+	 * Runs in batches; returns what it did per airport so a person can check the names.
+	 */
+	public static function add_missing_airports( int $limit = 30 ): array {
+		global $wpdb;
+		$t    = self::t( 'airports' );
+		$done = array();
+		$n    = 0;
+		foreach ( ATC_Content::overview() as $r ) {
+			if ( $r['airport_id'] || empty( $r['page'] ) || 'publish' !== $r['page']['status'] ) {
+				continue;
+			}
+			$iata = strtoupper( (string) $r['iata'] );
+			if ( ! preg_match( '/^[A-Z]{3}$/', $iata ) ) {
+				$done[] = array( 'iata' => $iata, 'page' => $r['page']['title'], 'result' => 'skipped', 'why' => 'The page has no airport code' );
+				continue;
+			}
+			if ( $n >= $limit ) {
+				break;
+			}
+			++$n;
+			if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE iata = %s", $iata ) ) ) { // phpcs:ignore
+				$done[] = array( 'iata' => $iata, 'page' => $r['page']['title'], 'result' => 'skipped', 'why' => 'Code already used' );
+				continue;
+			}
+			$label        = trim( preg_replace( '/\s*Airport Transportation.*$/i', '', (string) $r['page']['title'] ) );
+			[ $found, $e ] = ATC_Geo::search_airports( $iata . ' ' . $label . ' airport' );
+			if ( ! $found ) {
+				[ $found, $e ] = ATC_Geo::search_airports( $iata . ' airport' );
+			}
+			if ( ! $found ) {
+				$done[] = array( 'iata' => $iata, 'page' => $r['page']['title'], 'result' => 'failed', 'why' => $e ?: 'Google found no airport' );
+				continue;
+			}
+			$a = ATC_Catalog::airport_from_google( (string) $found[0]['google_place_id'] );
+			if ( is_wp_error( $a ) ) {
+				$done[] = array( 'iata' => $iata, 'page' => $r['page']['title'], 'result' => 'failed', 'why' => $a->get_error_message() );
+				continue;
+			}
+			if ( ! empty( $a['iata'] ) && strtoupper( $a['iata'] ) !== $iata ) {
+				$done[] = array( 'iata' => $iata, 'page' => $r['page']['title'], 'result' => 'check', 'why' => 'Google matched ' . $a['name'] . ', which we already have as ' . $a['iata'] );
+				continue;
+			}
+			$wpdb->update( $t, array( 'iata' => $iata ), array( 'id' => (int) $a['id'] ) );
+			ATC_Install::log( 'airport', (int) $a['id'], 'set_up_from_booking_page', array( 'iata' => $iata, 'page' => (int) $r['page']['id'] ) );
+			$done[] = array( 'iata' => $iata, 'page' => $r['page']['title'], 'result' => $a['is_new'] ? 'added' : 'linked', 'id' => (int) $a['id'], 'name' => $a['name'], 'city' => $a['city'], 'country' => $a['country'] );
+		}
+		delete_transient( self::CACHE );
+		$left = 0;
+		foreach ( ATC_Content::overview() as $r ) {
+			if ( ! $r['airport_id'] && ! empty( $r['page'] ) && 'publish' === $r['page']['status'] && preg_match( '/^[A-Z]{3}$/', strtoupper( (string) $r['iata'] ) ) ) {
+				++$left;
+			}
+		}
+		return array( 'done' => $done, 'left' => $left );
+	}
+
 	/** Note Google volume for airports: array( IATA => number ), or null to clear one. */
 	public static function save_volume( array $in ) {
 		$vol = (array) get_option( self::VOLUME, array() );
