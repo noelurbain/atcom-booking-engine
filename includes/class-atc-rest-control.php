@@ -188,6 +188,7 @@ final class ATC_REST_Control {
 		self::route( '/companies', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Companies::list( (int) $r['airport_id'] ) ) ) );
 		self::route( '/companies/link', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Companies::link( (int) ( self::body( $r )['post_id'] ?? 0 ), (int) ( self::body( $r )['airport_id'] ?? 0 ), ! isset( self::body( $r )['on'] ) || ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/companies/(?P<id>\d+)/prices', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Companies::save_prices( (int) $r['id'], (int) ( self::body( $r )['airport_id'] ?? 0 ), self::body( $r ) ) ) ) );
+		self::route( '/companies/setup', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Companies::setup( self::body( $r ) ) ) ) );
 		self::route( '/companies/apply', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Companies::apply( (int) ( self::body( $r )['airport_id'] ?? 0 ) ) ) ) );
 		self::route(
 			'/estimates',

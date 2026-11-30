@@ -211,4 +211,150 @@ final class ATC_Companies {
 		}
 		return array( 'applied' => $n ) + self::list( $airport_id );
 	}
+
+	/**
+	 * Set up an airport from our research in one call (Coverage batches, Noel 30 Nov):
+	 * destinations (shared zones, outline from OpenStreetMap/Google), the local companies' directory profiles
+	 * with their contacts and the prices on their websites, then our estimated prices (median + 25%).
+	 * Existing zones and profiles with the same name are reused, so it can be sent again to add or correct.
+	 *
+	 * in: {airport_id, apply:bool, zones:[{name, query?}], companies:[{name, summary, about:[para], location,
+	 *      services:[], destinations:[], phone, whatsapp, email, website, prices_url, prices:[{zone, vehicle, one_way, round_trip}]}]}
+	 */
+	public static function setup( array $in ) {
+		global $wpdb;
+		$aid     = (int) ( $in['airport_id'] ?? 0 );
+		$airport = ATC_Catalog::airport( $aid );
+		if ( ! $airport ) {
+			return new WP_Error( 'atc_airport', 'Unknown airport.', array( 'status' => 404 ) );
+		}
+		$report = array( 'zones' => array(), 'companies' => array() );
+
+		// Destinations.
+		$zone_ids = array();
+		foreach ( ATC_Catalog::zones( $aid ) as $z ) {
+			if ( empty( $z['party_id'] ) ) {
+				$zone_ids[ strtolower( trim( (string) $z['name'] ) ) ] = (int) $z['id'];
+			}
+		}
+		foreach ( (array) ( $in['zones'] ?? array() ) as $z ) {
+			$name = trim( sanitize_text_field( (string) ( is_array( $z ) ? ( $z['name'] ?? '' ) : $z ) ) );
+			if ( '' === $name ) {
+				continue;
+			}
+			$key = strtolower( $name );
+			if ( isset( $zone_ids[ $key ] ) ) {
+				$report['zones'][] = array( 'name' => $name, 'id' => $zone_ids[ $key ], 'result' => 'existing' );
+				continue;
+			}
+			$q     = is_array( $z ) && ! empty( $z['query'] ) ? (string) $z['query'] : $name . ( false === stripos( $name, (string) $airport['city'] ) ? ', ' . $airport['city'] : '' );
+			$point = null;
+			[ $f ] = ATC_Geo::find_place( $q, (float) $airport['lat'], (float) $airport['lng'] );
+			if ( is_array( $f ) && ! empty( $f['lat'] ) ) {
+				$point = array( 'lat' => (float) $f['lat'], 'lng' => (float) $f['lng'], 'name' => $name );
+			}
+			$shape = ATC_Geo::best_shape( $q, $airport, $point );
+			if ( ! $shape ) {
+				$report['zones'][] = array( 'name' => $name, 'result' => 'no_shape' );
+				continue;
+			}
+			$r = ATC_Catalog::save_zone( array( 'name' => $name, 'airport_id' => $aid, 'polygon' => $shape['polygon'] ) );
+			if ( is_wp_error( $r ) ) {
+				$report['zones'][] = array( 'name' => $name, 'result' => 'error', 'why' => $r->get_error_message() );
+				continue;
+			}
+			$zid               = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . ATC_Schema::table( 'zones' ) . ' WHERE airport_id = %d AND name = %s AND party_id IS NULL ORDER BY id DESC LIMIT 1', $aid, $name ) ); // phpcs:ignore
+			$zone_ids[ $key ]  = $zid;
+			$report['zones'][] = array( 'name' => $name, 'id' => $zid, 'result' => 'created', 'shape' => $shape['label'] . ' · ' . $shape['kind'], 'km2' => $shape['km2'], 'approx' => $shape['approx'] );
+		}
+
+		// Companies.
+		$term = '';
+		if ( taxonomy_exists( ATC_Directory::TAX ) && '' !== trim( (string) $airport['city'] ) ) {
+			$t    = term_exists( (string) $airport['city'], ATC_Directory::TAX ) ?: wp_insert_term( (string) $airport['city'], ATC_Directory::TAX );
+			$term = is_array( $t ) ? (int) $t['term_id'] : (int) $t;
+		}
+		foreach ( (array) ( $in['companies'] ?? array() ) as $c ) {
+			$name = trim( sanitize_text_field( (string) ( $c['name'] ?? '' ) ) );
+			if ( '' === $name ) {
+				continue;
+			}
+			$pid = (int) $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_title = %s AND post_status IN ('publish','draft') ORDER BY ID LIMIT 1", ATC_Directory::PT, $name ) ); // phpcs:ignore
+			$new = ! $pid;
+			if ( $new ) {
+				$content = '';
+				foreach ( (array) ( $c['about'] ?? array() ) as $p ) {
+					$content .= '<p>' . esc_html( (string) $p ) . '</p>';
+				}
+				$pid = wp_insert_post( array( 'post_type' => ATC_Directory::PT, 'post_title' => $name, 'post_status' => 'publish', 'post_content' => $content ), true );
+				if ( is_wp_error( $pid ) ) {
+					$report['companies'][] = array( 'name' => $name, 'result' => 'error', 'why' => $pid->get_error_message() );
+					continue;
+				}
+				$loc = (string) ( $c['location'] ?? ( $airport['city'] . ', ' . $airport['country'] ) );
+				update_post_meta(
+					$pid,
+					'_atc',
+					array(
+						'seo_title'    => $name . ': airport transfers',
+						'seo_desc'     => 'Book a private airport transfer with ' . $name . ' in ' . $loc . ': professional drivers and a fixed price paid online.',
+						'og_image'     => 'https://airporttransportation.com/wp-content/uploads/2026/10/airport-transportation-pickup.webp',
+						'h1'           => $name,
+						'logo'         => '',
+						'category'     => 'Ground Transportation',
+						'location'     => $loc,
+						'summary'      => sanitize_text_field( (string) ( $c['summary'] ?? '' ) ),
+						'services'     => array_values( array_map( 'sanitize_text_field', (array) ( $c['services'] ?? array() ) ) ),
+						'destinations' => array_values( array_map( 'sanitize_text_field', (array) ( $c['destinations'] ?? array() ) ) ),
+						'phone'        => sanitize_text_field( (string) ( $c['phone'] ?? '' ) ),
+						'whatsapp'     => sanitize_text_field( (string) ( $c['whatsapp'] ?? '' ) ),
+						'website'      => '',
+						'address'      => '',
+					)
+				);
+				update_post_meta( $pid, '_atc_src', 'coverage' );
+				if ( $term ) {
+					wp_set_object_terms( $pid, array( $term ), ATC_Directory::TAX, true );
+				}
+			}
+			$contact = array_filter(
+				array(
+					'email'      => sanitize_text_field( (string) ( $c['email'] ?? '' ) ),
+					'phone'      => sanitize_text_field( (string) ( $c['phone'] ?? '' ) ),
+					'whatsapp'   => sanitize_text_field( (string) ( $c['whatsapp'] ?? '' ) ),
+					'website'    => esc_url_raw( (string) ( $c['website'] ?? '' ) ),
+					'confidence' => 'Medium',
+				)
+			);
+			if ( $contact ) {
+				$old = (array) get_post_meta( $pid, ATC_Directory::CLAIM_CONTACT, true );
+				update_post_meta( $pid, ATC_Directory::CLAIM_CONTACT, array_merge( $old, $contact ) );
+			}
+			self::link( $pid, $aid );
+			$rows = array();
+			$miss = array();
+			foreach ( (array) ( $c['prices'] ?? array() ) as $p ) {
+				$zk = strtolower( trim( (string) ( $p['zone'] ?? '' ) ) );
+				if ( ! isset( $zone_ids[ $zk ] ) ) {
+					$miss[] = (string) ( $p['zone'] ?? '' );
+					continue;
+				}
+				$rows[] = array( 'zone_id' => $zone_ids[ $zk ], 'vehicle' => (int) ( $p['vehicle'] ?? 0 ), 'one_way' => $p['one_way'] ?? '', 'round_trip' => $p['round_trip'] ?? '' );
+			}
+			if ( $rows ) {
+				self::save_prices( $pid, $aid, array( 'rows' => $rows, 'url' => (string) ( $c['prices_url'] ?? '' ) ) );
+			}
+			$report['companies'][] = array( 'name' => $name, 'id' => (int) $pid, 'result' => $new ? 'created' : 'existing', 'prices' => count( $rows ), 'unknown_zones' => array_values( array_unique( $miss ) ), 'email' => $contact['email'] ?? '' );
+		}
+
+		if ( ! empty( $in['apply'] ) ) {
+			$a                 = self::apply( $aid );
+			$report['applied'] = $a['applied'];
+		}
+		$list                = self::list( $aid );
+		$report['suggested'] = $list['suggested'];
+		delete_transient( ATC_Coverage::CACHE );
+		ATC_Install::log( 'airport', $aid, 'coverage_setup', array( 'zones' => count( $report['zones'] ), 'companies' => count( $report['companies'] ) ) );
+		return $report;
+	}
 }
