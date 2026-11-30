@@ -12,10 +12,23 @@ final class ATC_Hubs {
 
 	public static function init(): void {
 		add_filter( 'the_content', array( __CLASS__, 'live_prices' ), 20 );
+		// The theme reads booking pages with get_the_content(), which takes the page's content from here.
+		add_filter(
+			'content_pagination',
+			static function ( $pages, $post ) {
+				if ( $post instanceof WP_Post && 'atc_booking' === $post->post_type && ! is_admin() ) {
+					$pages = array_map( array( __CLASS__, 'live_prices' ), (array) $pages );
+				}
+				return $pages;
+			},
+			10,
+			2
+		);
 	}
 
-	public static function live_prices( string $html ): string {
-		if ( ! is_singular( 'atc_booking' ) || false === strpos( $html, '<li><a href="/' ) ) {
+	public static function live_prices( $html ): string {
+		$html = (string) $html;
+		if ( ! is_singular( 'atc_booking' ) || false === strpos( (string) $html, '<li><a href="/' ) ) {
 			return $html;
 		}
 		return (string) preg_replace_callback(
