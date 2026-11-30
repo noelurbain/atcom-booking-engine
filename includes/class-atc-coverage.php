@@ -118,8 +118,10 @@ final class ATC_Coverage {
 			$links  = array_values( array_unique( $hm[1] ?? array() ) );
 			$is_hub = count( $links ) >= 2;
 			$iata   = strtoupper( (string) $r['iata'] );
-			$v      = isset( $vol[ $iata ] ) ? (int) $vol[ $iata ] : null;
+			$key    = $is_hub || '' === $iata ? 'HUB' . (int) $r['page']['id'] : $iata;
+			$v      = isset( $vol[ $key ] ) ? (int) $vol[ $key ] : null;
 			$rows[] = array(
+				'key'       => $key,
 				'id'        => 0,
 				'iata'      => $iata,
 				'name'      => (string) ( $r['page']['title'] ?? $iata ),
@@ -294,8 +296,8 @@ final class ATC_Coverage {
 	public static function save_volume( array $in ) {
 		$vol = (array) get_option( self::VOLUME, array() );
 		foreach ( $in as $iata => $n ) {
-			$iata = strtoupper( preg_replace( '/[^A-Za-z]/', '', (string) $iata ) );
-			if ( 3 !== strlen( $iata ) ) {
+			$iata = strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', (string) $iata ) );
+			if ( ! preg_match( '/^([A-Z]{3}|HUB\d+)$/', $iata ) ) {
 				continue;
 			}
 			if ( null === $n || '' === $n ) {

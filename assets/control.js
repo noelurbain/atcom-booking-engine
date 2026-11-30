@@ -3352,8 +3352,8 @@
     function card(r) {
       var s = stateTxt[r.state];
       var vol = h('input', { type: 'number', min: 0, step: 10, value: r.volume === null ? '' : r.volume, placeholder: '–', class: 'cov-vol', 'aria-label': 'Google searches a month for ' + r.iata, onchange: function () {
-        var b = {}; b[r.iata] = vol.value === '' ? null : parseInt(vol.value, 10);
-        api('POST', '/coverage/volume', b).then(function () { r.volume = b[r.iata]; toast('Saved. Refresh to re-rank.'); }).catch(fail);
+        var k = r.key || r.iata, b = {}; b[k] = vol.value === '' ? null : parseInt(vol.value, 10);
+        api('POST', '/coverage/volume', b).then(function () { r.volume = b[k]; toast('Saved. Refresh to re-rank.'); }).catch(fail);
       } });
       var pageEl = r.page
         ? h('a', { href: r.page.url, target: '_blank', rel: 'noopener', text: r.page.status === 'publish' ? 'Booking page ↗' : 'Booking page (draft) ↗' })
@@ -3361,7 +3361,7 @@
       var comp = r.companies + ' found · ' + r.priced + ' with prices' + (r.invited ? ' · ' + r.invited + ' invited' : '') + (r.joined ? ' · ' + r.joined + ' signed up' : '');
       return h('article', { class: 'cov-row card' },
         h('div', { class: 'cov-id' },
-          r.id ? h('a', { class: 'cov-iata', href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: r.iata }) : h('span', { class: 'cov-iata', text: r.iata || '?' }),
+          r.id ? h('a', { class: 'cov-iata', href: C.base + 'content/' + r.id + '/', 'data-go': 'content/' + r.id, text: r.iata }) : h('span', { class: 'cov-iata', text: r.iata || (r.state === 'hub' ? 'HUB' : '?') }),
           h('div', null, h('strong', { text: r.city || r.name }), h('div', { class: 'small atc-muted', text: r.name + (r.country ? ' · ' + r.country : '') }))),
         h('div', { class: 'cov-state' }, h('span', { class: 'chip ' + s[1], text: s[0] }), r.bookings ? h('span', { class: 'chip green', text: r.bookings + ' booked' }) : null),
         h('dl', { class: 'cov-nums' },
