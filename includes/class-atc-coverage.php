@@ -33,10 +33,13 @@ final class ATC_Coverage {
 		$vol   = (array) get_option( self::VOLUME, array() );
 
 		// What Content already knows (booking page, providers, sellable, estimated), by airport id.
-		$content = array();
+		$content            = array();
+		$content_pages_only = array();
 		foreach ( ATC_Content::overview() as $r ) {
 			if ( $r['airport_id'] ) {
 				$content[ (int) $r['airport_id'] ] = $r;
+			} elseif ( ! empty( $r['page'] ) && 'publish' === $r['page']['status'] ) {
+				$content_pages_only[] = $r;
 			}
 		}
 		// Our searches, last 30 days, people only.
@@ -108,6 +111,35 @@ final class ATC_Coverage {
 				'next'      => self::next( $state, $priced, count( $ids ), $invited + $joined, (bool) $page, $page['status'] ?? '' ),
 			);
 		}
+		// Booking pages for airports the engine doesn't have yet: nobody can book there.
+		foreach ( $content_pages_only as $r ) {
+			$iata   = strtoupper( (string) $r['iata'] );
+			$v      = isset( $vol[ $iata ] ) ? (int) $vol[ $iata ] : null;
+			$rows[] = array(
+				'id'        => 0,
+				'iata'      => $iata,
+				'name'      => (string) ( $r['page']['title'] ?? $iata ),
+				'city'      => preg_replace( '/\s*Airport Transportation.*$/i', '', (string) ( $r['page']['title'] ?? '' ) ),
+				'country'   => (string) $r['country'],
+				'state'     => 'no_airport',
+				'providers' => 0,
+				'sellable'  => 0,
+				'estimated' => 0,
+				'zones'     => 0,
+				'companies' => 0,
+				'priced'    => 0,
+				'invited'   => 0,
+				'joined'    => 0,
+				'page'      => array( 'id' => $r['page']['id'], 'url' => $r['page']['url'], 'status' => $r['page']['status'] ),
+				'people'    => 0,
+				'searches'  => 0,
+				'none'      => 0,
+				'bookings'  => 0,
+				'volume'    => $v,
+				'score'     => null === $v ? 0 : (int) round( sqrt( max( 0, $v ) ) ),
+				'next'      => 'Add the airport, then find ' . self::TARGET . ' companies with prices',
+			);
+		}
 		usort( $rows, static fn( $x, $y ) => ( 'sells' === $x['state'] ) <=> ( 'sells' === $y['state'] ) ?: $y['score'] <=> $x['score'] ?: strcmp( $x['iata'], $y['iata'] ) );
 
 		// Airports people searched that we don't have at all.
@@ -128,6 +160,7 @@ final class ATC_Coverage {
 				'sells'     => $count( 'sells' ),
 				'estimated' => $count( 'estimated' ),
 				'cant_sell' => $count( 'cant_sell' ),
+				'no_airport' => $count( 'no_airport' ),
 				'no_page'   => count( array_filter( $rows, static fn( $r ) => ! $r['page'] || 'publish' !== $r['page']['status'] ) ),
 				'wanted'    => count( array_filter( $rows, static fn( $r ) => 'sells' !== $r['state'] && $r['people'] > 0 ) ),
 			),
