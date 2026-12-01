@@ -109,7 +109,8 @@ final class ATC_Grid {
 			if ( ! $t || (int) get_post_field( 'post_parent', $t ) !== (int) $p->ID ) {
 				return 'stock';
 			}
-			if ( get_post_meta( $p->ID, '_atc_img', true ) ) {
+			// Made by our generator, or an old-site photo Noel reviewed and kept (_atc_photo_ok, 1 Dec 2026).
+			if ( get_post_meta( $p->ID, '_atc_img', true ) || get_post_meta( $p->ID, '_atc_photo_ok', true ) ) {
 				return 'new';
 			}
 			return 0 === strpos( (string) get_post_meta( $t, '_wp_attached_file', true ), '2026/10/' ) ? 'old' : 'new';
