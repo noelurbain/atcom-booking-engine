@@ -834,6 +834,36 @@ final class ATC_Partner {
 		);
 	}
 
+	/**
+	 * Flags from team notes, for the providers list: a note starting with 🚩 is a red flag, ⚠️ a warning,
+	 * and a later note starting with ✅ clears it. party_id => [level, text, when].
+	 */
+	public static function flags(): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( 'SELECT object_id, data, created_at FROM ' . self::t( 'events' ) . " WHERE object_type = 'party' AND action = 'team_note' ORDER BY id ASC", ARRAY_A ); // phpcs:ignore
+		$out  = array();
+		foreach ( (array) $rows as $r ) {
+			$d    = json_decode( (string) $r['data'], true ) ?: array();
+			$text = trim( (string) ( $d['text'] ?? '' ) );
+			$pid  = (int) $r['object_id'];
+			if ( 0 === strpos( $text, '✅' ) ) {
+				unset( $out[ $pid ] );
+				continue;
+			}
+			$level = 0 === strpos( $text, '🚩' ) ? 'red' : ( 0 === strpos( $text, '⚠️' ) ? 'warn' : '' );
+			if ( '' === $level ) {
+				continue;
+			}
+			// A red flag stays on top of later warnings.
+			if ( isset( $out[ $pid ] ) && 'red' === $out[ $pid ]['level'] && 'warn' === $level ) {
+				$out[ $pid ]['more'][] = $text;
+				continue;
+			}
+			$out[ $pid ] = array( 'level' => $level, 'text' => $text, 'when' => substr( (string) $r['created_at'], 0, 10 ), 'more' => array() );
+		}
+		return $out;
+	}
+
 	public static function add_team_note( int $party_id, array $in ) {
 		if ( ! ATC_Catalog::party( $party_id ) ) {
 			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );

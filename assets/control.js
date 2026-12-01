@@ -2987,7 +2987,7 @@
           h('td', { class: 'atc-muted', text: [p.email, p.phone].filter(Boolean).join(' · ') }),
           h('td', null, h('div', { text: [p.city, p.country].filter(Boolean).join(', ') }), p.iata ? h('div', { class: 'small atc-muted', text: p.iata }) : null),
           h('td', null, linkChip(p)),
-          h('td', null, statusChip(p.status)),
+          h('td', null, h('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, statusChip(p.status), flagChip(p))),
           h('td', null, portalCell(p, load))));
       });
       var notInvited = all.filter(waiting).length;
@@ -3057,6 +3057,14 @@
         h('p', { class: 'small atc-muted', text: 'Nobody is emailed by the import. Invitations are sent from the Providers list when you decide.' })),
       out
     ]);
+  }
+
+  // Red flag / warning from a team note (🚩 / ⚠️; a later ✅ note clears it). Hover or tap shows the note.
+  function flagChip(p) {
+    if (!p.flag) return null;
+    var red = p.flag.level === 'red';
+    var tip = p.flag.text + (p.flag.more && p.flag.more.length ? '\n\n' + p.flag.more.join('\n\n') : '') + '\n\n(' + p.flag.when + ')';
+    return h('a', { class: 'chip ' + (red ? 'red' : 'orange'), href: C.base + 'providers/' + p.id + '/', 'data-go': 'providers/' + p.id, title: tip, 'aria-label': (red ? 'Red flag: ' : 'Warning: ') + p.flag.text, style: 'cursor:help;text-decoration:none', text: red ? '🚩 Red flag' : '⚠️ Check' });
   }
 
   function statusChip(s) {

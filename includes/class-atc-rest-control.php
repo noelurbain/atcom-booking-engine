@@ -399,8 +399,10 @@ final class ATC_REST_Control {
 			array(
 				'GET'  => static function () {
 					$rows = ATC_Catalog::parties( 'provider' );
-					$info = ATC_Directory::list_info();
+					$info  = ATC_Directory::list_info();
+					$flags = ATC_Partner::flags();
 					foreach ( $rows as &$row ) {
+						$row['flag']   = $flags[ (int) $row['id'] ] ?? null;
 						$row['portal'] = ATC_Partner::portal_state( (int) $row['id'] );
 						$row['group']  = ATC_Partner::invite_group( $row );
 						$row          += $info[ (int) $row['id'] ] ?? array( 'city' => '', 'country' => '', 'iata' => '', 'link' => 'none', 'link_page' => '' );
