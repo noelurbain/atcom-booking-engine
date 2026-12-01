@@ -91,7 +91,7 @@ final class ATC_Grid {
 		};
 
 		$show = isset( $_GET['show'] ) && 'sells' === $_GET['show'] ? 'sells' : 'all'; // phpcs:ignore
-		$sort = isset( $_GET['sort'] ) && in_array( $_GET['sort'], array( 'searched', 'booked' ), true ) ? (string) $_GET['sort'] : 'home'; // phpcs:ignore
+		$sort = isset( $_GET['sort'] ) && in_array( $_GET['sort'], array( 'searched', 'booked', 'recent' ), true ) ? (string) $_GET['sort'] : 'home'; // phpcs:ignore
 		$all  = count( $posts );
 		if ( 'sells' === $show ) {
 			$posts = array_values( array_filter( $posts, static fn( $p ) => 'sells' === ( $info[ $p->ID ]['state'] ?? '' ) ) );
@@ -99,6 +99,17 @@ final class ATC_Grid {
 		$sells_n = count( array_filter( $info, static fn( $i ) => 'sells' === $i['state'] ) );
 		if ( 'searched' === $sort ) {
 			usort( $posts, static fn( $a, $b ) => (int) $vol_of( $b ) <=> (int) $vol_of( $a ) ?: strcasecmp( $a->post_title, $b->post_title ) );
+		} elseif ( 'recent' === $sort ) {
+			// Newest photo first: when our generator made it (meta _atc_img.at), else when the page's own image was uploaded.
+			$made_at = static function ( $p ) {
+				$m = get_post_meta( $p->ID, '_atc_img', true );
+				if ( is_array( $m ) && ! empty( $m['at'] ) ) {
+					return (string) $m['at'];
+				}
+				$t = (int) get_post_thumbnail_id( $p );
+				return $t && (int) get_post_field( 'post_parent', $t ) === (int) $p->ID ? (string) get_post_field( 'post_date_gmt', $t ) : '';
+			};
+			usort( $posts, static fn( $a, $b ) => strcmp( $made_at( $b ), $made_at( $a ) ) ?: strcasecmp( $a->post_title, $b->post_title ) );
 		} elseif ( 'booked' === $sort ) {
 			usort( $posts, static fn( $a, $b ) => $book_of( $b ) <=> $book_of( $a ) ?: (int) $vol_of( $b ) <=> (int) $vol_of( $a ) ?: strcasecmp( $a->post_title, $b->post_title ) );
 		}
@@ -134,7 +145,7 @@ final class ATC_Grid {
 				<div class="atc-sechead">
 					<span class="atc-eyebrow">Photo review</span>
 					<h1 class="atc-h2">All destinations</h1>
-					<p><?php echo (int) count( $posts ); ?> booking pages<?php echo 'sells' === $show ? ' that sell' : ''; ?>, <?php echo 'searched' === $sort ? 'most searched on Google first (global monthly searches for "… airport transportation", transfer, shuttle and taxi)' : ( 'booked' === $sort ? 'most booked on our site first (all time)' : 'homepage ones first, then A–Z' ); ?>. Photos: <?php echo (int) $pc['new']; ?> new, <?php echo (int) $pc['old']; ?> from the old site, <?php echo (int) $pc['stock']; ?> stock or none.</p>
+					<p><?php echo (int) count( $posts ); ?> booking pages<?php echo 'sells' === $show ? ' that sell' : ''; ?>, <?php echo 'searched' === $sort ? 'most searched on Google first (global monthly searches for "… airport transportation", transfer, shuttle and taxi)' : ( 'booked' === $sort ? 'most booked on our site first (all time)' : ( 'recent' === $sort ? 'newest photos first' : 'homepage ones first, then A–Z' ) ); ?>. Photos: <?php echo (int) $pc['new']; ?> new, <?php echo (int) $pc['old']; ?> from the old site, <?php echo (int) $pc['stock']; ?> stock or none.</p>
 				</div>
 				<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px">
 					<?php echo $pill( 'all' === $show, $url( 'all', $sort ), 'All · ' . $all ); // phpcs:ignore ?>
@@ -152,6 +163,7 @@ final class ATC_Grid {
 					<?php echo $pill( 'home' === $sort, $url( $show, 'home' ), 'Homepage, A–Z' ); // phpcs:ignore ?>
 					<?php echo $pill( 'searched' === $sort, $url( $show, 'searched' ), 'Most searched (Google, global)' ); // phpcs:ignore ?>
 					<?php echo $pill( 'booked' === $sort, $url( $show, 'booked' ), 'Most booked (our site)' ); // phpcs:ignore ?>
+					<?php echo $pill( 'recent' === $sort, $url( $show, 'recent' ), 'Newest photos first' ); // phpcs:ignore ?>
 				</div>
 				<div class="atc-grid is-4">
 					<?php foreach ( $posts as $c ) :
