@@ -716,23 +716,53 @@ final class ATC_Mail {
 			self::send( $b['email'], ( $is_ret ? 'Your ride to the airport is tomorrow' : 'Your airport pickup is tomorrow' ) . ' · ' . $b['number'], self::wrap( $is_ret ? 'Your ride to the airport is tomorrow' : 'Your airport pickup is tomorrow', $body, 'View your booking', ATC_Checkout::reservation_url( $b['number'], $key ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'reminder' ) );
 		}
 
-		// How was it: a day after the last ride.
-		$rows = $wpdb->get_col( $wpdb->prepare( "SELECT b.id FROM {$t} b WHERE b.status IN ('confirmed','completed') AND b.snapshot NOT LIKE '%%\"legacy\":true%%' AND (SELECT MAX(pickup_at) FROM {$l} WHERE booking_id = b.id) BETWEEN %s AND %s LIMIT 50", gmdate( 'Y-m-d H:i:s', $now - 3 * DAY_IN_SECONDS ), gmdate( 'Y-m-d H:i:s', $now - DAY_IN_SECONDS ) ) ); // phpcs:ignore
+		// How was it: a day after the last ride, then up to 2 reminders 3 days apart (3 emails in total), until they rate.
+		$rows = $wpdb->get_col( $wpdb->prepare( "SELECT b.id FROM {$t} b WHERE b.status IN ('confirmed','completed') AND b.snapshot NOT LIKE '%%\"legacy\":true%%' AND (SELECT MAX(pickup_at) FROM {$l} WHERE booking_id = b.id) BETWEEN %s AND %s LIMIT 100", gmdate( 'Y-m-d H:i:s', $now - 12 * DAY_IN_SECONDS ), gmdate( 'Y-m-d H:i:s', $now - DAY_IN_SECONDS ) ) ); // phpcs:ignore
 		foreach ( $rows as $id ) {
 			$b = ATC_Checkout::find( '', (int) $id );
-			if ( ! $b || ! empty( $b['snap']['review_asked'] ) || ATC_Manage::reviewed( (int) $id ) ) {
+			if ( ! $b || ATC_Manage::reviewed( (int) $id ) ) {
 				continue;
 			}
-			$key                       = ATC_Checkout::key_of( $b );
-			$b                         = ATC_Checkout::find( '', (int) $id );
-			$b['snap']['review_asked'] = gmdate( 'Y-m-d H:i:s' );
+			$first = (string) ( $b['snap']['review_asked'] ?? '' );
+			$sent  = (array) ( $b['snap']['review_reminders'] ?? array() );
+			$count = ( '' !== $first ? 1 : 0 ) + count( $sent );
+			$last  = $sent ? (string) end( $sent ) : $first;
+			if ( $count >= 3 || ( $count > 0 && strtotime( $last . ' UTC' ) > $now - 3 * DAY_IN_SECONDS ) ) {
+				continue;
+			}
+			// A first email that would land more than 3 days late is not sent at all.
+			if ( 0 === $count ) {
+				$lastp = (string) $wpdb->get_var( $wpdb->prepare( "SELECT MAX(pickup_at) FROM {$l} WHERE booking_id = %d", (int) $id ) ); // phpcs:ignore
+				if ( strtotime( $lastp . ' UTC' ) < $now - 3 * DAY_IN_SECONDS ) {
+					continue;
+				}
+			}
+			$key = ATC_Checkout::key_of( $b );
+			$b   = ATC_Checkout::find( '', (int) $id );
+			if ( 0 === $count ) {
+				$b['snap']['review_asked'] = gmdate( 'Y-m-d H:i:s' );
+			} else {
+				$sent[]                        = gmdate( 'Y-m-d H:i:s' );
+				$b['snap']['review_reminders'] = $sent;
+			}
 			ATC_Checkout::snapshot( (int) $id, $b['snap'] );
 			$url   = ATC_Checkout::reservation_url( $b['number'], $key );
 			$stars = '';
 			for ( $i = 5; $i >= 1; $i-- ) {
 				$stars .= '<a href="' . esc_url( add_query_arg( 'rate', $i, $url ) . '#rate' ) . '" style="display:inline-block;margin:0 6px 6px 0;padding:10px 14px;border:1px solid #ECE8E1;border-radius:12px;color:#15171C;text-decoration:none;font-weight:800"><span style="color:#E08A00">' . str_repeat( '★', $i ) . '</span> ' . $i . '</a>';
 			}
-			self::send( $b['email'], 'How was your transfer with ' . ( $b['snap']['provider'] ?? 'your provider' ) . '?', self::wrap( 'How was your ride?', self::p( 'Hi ' . self::e( $b['first_name'] ) . ', tell other travelers how ' . self::e( $b['snap']['provider'] ?? 'your provider' ) . ' did. One tap is enough.' ) . '<div style="margin:12px 0">' . $stars . '</div>' ), array( 'booking_id' => (int) $id, 'kind' => 'review' ) );
+			$prov = self::e( $b['snap']['provider'] ?? 'your provider' );
+			if ( 0 === $count ) {
+				$subject = 'How was your transfer with ' . ( $b['snap']['provider'] ?? 'your provider' ) . '?';
+				$intro   = 'Hi ' . self::e( $b['first_name'] ) . ', tell other travelers how ' . $prov . ' did. One tap is enough.';
+			} elseif ( 1 === $count ) {
+				$subject = 'One tap: how was your ride with ' . ( $b['snap']['provider'] ?? 'your provider' ) . '?';
+				$intro   = 'Hi ' . self::e( $b['first_name'] ) . ', we’d love to know how your transfer went. Your rating helps other travelers choose, and helps ' . $prov . ' keep improving. Just tap the stars.';
+			} else {
+				$subject = 'Last reminder: rate your transfer with ' . ( $b['snap']['provider'] ?? 'your provider' );
+				$intro   = 'Hi ' . self::e( $b['first_name'] ) . ', this is our last reminder, we promise. If you have a second, tap the stars to rate your ride with ' . $prov . '. If something went wrong, choose 1 or 2 stars and our team will contact you.';
+			}
+			self::send( $b['email'], $subject, self::wrap( 'How was your ride?', self::p( $intro ) . '<div style="margin:12px 0">' . $stars . '</div>' ), array( 'booking_id' => (int) $id, 'kind' => 0 === $count ? 'review' : 'review_reminder' ) );
 		}
 	}
 }
