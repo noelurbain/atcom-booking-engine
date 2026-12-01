@@ -58,6 +58,30 @@ final class ATC_Today {
 		return array( 'ok' => true, 'bounced' => $on );
 	}
 
+	/**
+	 * Our team confirmed a ride with the provider outside the portal (phone, WhatsApp, email): the ride counts as
+	 * confirmed and leaves "may not reach". The note is required and saved on the booking.
+	 */
+	public static function confirm_reach( string $number, int $leg_id, string $note ) {
+		global $wpdb;
+		$note = trim( sanitize_textarea_field( $note ) );
+		if ( '' === $note ) {
+			return new WP_Error( 'atc_note', 'Write how you confirmed it (who, how, when).', array( 'status' => 400 ) );
+		}
+		$l = $wpdb->get_row( $wpdb->prepare( 'SELECT l.*, p.name provider FROM ' . self::t( 'booking_legs' ) . ' l JOIN ' . self::t( 'bookings' ) . ' b ON b.id = l.booking_id LEFT JOIN ' . self::t( 'parties' ) . ' p ON p.id = l.party_id WHERE l.id = %d AND b.number = %s', $leg_id, strtoupper( $number ) ), ARRAY_A ); // phpcs:ignore
+		if ( ! $l ) {
+			return new WP_Error( 'atc_not_found', 'Ride not found.', array( 'status' => 404 ) );
+		}
+		$set = array( 'acknowledged_at' => $l['acknowledged_at'] ?: gmdate( 'Y-m-d H:i:s' ) );
+		if ( 'new' === $l['status'] ) {
+			$set['status'] = 'accepted';
+		}
+		$wpdb->update( self::t( 'booking_legs' ), $set, array( 'id' => $leg_id ) );
+		ATC_Install::log( 'leg', $leg_id, 'acknowledged', array( 'by' => get_current_user_id(), 'for_provider' => (int) $l['party_id'], 'how' => 'team: ' . mb_substr( $note, 0, 50 ) ) );
+		ATC_Bookings::add_note( $number, 'Confirmed with ' . ( $l['provider'] ?: 'the provider' ) . ': ' . $note );
+		return array( 'ok' => true );
+	}
+
 	public static function data(): array {
 		global $wpdb;
 		$b   = self::t( 'bookings' );
@@ -100,6 +124,7 @@ final class ATC_Today {
 				'provider' => (string) $r['provider'],
 				'party_id' => (int) $r['party_id'],
 				'legacy'   => ! empty( $snap['legacy'] ),
+				'leg'      => (int) $r['id'],
 			);
 		};
 
@@ -118,6 +143,9 @@ final class ATC_Today {
 			}
 			if ( ! $pid || ATC_Estimates::is( $pid ) ) {
 				continue; // estimated-price rides have their own list
+			}
+			if ( ! empty( $r['acknowledged_at'] ) ) {
+				continue; // the provider confirmed this ride (or our team confirmed it with them): we reached them
 			}
 			if ( ! isset( $state_cache[ $pid ] ) ) {
 				$why = array();

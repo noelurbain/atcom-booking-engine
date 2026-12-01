@@ -250,13 +250,24 @@
       return h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, title, ' ', h('span', { class: 'chip ' + (n ? tone : 'green'), text: n ? String(n) : 'All clear' }))),
         note ? h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: note }) : null, content);
     }
-    function rideRows(list) {
+    function reachCell(r) {
+      var note = h('textarea', { rows: 2, placeholder: 'How you confirmed it: who, how, when', style: 'width:100%;min-width:180px;display:none', 'aria-label': 'Note' });
+      var save = h('button', { type: 'button', class: 'btn dark', text: 'Save', style: 'display:none', onclick: function () {
+        if (!note.value.trim()) { note.focus(); return; }
+        save.disabled = true;
+        api('POST', '/bookings/' + r.number + '/reach', { leg: r.leg, note: note.value }).then(function () { toast('Confirmed. Note saved on ' + r.number + '.'); var tr = save.closest('tr'); if (tr) tr.remove(); }).catch(function (e) { save.disabled = false; fail(e); });
+      } });
+      var open = h('button', { type: 'button', class: 'btn', text: 'Confirmed with them', onclick: function () { open.style.display = 'none'; note.style.display = ''; save.style.display = ''; note.focus(); } });
+      return h('td', null, h('div', { style: 'display:grid;gap:6px' }, open, note, save));
+    }
+    function rideRows(list, withConfirm) {
       return list.map(function (r) {
         return h('tr', null, h('td', null, bookingLink(r.number), r.legacy ? h('div', { class: 'small atc-muted', text: 'old site' }) : null),
           h('td', null, h('strong', { text: r.when }), h('div', { class: 'small atc-muted', text: r.in_hours <= 0 ? 'now' : 'in ' + (r.in_hours < 48 ? r.in_hours + ' h' : Math.round(r.in_hours / 24) + ' days') })),
           h('td', null, r.airport + ' → ' + (r.place || ''), h('div', { class: 'small atc-muted', text: r.traveler + ' · ' + r.pax + ' pax' + (r.vehicle ? ' · ' + r.vehicle : '') })),
           h('td', null, plink(r.party_id, r.provider)),
-          h('td', null, h('span', { class: 'chip orange', text: r.why })));
+          h('td', null, h('span', { class: 'chip orange', text: r.why })),
+          withConfirm ? reachCell(r) : null);
       });
     }
     var bid = h('input', { type: 'number', min: 1, placeholder: 'Provider number', style: 'max-width:160px' });
@@ -303,7 +314,7 @@
           card('Rides in the next 48 hours at risk', 'red', r.unconfirmed.length, 'No provider yet, or the provider hasn’t confirmed. Call or reassign from the booking.',
             table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.unconfirmed), 'Every ride in the next 48 hours has a provider who confirmed it.')),
           card('Paid rides with a provider we may not reach', 'orange', r.reach.length, 'Rides in the next 14 days whose provider never signed in, has no payout details, has a bouncing email or no phone.',
-            table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why'], rideRows(r.reach), 'Every provider with a ride soon can be reached.')),
+            table(['Booking', 'Pickup', 'Trip', 'Provider', 'Why', ''], rideRows(r.reach, true), 'Every provider with a ride soon can be reached.')),
           quietBox,
           card('Tickets waiting for us', 'orange', r.tickets.length, null,
             table(['Ticket', 'Opened', 'Status'], r.tickets.map(function (t) {

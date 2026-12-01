@@ -78,6 +78,7 @@ final class ATC_REST_Control {
 				return $out;
 			}
 		);
+		$bk( 'reach', static fn( $n, $b ) => ATC_Today::confirm_reach( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['note'] ?? '' ) ) );
 		$bk( 'ack', static fn( $n, $b ) => ATC_Trips::acknowledge_for_provider( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['how'] ?? '' ) ) );
 		$bk( 'charge', static fn( $n, $b ) => ATC_Charges::request( $n, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ), (string) ( $b['reason'] ?? '' ), (int) ( $b['leg'] ?? 0 ) ) );
 		$bk( 'charge-cancel', static fn( $n, $b ) => ATC_Charges::cancel( $n, sanitize_key( (string) ( $b['id'] ?? '' ) ) ) );
