@@ -4,7 +4,8 @@
  * They can still get bookings, so we want them to check their prices and zones and to confirm rides.
  * Control → Needs you today lists them with a preview and a "send reminder" button; when the setting
  * "quiet_reminders" is on, the hourly job also sends the reminder by itself on Mondays, at most once every
- * 14 days per provider and 20 per run. Noel's own companies are never reminded.
+ * 14 days per provider and 20 per run, only to providers who are our only outside partner at an airport.
+ * Noel's own companies and placeholders on our own mailbox are never reminded.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -29,6 +30,42 @@ final class ATC_Quiet {
 		return in_array( $party_id, (array) apply_filters( 'atc_own_providers', self::OWN ), true );
 	}
 
+	/** Placeholder entries that use our own mailbox ("Local partner"): never real supply, never reminded. */
+	private static function placeholder( string $email ): bool {
+		return (bool) preg_match( '/@airporttransportation\.com$/i', trim( $email ) );
+	}
+
+	/** party_id => [iata, …]: airports where this provider is the only outside company with live prices. */
+	public static function sole_map(): array {
+		global $wpdb;
+		$p    = self::t( 'parties' );
+		$s    = self::t( 'services' );
+		$a    = self::t( 'airports' );
+		$rows = $wpdb->get_results(
+			"SELECT DISTINCT s.party_id, p.email, a.iata FROM {$s} s JOIN {$p} p ON p.id = s.party_id AND p.type = 'provider' AND p.status = 'live'
+			JOIN {$a} a ON a.id = s.airport_id WHERE s.status = 'live'", // phpcs:ignore
+			ARRAY_A
+		);
+		$by = array();
+		foreach ( $rows as $r ) {
+			$id = (int) $r['party_id'];
+			if ( self::own( $id ) || self::placeholder( (string) $r['email'] ) ) {
+				continue;
+			}
+			$by[ (string) $r['iata'] ][ $id ] = true;
+		}
+		$out = array();
+		foreach ( $by as $iata => $ids ) {
+			if ( 1 === count( $ids ) ) {
+				$out[ (int) array_key_first( $ids ) ][] = $iata;
+			}
+		}
+		foreach ( $out as &$list ) {
+			sort( $list );
+		}
+		return $out;
+	}
+
 	/** The list, quietest first. */
 	public static function list(): array {
 		global $wpdb;
@@ -48,11 +85,12 @@ final class ATC_Quiet {
 			$rides[ (int) $r['party_id'] ] = (int) $r['n'];
 		}
 		$reminded = (array) get_option( self::REMINDED, array() );
+		$sole     = self::sole_map();
 		$limit    = time() - self::DAYS * DAY_IN_SECONDS;
 		$out      = array();
 		foreach ( $rows as $r ) {
 			$id = (int) $r['id'];
-			if ( self::own( $id ) ) {
+			if ( self::own( $id ) || self::placeholder( (string) $r['email'] ) ) {
 				continue;
 			}
 			$seen = ATC_Partner::last_seen( $id );
@@ -72,9 +110,10 @@ final class ATC_Quiet {
 				'country'   => ( static fn( $c ) => 2 === strlen( $c ) ? ATC_Directory::country_name( $c ) : $c )( trim( (string) ( $r['hcountry'] ?: $r['acountry'] ) ) ),
 				'rides'     => (int) ( $rides[ $id ] ?? 0 ),
 				'reminded'  => (string) ( $reminded[ $id ] ?? '' ),
+				'sole'      => implode( ',', $sole[ $id ] ?? array() ),
 			);
 		}
-		usort( $out, static fn( $x, $y ) => $y['rides'] <=> $x['rides'] ?: ( ( $y['days'] ?? 9999 ) <=> ( $x['days'] ?? 9999 ) ) ?: strcasecmp( $x['name'], $y['name'] ) );
+		usort( $out, static fn( $x, $y ) => $y['rides'] <=> $x['rides'] ?: ( '' !== $y['sole'] ) <=> ( '' !== $x['sole'] ) ?: ( ( $y['days'] ?? 9999 ) <=> ( $x['days'] ?? 9999 ) ) ?: strcasecmp( $x['name'], $y['name'] ) );
 		return $out;
 	}
 
@@ -99,6 +138,9 @@ final class ATC_Quiet {
 				? 'We haven’t seen you in your portal ' . ( $row['days'] ? 'for ' . (int) $row['days'] . ' days' : 'for a while' ) . '. Please sign in and check that your prices, zones and vehicles are still right, so every booking you get is one you want.'
 				: 'You haven’t set up your portal password yet. Please do it now: in the portal you check your prices, zones and vehicles, confirm bookings and see your payouts.'
 		);
+		if ( '' !== $row['sole'] ) {
+			$body .= ATC_Mail::p( '<strong>You are our only partner at ' . esc_html( str_replace( ',', ', ', $row['sole'] ) ) . '.</strong> Every traveler who books a private transfer there with us is a ride for you, so we want your portal ready.' );
+		}
 		if ( $row['rides'] ) {
 			$body .= ATC_Mail::p( '<strong>You have ' . (int) $row['rides'] . ' upcoming ride' . ( 1 === $row['rides'] ? '' : 's' ) . '.</strong> Please open each one and confirm it, so the traveler knows you have it.' );
 		}
@@ -150,7 +192,7 @@ final class ATC_Quiet {
 			if ( $sent >= 20 ) {
 				break;
 			}
-			if ( $r['reminded'] && $r['reminded'] > $limit ) {
+			if ( '' === $r['sole'] || ( $r['reminded'] && $r['reminded'] > $limit ) ) {
 				continue;
 			}
 			$res = self::send( $r['party_id'] );
