@@ -139,7 +139,7 @@ final class ATC_Quiet {
 				: 'You haven’t set up your portal password yet. Please do it now: in the portal you check your prices, zones and vehicles, confirm bookings and see your payouts.'
 		);
 		if ( '' !== $row['sole'] ) {
-			$body .= ATC_Mail::p( '<strong>You are our only partner at ' . esc_html( str_replace( ',', ', ', $row['sole'] ) ) . '.</strong> Every traveler who books a private transfer there with us is a ride for you, so we want your portal ready.' );
+			$body .= ATC_Mail::p( '<strong>Right now you are the only company we work with at ' . esc_html( str_replace( ',', ', ', $row['sole'] ) ) . '.</strong> Every traveler who books a private transfer there with us today is a ride for you, so we want your portal ready. (This is not an exclusive agreement: we never work with exclusivity, and other companies may join later.)' );
 		}
 		if ( $row['rides'] ) {
 			$body .= ATC_Mail::p( '<strong>You have ' . (int) $row['rides'] . ' upcoming ride' . ( 1 === $row['rides'] ? '' : 's' ) . '.</strong> Please open each one and confirm it, so the traveler knows you have it.' );
