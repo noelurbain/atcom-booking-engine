@@ -1674,7 +1674,8 @@
               h('div', { class: 'rows' },
                 h('div', null, h('span', { text: 'State' }), h('strong', { text: b.payment.state === 'authorized' ? 'Card on hold, not charged' : (b.payment.state === 'released' ? 'Hold released, not charged' : b.payment.state) })),
                 b.payment.hold ? h('div', null, h('span', { text: 'Hold released by itself' }), h('strong', { text: b.payment.hold })) : null,
-                b.payment.estimate ? h('p', { class: 'small atc-muted', style: 'margin:0', text: 'Booked at an estimated price (market + 25%). Give the ride to a provider below: that charges the card. Cancel releases the hold.' + (b.payment.quote ? ' Price request ' + b.payment.quote + ' went to the companies at this airport.' : '') }) : null,
+                b.payment.estimate ? h('p', { class: 'small atc-muted', style: 'margin:0', text: 'Booked at an estimated price (one local company\'s price + 25%). Give the ride to a provider below: that charges the card. Cancel releases the hold.' + (b.payment.quote ? ' Price request ' + b.payment.quote + ' went to the companies at this airport.' : '') }) : null,
+                b.payment.estimate && (b.payment.estimate_for || []).length ? h('p', { class: 'small', style: 'margin:4px 0 0' }, [h('strong', { text: 'Sold at the price of: ' }), document.createTextNode(b.payment.estimate_for.map(function (e) { return (e.company || 'unknown company') + ' (' + cash(e.market) + (e.email ? ', ' + e.email : (e.phone ? ', ' + e.phone : '')) + ')' + (b.payment.estimate_for.length > 1 ? ' · ' + e.direction : ''); }).join('; '))]) : null,
                 h('div', null, h('span', { text: 'Method' }), h('strong', { text: b.payment.method ? b.payment.method.charAt(0).toUpperCase() + b.payment.method.slice(1) : '–' })),
                 b.payment.stripe ? h('div', null, h('span', { text: 'Stripe payment' }), h('a', { href: 'https://dashboard.stripe.com/payments/' + b.payment.stripe, target: '_blank', rel: 'noopener', text: 'Open in Stripe ↗' })) : null,
                 h('div', null, h('span', { text: 'Refunded' }), h('strong', { text: b.payment.refunded ? cash(b.payment.refunded) : 'nothing' })))),
@@ -2812,13 +2813,13 @@
         api('POST', '/companies/link', { post_id: linkId.value, airport_id: airportId }).then(function (nd) { linkId.value = ''; toast('Added.'); draw(nd); }).catch(fail);
       } });
       var apply = d.suggested.length ? h('button', { class: 'btn dark', type: 'button', text: 'Set our estimated prices from these (' + d.suggested.length + ')', onclick: function () {
-        if (!window.confirm('Replace the estimated prices of these ' + d.suggested.length + ' destination and vehicle pairs with the companies\' median price? Travelers see it + 25%.')) return;
+        if (!window.confirm('Replace the estimated prices of these ' + d.suggested.length + ' destination and vehicle pairs? Each uses one company\'s price (1 company: its price; 2: the cheaper; 3+: the middle one). Travelers see it + 25%.')) return;
         apply.disabled = true;
         api('POST', '/companies/apply', { airport_id: airportId }).then(function (nd) { toast(nd.applied + ' estimated prices updated.'); viewContentAirport(airportId); }).catch(function (e) { apply.disabled = false; fail(e); });
       } }) : null;
       add(card, [
         h('div', { class: 'pad' }, h('h2', { text: 'Local companies (' + d.companies.length + ')' }),
-          h('p', { class: 'small atc-muted', text: 'Transfer companies we found here, from the directory. Save the prices on their own websites: our estimated prices use their median + 25%. They get the price requests first when a traveler books here at an estimated price.' })),
+          h('p', { class: 'small atc-muted', text: 'Transfer companies we found here, from the directory. Save the prices on their own websites: each estimated price is one company\'s price + 25% (1 company: its price; 2: the cheaper; 3+: the middle one), and a booking at that price is tied to that company. They get the price requests first when a traveler books here at an estimated price.' })),
         h('div', { class: 'scroll' }, h('table', null,
           h('thead', null, h('tr', null, ['Company', 'Contact', 'Where we are', 'Quotes', 'Prices on their site'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
           h('tbody', null, d.companies.length ? d.companies.map(function (c) {

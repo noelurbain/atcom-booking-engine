@@ -572,6 +572,7 @@ final class ATC_Schema {
   market_cents bigint(20) NOT NULL DEFAULT 0,
   round_trip_cents bigint(20) NULL,
   source varchar(255) NOT NULL DEFAULT '',
+  company_id bigint(20) unsigned NULL,
   updated_by bigint(20) unsigned NULL,
   updated_at datetime NOT NULL,
   PRIMARY KEY  (id),

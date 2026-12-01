@@ -176,7 +176,7 @@ class ATC_Quotes {
 				'name'          => trim( $b['first_name'] . ' ' . $b['last_name'] ),
 				'email'         => (string) $b['email'],
 				'phone'         => (string) $b['phone'],
-				'notes'         => mb_substr( trim( 'Vehicle: ' . ( $s['vehicle'] ?? '' ) . '. ' . (string) ( $first['notes'] ?? '' ) ), 0, 1500 ),
+				'notes'         => mb_substr( trim( 'Vehicle: ' . ( $s['vehicle'] ?? '' ) . '. ' . self::estimate_for_text( $s ) . (string) ( $first['notes'] ?? '' ) ), 0, 1500 ),
 				'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'booking' => $b['number'], 'pay_up_to' => $pay ) ),
 				'created_at'    => self::now(),
 				'updated_at'    => self::now(),
@@ -190,6 +190,17 @@ class ATC_Quotes {
 		self::mail_team_new( $quote, $asked );
 		ATC_Install::log( 'quote', (int) $quote['id'], 'created', array( 'asked' => count( $asked ), 'booking' => $b['number'] ) );
 		return $number;
+	}
+
+	/** "Sold at the price of: Company (USD x)." for an estimated-price booking, from its snapshot. */
+	public static function estimate_for_text( array $snap ): string {
+		$names = array();
+		foreach ( (array) ( $snap['estimate_for'] ?? array() ) as $e ) {
+			if ( ! empty( $e['company'] ) ) {
+				$names[ $e['company'] ] = $e['company'] . ' (their price ' . ATC_Book::money( (int) $e['market'] ) . ( ! empty( $e['email'] ) ? ', ' . $e['email'] : ( ! empty( $e['phone'] ) ? ', ' . $e['phone'] : '' ) ) . ')';
+			}
+		}
+		return $names ? 'Sold at the price of: ' . implode( '; ', $names ) . '. ' : '';
 	}
 
 	/** The estimated-price booking was released or cancelled: its request is closed. */

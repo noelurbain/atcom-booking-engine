@@ -261,6 +261,7 @@ final class ATC_Bookings {
 				'refunded' => (int) ( $snap['refunded'] ?? 0 ),
 				'hold'     => 'authorized' === ( $snap['payment'] ?? '' ) && ! empty( $snap['hold_until'] ) ? ATC_Search::local( gmdate( 'Y-m-d H:i:s', (int) $snap['hold_until'] - ATC_Estimates::RELEASE ), 'Europe/Paris' ) . ' (Paris)' : '',
 				'estimate' => ! empty( $snap['estimate'] ),
+				'estimate_for' => array_values( (array) ( $snap['estimate_for'] ?? array() ) ),
 				'quote'    => (string) ( $snap['estimate_quote'] ?? '' ),
 			),
 			'source'   => array(

@@ -10,6 +10,10 @@
  * no fee because nothing was captured.
  *
  * Estimated prices only show where no real provider has a price for that address.
+ *
+ * Rule (Noel, 1 Dec 2026): each estimated price is one real company's own price + 25%, so every booking
+ * at an estimated price is tied to the company whose price it is (estimates.company_id, a directory
+ * profile). With 1 company priced: its price; 2: the cheaper; 3 or more: the middle one.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -128,6 +132,8 @@ final class ATC_Estimates {
 					'price'      => self::price( (int) $r['market_cents'] ),
 					'price_rt'   => self::price( null === $r['round_trip_cents'] ? 2 * (int) $r['market_cents'] : (int) $r['round_trip_cents'] ),
 					'source'     => (string) $r['source'],
+					'company_id' => (int) ( $r['company_id'] ?? 0 ),
+					'company'    => ! empty( $r['company_id'] ) ? html_entity_decode( get_the_title( (int) $r['company_id'] ), ENT_QUOTES ) : '',
 					'updated'    => substr( (string) $r['updated_at'], 0, 10 ),
 				),
 				$rows
@@ -161,6 +167,7 @@ final class ATC_Estimates {
 			'market_cents'     => $market,
 			'round_trip_cents' => $rt ?: null,
 			'source'           => mb_substr( sanitize_text_field( (string) ( $in['source'] ?? '' ) ), 0, 255 ),
+			'company_id'       => ! empty( $in['company_id'] ) ? (int) $in['company_id'] : null,
 			'updated_by'       => get_current_user_id() ?: null,
 			'updated_at'       => self::now(),
 		);
@@ -221,11 +228,46 @@ final class ATC_Estimates {
 		if ( ! $b || ! self::is_booking( $b ) || ! empty( $b['snap']['estimate_quote'] ) ) {
 			return;
 		}
+		$b['snap']['estimate_for'] = self::companies_for( $b );
+		ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
 		$number = ATC_Quotes::from_booking( $b );
 		if ( $number ) {
 			$b['snap']['estimate_quote'] = $number;
 			ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
 		}
+	}
+
+	/**
+	 * The company whose price each estimated-price ride was sold at (from the estimate behind that
+	 * destination and vehicle): [{leg, direction, company_id, company, email, phone, market}].
+	 */
+	public static function companies_for( array $b ): array {
+		global $wpdb;
+		$out = array();
+		foreach ( (array) ( $b['legs'] ?? array() ) as $l ) {
+			if ( ! self::is( (int) $l['party_id'] ) || empty( $l['zone_id'] ) ) {
+				continue;
+			}
+			$vt = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT vehicle_type_id FROM ' . self::t( 'services' ) . ' WHERE id = %d', (int) ( $l['service_id'] ?? 0 ) ) );
+			$e  = $wpdb->get_row( $wpdb->prepare( 'SELECT company_id, market_cents, round_trip_cents, source FROM ' . self::t( 'estimates' ) . ' WHERE zone_id = %d AND vehicle_type_id = %d', (int) $l['zone_id'], $vt ), ARRAY_A );
+			if ( ! $e ) {
+				continue;
+			}
+			$cid   = (int) ( $e['company_id'] ?? 0 );
+			$c     = $cid ? (array) get_post_meta( $cid, ATC_Directory::CLAIM_CONTACT, true ) : array();
+			$m     = $cid ? (array) get_post_meta( $cid, '_atc', true ) : array();
+			$out[] = array(
+				'leg'        => (int) $l['id'],
+				'direction'  => (string) ( $l['direction'] ?? '' ),
+				'company_id' => $cid,
+				'company'    => $cid ? html_entity_decode( get_the_title( $cid ), ENT_QUOTES ) : '',
+				'email'      => (string) ( $c['email'] ?? '' ),
+				'phone'      => (string) ( $c['phone'] ?? ( $m['phone'] ?? '' ) ),
+				'market'     => (int) $e['market_cents'],
+				'source'     => (string) $e['source'],
+			);
+		}
+		return $out;
 	}
 
 	/** Charge the held card: our team gave the ride to a real provider. */

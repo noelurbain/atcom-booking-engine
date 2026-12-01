@@ -2,7 +2,7 @@
 /**
  * Local companies at an airport: the transfer companies we found there (directory profiles), with their
  * contacts, the prices on their own websites, and where we are with them (invited to claim, asked for a
- * quote, answered, joined). Their prices are the benchmark for our estimated prices (median + 25%),
+ * quote, answered, joined). Their prices are the benchmark for our estimated prices (one company's price + 25%),
  * and they are the first ones asked when a traveler books at an estimated price.
  */
 
@@ -126,8 +126,10 @@ final class ATC_Companies {
 		foreach ( array_map( 'intval', $ids ) as $id ) {
 			$p     = (array) get_post_meta( $id, self::PRICES, true );
 			$out[] = array(
-				'name'   => html_entity_decode( get_the_title( $id ), ENT_QUOTES ) . ' (platform)',
-				'prices' => array( 'rows' => array_values( (array) ( $p['rows'] ?? array() ) ) ),
+				'id'       => $id,
+				'platform' => true,
+				'name'     => html_entity_decode( get_the_title( $id ), ENT_QUOTES ) . ' (platform)',
+				'prices'   => array( 'rows' => array_values( (array) ( $p['rows'] ?? array() ) ) ),
 			);
 		}
 		return $out;
@@ -254,44 +256,58 @@ final class ATC_Companies {
 		return self::list( $airport_id );
 	}
 
-	/** Median price per destination and vehicle across the companies (one way, and round trip when they give one). */
+	/**
+	 * Our price per destination and vehicle comes from one real company (Noel, 1 Dec 2026), so a booking at
+	 * that price is tied to that company: 1 company priced → its price; 2 → the cheaper; 3 or more → the
+	 * middle one (the lower of the two middle ones when the count is even). Local operators are used first;
+	 * booking platforms only when no local operator has a price for that pair.
+	 */
 	private static function suggested( array $companies, array $zone_ids = array() ): array {
 		$cells = array();
 		foreach ( $companies as $c ) {
+			$platform = ! empty( $c['platform'] );
 			foreach ( $c['prices']['rows'] as $r ) {
 				if ( $zone_ids && ! in_array( (int) $r['zone_id'], $zone_ids, true ) ) {
 					continue;
 				}
 				$k = $r['zone_id'] . ':' . $r['vehicle'];
-				$cells[ $k ]['zone_id']  = (int) $r['zone_id'];
-				$cells[ $k ]['vehicle']  = (int) $r['vehicle'];
-				$cells[ $k ]['one'][]    = (int) $r['one_way'];
-				$cells[ $k ]['who'][]    = $c['name'] . ' ' . ATC_Book::money( (int) $r['one_way'] );
-				if ( ! empty( $r['round_trip'] ) ) {
-					$cells[ $k ]['rt'][] = (int) $r['round_trip'];
-				}
+				$cells[ $k ]['zone_id']          = (int) $r['zone_id'];
+				$cells[ $k ]['vehicle']          = (int) $r['vehicle'];
+				$cells[ $k ][ $platform ? 'platforms' : 'locals' ][] = array(
+					'id'   => (int) ( $c['id'] ?? 0 ),
+					'name' => (string) $c['name'],
+					'one'  => (int) $r['one_way'],
+					'rt'   => empty( $r['round_trip'] ) ? null : (int) $r['round_trip'],
+				);
 			}
 		}
-		$median = static function ( array $v ): int {
-			sort( $v );
-			$n = count( $v );
-			return $n % 2 ? $v[ intdiv( $n, 2 ) ] : (int) round( ( $v[ $n / 2 - 1 ] + $v[ $n / 2 ] ) / 2 );
-		};
 		$out = array();
 		foreach ( $cells as $c ) {
+			$pool = ! empty( $c['locals'] ) ? $c['locals'] : (array) ( $c['platforms'] ?? array() );
+			if ( ! $pool ) {
+				continue;
+			}
+			usort( $pool, static fn( $a, $b ) => $a['one'] <=> $b['one'] );
+			$n    = count( $pool );
+			$pick = $pool[ $n <= 2 ? 0 : intdiv( $n - 1, 2 ) ];
+			$how  = 1 === $n ? 'only price' : ( 2 === $n ? 'cheaper of 2' : 'middle of ' . $n );
+			$all  = array_merge( (array) ( $c['locals'] ?? array() ), (array) ( $c['platforms'] ?? array() ) );
 			$out[] = array(
 				'zone_id'    => $c['zone_id'],
 				'vehicle'    => $c['vehicle'],
-				'market'     => $median( $c['one'] ),
-				'round_trip' => ! empty( $c['rt'] ) ? $median( $c['rt'] ) : null,
-				'count'      => count( $c['one'] ),
-				'who'        => implode( ', ', $c['who'] ),
+				'market'     => $pick['one'],
+				'round_trip' => $pick['rt'],
+				'company_id' => $pick['id'],
+				'company'    => $pick['name'],
+				'how'        => $how,
+				'count'      => $n,
+				'who'        => implode( ', ', array_map( static fn( $x ) => $x['name'] . ' ' . ATC_Book::money( $x['one'] ), $all ) ),
 			);
 		}
 		return $out;
 	}
 
-	/** Our estimated prices from the companies' median prices (every destination and vehicle where we have one). */
+	/** Our estimated prices from one company's price per destination and vehicle (see suggested()). */
 	public static function apply( int $airport_id ) {
 		$list = self::list( $airport_id );
 		$n    = 0;
@@ -302,14 +318,15 @@ final class ATC_Companies {
 					'vehicle'    => $s['vehicle'],
 					'market'     => $s['market'] / 100,
 					'round_trip' => null === $s['round_trip'] ? '' : $s['round_trip'] / 100,
-					'source'     => 'Median of ' . $s['count'] . ' price' . ( 1 === $s['count'] ? '' : 's' ) . ' (' . current_time( 'j M Y' ) . '): ' . $s['who'],
+					'company_id' => $s['company_id'],
+					'source'     => 'Company price: ' . $s['company'] . ' (' . $s['how'] . ', ' . current_time( 'j M Y' ) . '): ' . $s['who'],
 				)
 			);
 			if ( ! is_wp_error( $r ) ) {
 				++$n;
 			}
 		}
-		// Estimates we made from company medians that no company here backs any more (a company was
+		// Estimates we made from company prices that no company here backs any more (a company was
 		// removed, e.g. a booking platform like ours, Noel 30 Nov) are taken down. Hand-set ones stay.
 		global $wpdb;
 		$keep   = array();
@@ -319,7 +336,7 @@ final class ATC_Companies {
 		$zones  = array_map( 'intval', array_column( ATC_Catalog::zones( $airport_id ), 'id' ) );
 		$pruned = 0;
 		if ( $zones ) {
-			$rows = $wpdb->get_results( 'SELECT zone_id, vehicle_type_id FROM ' . ATC_Schema::table( 'estimates' ) . " WHERE source LIKE 'Median of %' AND zone_id IN (" . implode( ',', $zones ) . ')', ARRAY_A ); // phpcs:ignore
+			$rows = $wpdb->get_results( 'SELECT zone_id, vehicle_type_id FROM ' . ATC_Schema::table( 'estimates' ) . " WHERE ( source LIKE 'Median of %' OR source LIKE 'Company price: %' ) AND zone_id IN (" . implode( ',', $zones ) . ')', ARRAY_A ); // phpcs:ignore
 			foreach ( (array) $rows as $e ) {
 				if ( empty( $keep[ $e['zone_id'] . ':' . $e['vehicle_type_id'] ] ) ) {
 					ATC_Estimates::save( array( 'zone_id' => (int) $e['zone_id'], 'vehicle' => (int) $e['vehicle_type_id'], 'market' => '' ) );
@@ -333,7 +350,7 @@ final class ATC_Companies {
 	/**
 	 * Set up an airport from our research in one call (Coverage batches, Noel 30 Nov):
 	 * destinations (shared zones, outline from OpenStreetMap/Google), the local companies' directory profiles
-	 * with their contacts and the prices on their websites, then our estimated prices (median + 25%).
+	 * with their contacts and the prices on their websites, then our estimated prices (one company's price + 25%: see suggested()).
 	 * Existing zones and profiles with the same name are reused, so it can be sent again to add or correct.
 	 *
 	 * in: {airport_id, apply:bool, zones:[{name, query?}], companies:[{name, summary, about:[para], location,
