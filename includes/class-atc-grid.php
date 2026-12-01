@@ -102,13 +102,28 @@ final class ATC_Grid {
 		} elseif ( 'booked' === $sort ) {
 			usort( $posts, static fn( $a, $b ) => $book_of( $b ) <=> $book_of( $a ) ?: (int) $vol_of( $b ) <=> (int) $vol_of( $a ) ?: strcasecmp( $a->post_title, $b->post_title ) );
 		}
-		$missing = 0;
-		foreach ( $posts as $p ) {
-			if ( ! has_post_thumbnail( $p ) ) {
-				++$missing;
+		// Photo kind: "new" = made for this page by us (generator, or uploaded after the move); "old" = this page's own
+		// photo brought over from the old site (October 2026 import); "stock" = no photo or a shared vehicle photo.
+		$kind_of = static function ( $p ) {
+			$t = (int) get_post_thumbnail_id( $p );
+			if ( ! $t || (int) get_post_field( 'post_parent', $t ) !== (int) $p->ID ) {
+				return 'stock';
 			}
+			if ( get_post_meta( $p->ID, '_atc_img', true ) ) {
+				return 'new';
+			}
+			return 0 === strpos( (string) get_post_meta( $t, '_wp_attached_file', true ), '2026/10/' ) ? 'old' : 'new';
+		};
+		$kinds = array();
+		foreach ( $posts as $p ) {
+			$kinds[ $p->ID ] = $kind_of( $p );
 		}
-		$url  = static fn( $sh, $so ) => esc_url( add_query_arg( array_filter( array( 'show' => 'all' === $sh ? null : $sh, 'sort' => 'home' === $so ? null : $so ) ), home_url( '/' . self::PATH . '/' ) ) );
+		$photo = isset( $_GET['photo'] ) && in_array( $_GET['photo'], array( 'new', 'old', 'stock' ), true ) ? (string) $_GET['photo'] : 'any'; // phpcs:ignore
+		$pc    = array_count_values( $kinds ) + array( 'new' => 0, 'old' => 0, 'stock' => 0 );
+		if ( 'any' !== $photo ) {
+			$posts = array_values( array_filter( $posts, static fn( $p ) => $kinds[ $p->ID ] === $photo ) );
+		}
+		$url  = static fn( $sh, $so, $ph = null ) => esc_url( add_query_arg( array_filter( array( 'show' => 'all' === $sh ? null : $sh, 'sort' => 'home' === $so ? null : $so, 'photo' => 'any' === ( $ph ?? $photo ) ? null : ( $ph ?? $photo ) ) ), home_url( '/' . self::PATH . '/' ) ) );
 		$pill = static fn( $on, $href, $txt ) => '<a href="' . $href . '" style="display:inline-block;padding:8px 14px;border-radius:999px;font-weight:700;font-size:14px;text-decoration:none;' . ( $on ? 'background:#111;color:#fff' : 'background:#fff;color:#111;border:1px solid #ddd' ) . '">' . esc_html( $txt ) . '</a>';
 
 		get_header();
@@ -118,11 +133,18 @@ final class ATC_Grid {
 				<div class="atc-sechead">
 					<span class="atc-eyebrow">Photo review</span>
 					<h1 class="atc-h2">All destinations</h1>
-					<p><?php echo (int) count( $posts ); ?> booking pages<?php echo 'sells' === $show ? ' that sell' : ''; ?>, <?php echo 'searched' === $sort ? 'most searched on Google first (global monthly searches for "… airport transportation", transfer, shuttle and taxi)' : ( 'booked' === $sort ? 'most booked on our site first (all time)' : 'homepage ones first, then A–Z' ); ?>. <?php echo $missing ? (int) $missing . ' without their own photo (marked).' : 'All have their own photo.'; ?></p>
+					<p><?php echo (int) count( $posts ); ?> booking pages<?php echo 'sells' === $show ? ' that sell' : ''; ?>, <?php echo 'searched' === $sort ? 'most searched on Google first (global monthly searches for "… airport transportation", transfer, shuttle and taxi)' : ( 'booked' === $sort ? 'most booked on our site first (all time)' : 'homepage ones first, then A–Z' ); ?>. Photos: <?php echo (int) $pc['new']; ?> new, <?php echo (int) $pc['old']; ?> from the old site, <?php echo (int) $pc['stock']; ?> stock or none.</p>
 				</div>
 				<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px">
 					<?php echo $pill( 'all' === $show, $url( 'all', $sort ), 'All · ' . $all ); // phpcs:ignore ?>
 					<?php echo $pill( 'sells' === $show, $url( 'sells', $sort ), 'Sells · ' . $sells_n ); // phpcs:ignore ?>
+				</div>
+				<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;align-items:center">
+					<span class="atc-muted" style="font-size:14px">Photo</span>
+					<?php echo $pill( 'any' === $photo, $url( $show, $sort, 'any' ), 'Any' ); // phpcs:ignore ?>
+					<?php echo $pill( 'new' === $photo, $url( $show, $sort, 'new' ), 'New · ' . $pc['new'] ); // phpcs:ignore ?>
+					<?php echo $pill( 'old' === $photo, $url( $show, $sort, 'old' ), 'Old site · ' . $pc['old'] ); // phpcs:ignore ?>
+					<?php echo $pill( 'stock' === $photo, $url( $show, $sort, 'stock' ), 'Stock or none · ' . $pc['stock'] ); // phpcs:ignore ?>
 				</div>
 				<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 28px;align-items:center">
 					<span class="atc-muted" style="font-size:14px">Rank by</span>
@@ -135,13 +157,13 @@ final class ATC_Grid {
 						$m     = atc_meta( $c->ID );
 						$img   = atc_featured_url( $c->ID );
 						$terms = get_the_terms( $c->ID, 'atc_country' );
-						$own   = has_post_thumbnail( $c );
+						$kind  = $kinds[ $c->ID ];
 						$onhp  = in_array( $c->post_name, $home, true );
 						?>
 						<a class="atc-dest" href="<?php echo esc_url( get_permalink( $c ) ); ?>">
 							<span class="atc-card-media" style="<?php echo $img ? 'background-image:url(' . esc_url( $img ) . ')' : 'background:#E9E4DB'; ?>">
 								<span style="display:flex;gap:6px;flex-wrap:wrap"><?php if ( atc_m( $m, 'iata' ) ) : ?><span class="atc-code"><?php echo esc_html( $m['iata'] ); ?></span><?php endif; ?>
-								<?php if ( ! $own ) : ?><span class="atc-code" style="background:#C0392B;color:#fff">No own photo</span><?php elseif ( $onhp ) : ?><span class="atc-code">Homepage</span><?php endif; ?></span>
+								<?php if ( 'stock' === $kind ) : ?><span class="atc-code" style="background:#C0392B;color:#fff">Stock photo</span><?php elseif ( 'old' === $kind ) : ?><span class="atc-code" style="background:#E67E22;color:#fff">Old-site photo</span><?php endif; ?><?php if ( $onhp ) : ?><span class="atc-code">Homepage</span><?php endif; ?></span>
 							</span>
 							<span style="display:flex;flex-direction:column;gap:4px"><strong><?php echo esc_html( get_the_title( $c ) ); ?></strong><span class="atc-muted"><?php echo $terms && ! is_wp_error( $terms ) ? esc_html( $terms[0]->name ) : ''; ?><?php echo atc_m( $m, 'from' ) ? ' · from ' . esc_html( atc_price( $m['from'] ) ) : ''; ?></span><span class="atc-muted" style="font-size:13px"><?php $v = $vol_of( $c ); echo esc_html( ( null === $v ? 'Google: –' : 'Google: ' . number_format( $v ) . '/mo' ) . ' · ' . $book_of( $c ) . ' booked' ); ?></span></span>
 						</a>
