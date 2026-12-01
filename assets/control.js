@@ -1114,6 +1114,7 @@
         h('div', { class: 'small atc-muted', text: q.asked.length ? 'Asked: ' + q.asked.join(', ') : 'Nobody was asked automatically.' }),
         offers,
         h('div', { class: 'atc-actions' },
+          q.status !== 'won' && q.status !== 'closed' ? h('button', { type: 'button', class: 'btn', text: 'Ask new companies', title: 'Email the trip to providers and directory companies added since, never twice to the same one', onclick: function (e) { e.target.disabled = true; api('POST', '/quotes/' + q.id + '/ask', {}).then(function (r) { toast(r.asked_now.length ? 'Asked: ' + r.asked_now.join(', ') : 'No new company with an email for this airport yet.'); load(); }).catch(function (x) { e.target.disabled = false; fail(x); }); } }) : null,
           q.status !== 'won' ? h('button', { type: 'button', class: 'btn', text: 'Mark as booked', onclick: function () { setStatus('won'); } }) : null,
           q.status !== 'closed' ? h('button', { type: 'button', class: 'link', text: 'Close', onclick: function () { setStatus('closed'); } }) : null));
     }

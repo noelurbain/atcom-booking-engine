@@ -38,6 +38,7 @@ class ATC_Quotes {
 		$team = array( 'ATC_Rest_Control', 'can' );
 		register_rest_route( self::NS, '/control/quotes', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'rest_list' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/send', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_send' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/ask', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_ask' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/status', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_status' ), 'permission_callback' => $team ) );
 	}
 
@@ -271,13 +272,21 @@ class ATC_Quotes {
 	}
 
 	private static function ask_providers( array $q ): array {
+		$before = (array) ( $q['snap']['asked'] ?? array() );
+		$done   = array();
+		foreach ( $before as $a ) {
+			$done[ strtolower( (string) ( $a['email'] ?? '' ) ) ] = true;
+		}
 		$asked = array();
 		foreach ( self::candidates( $q ) as $c ) {
+			if ( isset( $done[ strtolower( $c['email'] ) ] ) ) {
+				continue; // asked already: never email the same company twice
+			}
 			if ( self::mail_provider_request( $q, $c ) ) {
 				$asked[] = $c + array( 'at' => self::now() );
 			}
 		}
-		$q['snap']['asked'] = $asked;
+		$q['snap']['asked'] = array_merge( $before, $asked );
 		self::save_snap( $q );
 		if ( $asked ) {
 			global $wpdb;
@@ -431,6 +440,17 @@ class ATC_Quotes {
 			);
 		}
 		return rest_ensure_response( array( 'quotes' => $out ) );
+	}
+
+	/** POST: ask the companies added since the request came in (new providers or directory companies with an email). */
+	public static function rest_ask( WP_REST_Request $r ) {
+		$q = self::get( (int) $r['id'] );
+		if ( ! $q ) {
+			return self::err( 'Request not found.', 404 );
+		}
+		$new = self::ask_providers( $q );
+		ATC_Install::log( 'quote', (int) $q['id'], 'asked', array( 'count' => count( $new ) ) );
+		return rest_ensure_response( array( 'number' => $q['number'], 'asked_now' => array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', $new ) ) );
 	}
 
 	public static function rest_send( WP_REST_Request $r ) {
