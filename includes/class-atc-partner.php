@@ -201,7 +201,7 @@ final class ATC_Partner {
 		ATC_Directory::$claiming = 0;
 
 		ATC_Mail::defer( static fn() => self::mail_welcome( $email, $contact, $company ) );
-		ATC_Mail::defer( static fn() => self::mail_team( 'New provider sign-up: ' . $company, "Company: {$company}\nContact: {$contact}\nEmail: {$email}\nWhatsApp: {$phone}\nMain airport: " . ATC_Catalog::airport_label( $airport ) . ( $new_airport ? "\n\nNEW AIRPORT, added from Google: {$airport['name']} ({$airport['city']}, {$airport['country']}, time zone {$airport['timezone']}). It has no IATA code and no zones yet." : '' ) . ( '' !== $fleet ? "\nFleet size: {$fleet}" : '' ) . "\n\nAbout:\n{$about}\n\nReview: " . home_url( '/control/providers/' . $party_id . '/' ) ) );
+		ATC_Mail::defer( static fn() => self::mail_team( 'New provider sign-up: ' . $company, "Company: {$company}\nContact: {$contact}\nEmail: {$email}\nWhatsApp: {$phone}\nMain airport: " . ATC_Catalog::airport_label( $airport ) . "\nCity: " . ( trim( (string) ( $airport['city'] ?? '' ) ) ?: '-' ) . "\nCountry: " . ( ! empty( $airport['country'] ) ? ( 2 === strlen( (string) $airport['country'] ) ? ATC_Directory::country_name( (string) $airport['country'] ) : (string) $airport['country'] ) : '-' ) . ( $new_airport ? "\n\nNEW AIRPORT, added from Google: {$airport['name']} ({$airport['city']}, {$airport['country']}, time zone {$airport['timezone']}). It has no IATA code and no zones yet." : '' ) . ( '' !== $fleet ? "\nFleet size: {$fleet}" : '' ) . "\n\nAbout:\n{$about}\n\nReview: " . home_url( '/control/providers/' . $party_id . '/' ) ) );
 
 		return (int) $user_id;
 	}
