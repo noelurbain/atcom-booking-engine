@@ -225,11 +225,12 @@ final class ATC_Content {
 	}
 
 	/**
-	 * One-off: write the Cancún destination pages from data/cancun-routes.json. New pages are made as drafts for
+	 * Write destination pages from data/{name}-routes.json (Cancún first, Miami 1 Dec 2026). New pages are made as drafts for
 	 * review. Pages that already exist are only rewritten when $existing is true (their image is kept).
 	 */
-	public static function seed_routes( bool $existing = false ): array {
-		$file = ATC_DIR . 'data/cancun-routes.json';
+	public static function seed_routes( bool $existing = false, string $name = 'cancun-routes.json' ): array {
+		$name = preg_match( '/^[a-z0-9-]+-routes\.json$/', $name ) ? $name : 'cancun-routes.json';
+		$file = ATC_DIR . 'data/' . $name;
 		$rows = is_readable( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : array(); // phpcs:ignore
 		$out  = array();
 		// The maps key is not stored in the plugin: take it from an existing route page's map.

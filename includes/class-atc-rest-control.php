@@ -462,7 +462,7 @@ final class ATC_REST_Control {
 				},
 			)
 		);
-		self::route( '/content/seed-routes', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Content::seed_routes( ! empty( self::body( $r )['existing'] ) ) ) ) );
+		self::route( '/content/seed-routes', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Content::seed_routes( ! empty( self::body( $r )['existing'] ), (string) ( self::body( $r )['file'] ?? 'cancun-routes.json' ) ) ) ) );
 		self::route( '/content', array( 'GET' => static fn() => rest_ensure_response( ATC_Content::overview() ) ) );
 		self::route( '/coverage', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Coverage::report( ! empty( $r['fresh'] ) ) ) ) );
 		self::route( '/coverage/add-airports', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Coverage::add_missing_airports( max( 1, min( 60, (int) ( self::body( $r )['limit'] ?? 30 ) ) ) ) ) ) );
