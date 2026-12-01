@@ -278,12 +278,13 @@
         var withRides = q.rows.filter(function (x) { return x.rides; }).length;
         var prev = h('div');
         add(quietBox, card('Quiet providers', 'orange', q.rows.length, 'Live, with prices, but they haven’t opened their portal in 21 days (or never set a password). Our own companies are left out. ' + (q.auto ? 'Automatic reminders are on: Mondays, at most once every 14 days.' : 'Automatic reminders are off (Settings → Quiet providers): send them one by one here.') + (withRides ? ' ' + withRides + ' of them have upcoming rides.' : ''),
-          h('div', null, prev, table(['Provider', 'Airports', 'Last in portal', 'Upcoming rides', 'Reminded', ''], q.rows.map(function (x) {
+          h('div', null, prev, table(['Provider', 'City, country', 'Airports', 'Last in portal', 'Upcoming rides', 'Reminded', ''], q.rows.map(function (x) {
             var send = h('button', { class: 'link', type: 'button', text: 'Send reminder', onclick: function () {
               send.disabled = true;
               api('POST', '/quiet/' + x.party_id + '/send').then(function (res) { toast(res.sent ? 'Sent to ' + res.to + '.' : 'Not sent.', !res.sent); loadQuiet(); }).catch(function (e) { send.disabled = false; fail(e); });
             } });
             return h('tr', null, h('td', null, plink(x.party_id, x.name), h('div', { class: 'small atc-muted', text: x.email })),
+              h('td', { class: 'small', text: [x.city, x.country].filter(Boolean).join(', ') || '–' }),
               h('td', { class: 'small', text: x.airports }),
               h('td', null, x.last_seen ? x.last_seen + ' (' + x.days + ' days)' : h('span', { class: 'chip ' + (x.signed_up ? 'orange' : 'red'), text: x.signed_up ? 'Never opened' : 'No password yet' })),
               h('td', { class: x.rides ? 'strong' : '', text: String(x.rides) }),

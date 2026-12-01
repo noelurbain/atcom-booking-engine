@@ -37,8 +37,9 @@ final class ATC_Quiet {
 		$l   = self::t( 'booking_legs' );
 		$a   = self::t( 'airports' );
 		$rows = $wpdb->get_results(
-			"SELECT p.id, p.name, p.email, p.invited_at, COUNT(DISTINCT s.airport_id) airports, GROUP_CONCAT(DISTINCT a.iata ORDER BY a.iata) iatas
-			FROM {$p} p JOIN {$s} s ON s.party_id = p.id AND s.status = 'live' LEFT JOIN {$a} a ON a.id = s.airport_id
+			"SELECT p.id, p.name, p.email, p.invited_at, COUNT(DISTINCT s.airport_id) airports, GROUP_CONCAT(DISTINCT a.iata ORDER BY a.iata) iatas,
+				MAX(h.city) hcity, MAX(h.country) hcountry, MIN(a.city) acity, MIN(a.country) acountry
+			FROM {$p} p JOIN {$s} s ON s.party_id = p.id AND s.status = 'live' LEFT JOIN {$a} a ON a.id = s.airport_id LEFT JOIN {$a} h ON h.id = p.home_airport_id
 			WHERE p.type = 'provider' AND p.status = 'live' GROUP BY p.id", // phpcs:ignore
 			ARRAY_A
 		);
@@ -67,6 +68,8 @@ final class ATC_Quiet {
 				'days'      => $seen ? (int) floor( ( time() - strtotime( $seen . ' UTC' ) ) / DAY_IN_SECONDS ) : null,
 				'signed_up' => 'active' === $state['state'],
 				'airports'  => (string) $r['iatas'],
+				'city'      => trim( (string) ( $r['hcity'] ?: $r['acity'] ) ),
+				'country'   => ( static fn( $c ) => 2 === strlen( $c ) ? ATC_Directory::country_name( $c ) : $c )( trim( (string) ( $r['hcountry'] ?: $r['acountry'] ) ) ),
 				'rides'     => (int) ( $rides[ $id ] ?? 0 ),
 				'reminded'  => (string) ( $reminded[ $id ] ?? '' ),
 			);
