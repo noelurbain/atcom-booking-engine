@@ -1008,14 +1008,26 @@
         btn.disabled = false; btn.textContent = 'Make another';
       }).catch(function (e) { btn.disabled = false; st.textContent = e.message; st.className = 'st small red'; throw e; });
     }
+    function altLine(p) {
+      var txt = h('span', { text: p.alt || 'No ALT text yet' });
+      var inp = h('input', { type: 'text', value: p.alt || '', style: 'width:100%;display:none', 'aria-label': 'ALT text' });
+      var save = h('button', { type: 'button', class: 'btn', text: 'Save ALT', style: 'display:none', onclick: function () {
+        save.disabled = true;
+        api('POST', '/images/' + p.id + '/alt', { alt: inp.value }).then(function (r) { p.alt = r.alt; txt.textContent = r.alt; inp.style.display = 'none'; save.style.display = 'none'; save.disabled = false; toast('ALT saved.'); }).catch(function (e) { save.disabled = false; fail(e); });
+      } });
+      return h('div', { class: 'small', style: 'display:grid;gap:6px' },
+        h('div', null, h('strong', { text: 'ALT: ' }), txt, ' ', h('button', { type: 'button', class: 'link', text: 'Edit', onclick: function () { var on = inp.style.display === 'none'; inp.style.display = on ? '' : 'none'; save.style.display = on ? '' : 'none'; if (on) inp.focus(); } })),
+        inp, save);
+    }
     function card(p) {
       var prompt = h('textarea', { rows: 4, style: 'width:100%;display:none', 'aria-label': 'Prompt' });
       var row = h('div', { class: 'card pad', style: 'display:grid;grid-template-columns:160px 1fr;gap:14px;align-items:start' },
-        h('img', { src: p.thumb || '', alt: '', style: 'width:160px;aspect-ratio:3/2;object-fit:cover;border-radius:8px;background:#eee' + (p.thumb ? '' : ';display:none') }),
+        h('a', { href: p.full || p.thumb || '#', target: '_blank', rel: 'noopener', title: 'Open the full image' }, h('img', { src: p.thumb || '', alt: '', style: 'width:160px;aspect-ratio:3/2;object-fit:cover;border-radius:8px;background:#eee' + (p.thumb ? '' : ';display:none') })),
         h('div', { style: 'display:grid;gap:6px' },
           h('div', null, h('a', { href: p.link, target: '_blank', rel: 'noopener', class: 'strong', text: p.title }), p.status === 'draft' ? h('span', { class: 'chip grey', style: 'margin-left:8px', text: 'Draft' }) : null,
             h('span', { class: 'chip ' + (p.own ? 'green' : 'orange'), style: 'margin-left:8px', text: p.own ? 'Own photo' : 'Placeholder' })),
           h('div', { class: 'small atc-muted', text: p.slug + '.webp' + (p.made ? ' · made ' + p.made + ' UTC' : '') }),
+          p.own ? altLine(p) : null,
           h('div', { class: 'st small' }),
           prompt,
           h('div', { class: 'atc-actions' },

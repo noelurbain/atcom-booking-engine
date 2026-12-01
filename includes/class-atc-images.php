@@ -101,6 +101,8 @@ class ATC_Images {
 				'status'      => get_post_status( $id ),
 				'link'        => get_permalink( $id ),
 				'thumb'       => $thumb ? (string) wp_get_attachment_image_url( $thumb, 'medium' ) : '',
+				'full'        => $thumb ? (string) wp_get_attachment_image_url( $thumb, 'large' ) : '',
+				'alt'         => $thumb && (int) get_post_field( 'post_parent', $thumb ) === (int) $id ? (string) get_post_meta( $thumb, '_wp_attachment_image_alt', true ) : '',
 				'own'         => $own,
 				'made'        => is_array( $made ) ? (string) ( $made['at'] ?? '' ) : '',
 			);
