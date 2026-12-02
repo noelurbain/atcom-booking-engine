@@ -486,14 +486,25 @@ final class ATC_I18n_Auto {
 			}
 		}
 		$changes = array();
+		$raw     = null;
 		foreach ( array_chunk( $todo, 40 ) as $chunk ) {
 			$o   = self::opts();
 			$res = self::call_model(
 				'gpt-4.1',
-				'You check web addresses of an airport transfer website in ' . self::NAMES[ $l ] . '. Each address is "' . $pre . '{place}". The place must be written the way people write it in that language (exonym), as lowercase ASCII with hyphens: for Spanish Mexico City → ciudad-de-mexico, New York → nueva-york, Munich → munich, Brussels → bruselas, Geneva → ginebra, Cape Town → ciudad-del-cabo, Seoul → seul; for German Munich → muenchen, Rome → rom, Brussels → bruessel, Geneva → genf, Venice → venedig; for French London → londres, Geneva → geneve, Venice → venise, Cape Town → le-cap, Seville → seville. Airport names and codes (Heathrow, JFK, Gatwick, CDG, Orly) and places with no usual exonym stay as they are. Answer JSON {"slugs":{"<english address>":"<best address>"}} for every input.',
+				'You check web addresses of an airport transfer website in ' . self::NAMES[ $l ] . '. Each address is "' . $pre . '{place}". The place must be written the way people write it in that language (exonym), as lowercase ASCII with hyphens: for Spanish Mexico City → ciudad-de-mexico, New York → nueva-york, Munich → munich, Brussels → bruselas, Geneva → ginebra, Cape Town → ciudad-del-cabo, Seoul → seul; for German Munich → muenchen, Rome → rom, Brussels → bruessel, Geneva → genf, Venice → venedig; for French London → londres, Geneva → geneve, Venice → venise, Cape Town → le-cap, Seville → seville. Airport names and codes (Heathrow, JFK, Gatwick, CDG, Orly) and places with no usual exonym stay as they are. Answer JSON {"slugs":[{"en":"<the en value>","slug":"<best address>"}]} with one entry for every input.',
 				wp_json_encode( array( 'pages' => $chunk ) )
 			);
-			foreach ( (array) ( $res['slugs'] ?? array() ) as $en => $new ) {
+			$pairs = array();
+			foreach ( (array) ( $res['slugs'] ?? array() ) as $k => $v ) {
+				if ( is_array( $v ) ) {
+					$pairs[ (string) ( $v['en'] ?? '' ) ] = (string) ( $v['slug'] ?? '' );
+				} else {
+					$pairs[ (string) $k ] = (string) $v;
+				}
+			}
+			$raw = $raw ?? array_slice( $pairs, 0, 5, true );
+			foreach ( $pairs as $en => $new ) {
+				$en = trim( $en, '/' );
 				$new = implode( '/', array_filter( array_map( static fn( $seg ) => sanitize_title( remove_accents( $seg ) ), explode( '/', strtolower( (string) $new ) ) ) ) );
 				$cur = array_search( $en, $map, true );
 				if ( false === $cur || '' === $new || 0 !== strpos( $new, $pre ) || $new === $cur || isset( $map[ $new ] ) ) {
@@ -521,7 +532,7 @@ final class ATC_I18n_Auto {
 			update_option( 'atc_i18n_moved', $moved, false );
 			update_option( 'atc_i18n_reslugged', $done, false );
 		}
-		return array( 'checked' => count( $todo ), 'changed' => $changes, 'dry' => $dry );
+		return array( 'checked' => count( $todo ), 'changed' => $changes, 'dry' => $dry, 'sample' => $raw ?? null );
 	}
 
 	/** One JSON call with a given model (for small jobs). */
