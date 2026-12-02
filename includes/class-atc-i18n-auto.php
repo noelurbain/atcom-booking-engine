@@ -666,6 +666,35 @@ final class ATC_I18n_Auto {
 		);
 		register_rest_route(
 			'atc/v1',
+			'/control/i18n/auto/test',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				// Opens the first staged page of each language as the translator and shows what came back.
+				'callback'            => static function () {
+					$out = array();
+					foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
+						$stg = ATC_I18n::staged( $l );
+						if ( ! $stg ) {
+							continue;
+						}
+						$loc  = (string) array_key_first( $stg );
+						$url  = add_query_arg( array( 'atc_stage' => ATC_I18n::stage_token(), 'nc' => wp_rand( 1, 999999 ) ), home_url( '/' . $l . '/' . $loc . '/' ) );
+						$res  = self::multi( array( array( 'url' => $url, 'type' => 'GET', 'headers' => array(), 'options' => array( 'timeout' => 60, 'follow_redirects' => false ) ) ) );
+						$resp = wp_remote_get( $url, array( 'timeout' => 60, 'redirection' => 0 ) );
+						preg_match( '/<!--atc-stage:[^>]*-->/', (string) $res[0][1], $m );
+						$out[ $l ] = array(
+							'page'   => $loc,
+							'multi'  => array( $res[0][0], $m[0] ?? '', strlen( (string) $res[0][1] ) ),
+							'remote' => is_wp_error( $resp ) ? $resp->get_error_message() : array( wp_remote_retrieve_response_code( $resp ), (string) wp_remote_retrieve_header( $resp, 'location' ), strlen( (string) wp_remote_retrieve_body( $resp ) ) ),
+						);
+					}
+					return $out;
+				},
+			)
+		);
+		register_rest_route(
+			'atc/v1',
 			'/control/i18n/auto/step',
 			array(
 				'methods'             => 'POST',

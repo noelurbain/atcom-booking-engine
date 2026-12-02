@@ -63,7 +63,13 @@ final class ATC_I18n {
 
 	/** Secret that lets the translator open a staged page. */
 	public static function stage_token(): string {
-		return substr( hash_hmac( 'sha256', 'atc-stage', wp_salt( 'auth' ) ), 0, 24 );
+		// A random secret of our own: boot() runs before wp_salt() (pluggable) exists.
+		$s = (string) get_option( 'atc_i18n_stage_secret', '' );
+		if ( '' === $s ) {
+			$s = bin2hex( random_bytes( 12 ) );
+			update_option( 'atc_i18n_stage_secret', $s, true );
+		}
+		return $s;
 	}
 
 	/** '' for English. */
