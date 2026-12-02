@@ -62,6 +62,7 @@ final class ATC_I18n_Auto {
 				'spent'    => 0.0,
 				'model'    => 'gpt-4.1',       // booking pages and site pages
 				'model_bulk' => 'gpt-4.1-mini', // airports, routes, airlines
+				'flight'   => 10,              // pages in progress per language
 				'strings'  => 0,
 				'pages'    => 0,
 				'turn'     => 0,
@@ -133,8 +134,9 @@ final class ATC_I18n_Auto {
 			// 1. Top up the staged pages.
 			foreach ( $langs as $l ) {
 				$have = count( array_keys( (array) ( self::state()[ $l ] ?? array() ), 'staged', true ) );
-				if ( $have < self::FLIGHT ) {
-					$n = self::stage_next( $l, self::FLIGHT - $have );
+				$fl   = max( 1, min( 30, (int) ( $o['flight'] ?? self::FLIGHT ) ) );
+				if ( $have < $fl ) {
+					$n = self::stage_next( $l, $fl - $have );
 					if ( $n ) {
 						$done[] = $l . ': staged ' . $n;
 					}
@@ -165,7 +167,7 @@ final class ATC_I18n_Auto {
 					'options' => array( 'timeout' => 60, 'follow_redirects' => false ),
 				);
 			}
-			$pages = self::multi( $reqs, 8 );
+			$pages = self::multi( $reqs, 12 );
 
 			// 3. Switch on the finished pages; collect what the others miss.
 			$todo = array(); // lang => [ key => [title, type] ]
@@ -661,6 +663,9 @@ final class ATC_I18n_Auto {
 						if ( isset( $b['on'] ) ) {
 							$o['on'] = (bool) $b['on'];
 							self::log( $o, $o['on'] ? 'Switched on.' : 'Switched off.' );
+						}
+						if ( isset( $b['flight'] ) ) {
+							$o['flight'] = max( 1, min( 30, (int) $b['flight'] ) );
 						}
 						if ( isset( $b['cap_usd'] ) ) {
 							$o['cap_usd'] = max( 0, min( 1000, (float) $b['cap_usd'] ) );
