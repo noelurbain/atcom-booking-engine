@@ -461,6 +461,7 @@ final class ATC_Checkout {
 		$snap['whatsapp'] = $c['whatsapp'];
 		$snap['phone_country'] = $c['country'];
 		$snap['step']     = 'payment';
+		$snap['lang']     = class_exists( 'ATC_I18n' ) ? ATC_I18n::lang() : ''; // '' = English; traveler emails use it.
 		$wpdb->update(
 			self::t( 'bookings' ),
 			array(

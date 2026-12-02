@@ -86,6 +86,12 @@ final class ATC_I18n {
 				$en         = $rest;
 				if ( '' !== $rest && isset( $map[ $rest ] ) ) {
 					$en = $map[ $rest ];
+				} elseif ( '' !== $rest ) {
+					// Engine pages with a local first segment: /es/gestionar-reserva/AT123/ → /manage-booking/AT123/.
+					$seg = explode( '/', $rest, 2 );
+					if ( isset( $map[ $seg[0] ] ) && in_array( $map[ $seg[0] ], self::ENGINE, true ) ) {
+						$en = $map[ $seg[0] ] . ( isset( $seg[1] ) ? '/' . $seg[1] : '' );
+					}
 				}
 				$_SERVER['REQUEST_URI'] = '/' . ( '' !== $en ? trailingslashit( $en ) : '' ) . ( '' !== $q ? '?' . $q : '' );
 				break;
@@ -144,9 +150,10 @@ final class ATC_I18n {
 		if ( isset( $rev[ $l ][ $en ] ) ) {
 			return $rev[ $l ][ $en ];
 		}
-		$first = explode( '/', $en )[0];
+		$parts = explode( '/', $en, 2 );
+		$first = $parts[0];
 		if ( in_array( $first, self::ENGINE, true ) ) {
-			return $en;
+			return isset( $rev[ $l ][ $first ] ) ? $rev[ $l ][ $first ] . ( isset( $parts[1] ) ? '/' . $parts[1] : '' ) : $en;
 		}
 		return null;
 	}
@@ -408,6 +415,152 @@ final class ATC_I18n {
 		}
 		self::log_missing();
 		return $out;
+	}
+
+	/**
+	 * A traveler email in their booking language: subject and HTML body translated with the same memory as
+	 * the pages, links to our pages moved to that language. Text inside translate="no" (names, addresses,
+	 * codes) is left alone. Strings with no translation yet stay in English and are logged as "missing"
+	 * with scope "mail", so the next batch picks them up.
+	 *
+	 * @return array{0:string,1:string} [ subject, html ]
+	 */
+	public static function mail( string $subject, string $html, string $l, array $keep = array() ): array {
+		if ( ! isset( self::LANGS[ $l ] ) ) {
+			return array( $subject, $html );
+		}
+		$keep_lang = self::$lang;
+		$keep_mem  = self::$mem;
+		$keep_miss = self::$missing;
+		self::$lang    = $l;
+		self::$mem     = null;
+		self::$missing = array();
+
+		// Subject: "Booking confirmed: AT123 · CUN Fri 4 Dec". Dates localized; each part between ": " and " · "
+		// translated on its own; parts with no lowercase word (codes, "CUN") left as they are.
+		$subject = html_entity_decode( $subject, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$subject = preg_replace_callback( self::DATE_RE, static fn( $m ) => self::date_in( $m[0], $l ), $subject );
+		$sub     = '';
+		foreach ( preg_split( '/(: | · )/u', $subject, -1, PREG_SPLIT_DELIM_CAPTURE ) as $i => $seg ) {
+			$sub .= ( 1 === $i % 2 || ! preg_match( '/\p{Ll}{2}/u', $seg ) || preg_match( self::DATE_RE_LOCAL, $seg ) ) ? $seg : self::tr_keep( $seg, $keep );
+		}
+
+		$parts = preg_split( '/(<!--.*?-->|<style\b.*?<\/style>|<[^>]+>)/is', $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		$out   = '';
+		$skip  = 0; // depth inside translate="no"
+		$home  = untrailingslashit( get_option( 'home' ) );
+		foreach ( $parts as $i => $p ) {
+			if ( 1 === $i % 2 ) {
+				if ( preg_match( '/^<(\w+)[^>]*\btranslate=["\']no["\']/i', $p ) ) {
+					$skip++;
+				} elseif ( $skip && preg_match( '/^<\/(span|td|div|strong|b|a)\b/i', $p ) ) {
+					$skip--;
+				}
+				if ( preg_match( '/^<a\b/i', $p ) ) {
+					$p = preg_replace_callback(
+						'/\bhref=(["\'])(' . preg_quote( $home, '/' ) . '[^"\']*)\1/i',
+						static function ( $m ) use ( $l ) {
+							$url = html_entity_decode( $m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+							$loc = self::url_in( $url, $l );
+							if ( null === $loc ) {
+								return $m[0];
+							}
+							$q = (string) wp_parse_url( $url, PHP_URL_QUERY );
+							$f = (string) wp_parse_url( $url, PHP_URL_FRAGMENT );
+							$loc .= ( '' !== $q ? '?' . $q : '' ) . ( '' !== $f ? '#' . $f : '' );
+							return 'href=' . $m[1] . esc_url( $loc ) . $m[1];
+						},
+						$p
+					);
+				}
+				$out .= ( '<!--' === substr( $p, 0, 4 ) || preg_match( '/^<style\b/i', $p ) ) ? $p : self::tag( $p );
+				continue;
+			}
+			if ( $skip || '' === trim( $p ) ) {
+				$out .= $p;
+				continue;
+			}
+			// Dates ("Fri 4 Dec 2026, 14:30") in the traveler's language; the words around them translated on their own.
+			foreach ( preg_split( self::DATE_RE, $p, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY ) as $piece ) {
+				if ( preg_match( self::DATE_RE, $piece ) ) {
+					$out .= esc_html( self::date_in( $piece, $l ) );
+					continue;
+				}
+				if ( '' === trim( $piece ) || ! preg_match( '/\p{L}/u', $piece ) ) {
+					$out .= $piece;
+					continue;
+				}
+				$dec = html_entity_decode( $piece, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				$t   = self::tr_keep( $dec, $keep );
+				if ( null === $t || $t === $dec ) {
+					$out .= $piece;
+					continue;
+				}
+				preg_match( '/^\s*/u', $piece, $a );
+				preg_match( '/\s*$/u', $piece, $b );
+				$out .= $a[0] . esc_html( $t ) . $b[0];
+			}
+		}
+		$out = preg_replace( '/<html lang="en"/i', '<html lang="' . $l . '"', $out, 1 );
+		if ( self::$missing ) {
+			self::add_missing( array_keys( self::$missing ), $l, 'mail', 'mail' );
+		}
+		self::$lang    = $keep_lang;
+		self::$mem     = $keep_mem;
+		self::$missing = $keep_miss;
+		return array( $sub, $out );
+	}
+
+	const DATE_RE = '/((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?: \d{4})?(?:,? \d{1,2}:\d{2})?)/';
+
+	/** "Fri 4 Dec 2026, 14:30" → "Fr., 4. Dez. 2026, 14:30" / "ven. 4 déc. 2026, 14:30" / "vie 4 dic 2026, 14:30". */
+	public static function date_in( string $d, string $l ): string {
+		if ( ! preg_match( '/^(\w{3}) (\d{1,2}) (\w{3})( \d{4})?(?:,? (\d{1,2}:\d{2}))?$/', $d, $m ) ) {
+			return $d;
+		}
+		$days = array( 'Mon' => 0, 'Tue' => 1, 'Wed' => 2, 'Thu' => 3, 'Fri' => 4, 'Sat' => 5, 'Sun' => 6 );
+		$mons = array( 'Jan' => 0, 'Feb' => 1, 'Mar' => 2, 'Apr' => 3, 'May' => 4, 'Jun' => 5, 'Jul' => 6, 'Aug' => 7, 'Sep' => 8, 'Oct' => 9, 'Nov' => 10, 'Dec' => 11 );
+		$D = array(
+			'es' => array( 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom' ),
+			'de' => array( 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.', 'So.' ),
+			'fr' => array( 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.' ),
+		);
+		$M = array(
+			'es' => array( 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic' ),
+			'de' => array( 'Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.' ),
+			'fr' => array( 'janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.' ),
+		);
+		if ( ! isset( $D[ $l ], $days[ $m[1] ], $mons[ $m[3] ] ) ) {
+			return $d;
+		}
+		$day  = $D[ $l ][ $days[ $m[1] ] ];
+		$mon  = $M[ $l ][ $mons[ $m[3] ] ];
+		$year = $m[4] ?? '';
+		$time = isset( $m[5] ) ? ', ' . $m[5] : '';
+		if ( 'de' === $l ) {
+			return $day . ', ' . $m[2] . '. ' . $mon . $year . $time;
+		}
+		return $day . ' ' . $m[2] . ' ' . $mon . $year . $time;
+	}
+
+	/** Localized dates already in place (subject parts) are left alone. */
+	const DATE_RE_LOCAL = '/\d{1,2}\.? \p{L}+\.?( \d{4})?/u';
+
+	/** tr() with values that never translate (a booking number) stood in for by "#": "Your booking #". */
+	private static function tr_keep( string $text, array $keep ): string {
+		$used = array();
+		foreach ( $keep as $k ) {
+			if ( '' !== (string) $k && false !== strpos( $text, (string) $k ) ) {
+				$text   = str_replace( (string) $k, '#', $text );
+				$used[] = (string) $k;
+			}
+		}
+		$t = self::tr( $text );
+		$t = null === $t ? $text : $t;
+		foreach ( $used as $k ) {
+			$t = preg_replace( '/#/', $k, $t, 1 );
+		}
+		return $t;
 	}
 
 	/** Translate the readable attributes of one tag. */
