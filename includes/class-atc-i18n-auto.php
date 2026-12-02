@@ -50,6 +50,8 @@ final class ATC_I18n_Auto {
 	}
 
 	public static function opts(): array {
+		// A step runs for minutes: read the setting fresh, so a switch-off or model change from Control isn't overwritten.
+		wp_cache_delete( self::OPT, 'options' );
 		$o = get_option( self::OPT, array() );
 		return array_merge(
 			array(
