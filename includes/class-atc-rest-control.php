@@ -552,6 +552,10 @@ final class ATC_REST_Control {
 			)
 		);
 		self::route(
+			'/providers/(?P<id>\d+)/prices/extract',
+			array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Prices::extract( (string) ( self::body( $r )['name'] ?? '' ), (string) ( self::body( $r )['type'] ?? '' ), (string) ( self::body( $r )['data'] ?? '' ) ) ) )
+		);
+		self::route(
 			'/providers/(?P<id>\d+)/prices/preview',
 			array(
 				'POST' => static function ( WP_REST_Request $r ) {

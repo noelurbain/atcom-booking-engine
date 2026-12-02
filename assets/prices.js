@@ -270,23 +270,40 @@
 
     /* ----- upload ----- */
 
+    // A PDF or a photo of a price list: the server has it read into rows (first row = headers).
+    var docNote = '';
+    function readDoc(f) {
+      if (f.size > 12 * 1024 * 1024) return Promise.reject(new Error('The file must be under 12 MB.'));
+      return new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(String(fr.result)); };
+        fr.onerror = function () { reject(new Error('The file could not be opened.')); };
+        fr.readAsDataURL(f);
+      }).then(function (data) {
+        return opts.api('POST', opts.base + '/extract', { name: f.name, type: f.type, data: data });
+      }).then(function (r) { docNote = r.note || ''; return r.rows; });
+    }
+
     function renderUpload(result) {
       clear(uploadBox);
       if (!uploadOpen && !result) return;
-      var file = h('input', { type: 'file', accept: '.xlsx,.xls,.csv,.ods,text/csv' });
+      var file = h('input', { type: 'file', accept: '.xlsx,.xls,.csv,.ods,text/csv,.pdf,application/pdf,image/jpeg,image/png,image/webp' });
       var paste = h('textarea', { rows: 4, placeholder: 'Or paste the table here (copy it from Excel or Google Sheets)' });
       var go = h('button', { class: 'btn dark', type: 'button', text: 'Read my price list' });
       var status = h('p', { class: 'small atc-muted', role: 'status' });
       go.addEventListener('click', function () {
-        var p = file.files.length ? readFile(file.files[0]) : (paste.value.trim() ? Promise.resolve(readPaste(paste.value)) : Promise.reject(new Error('Choose a file or paste your table first.')));
-        go.disabled = true; status.textContent = 'Reading and matching… places we do not know are looked up on Google.';
+        var f0 = file.files[0]; docNote = '';
+        var isDoc = f0 && (/pdf|^image\//.test(f0.type) || /\.(pdf|jpe?g|png|webp)$/i.test(f0.name));
+        var p = f0 ? (isDoc ? readDoc(f0) : readFile(f0)) : (paste.value.trim() ? Promise.resolve(readPaste(paste.value)) : Promise.reject(new Error('Choose a file or paste your table first.')));
+        go.disabled = true; status.textContent = isDoc ? 'Reading your PDF or photo… this can take up to a minute.' : 'Reading and matching… places we do not know are looked up on Google.';
         p.then(function (rows) {
+          if (isDoc) status.textContent = 'Matching… places we do not know are looked up on Google.';
           return opts.api('POST', opts.base + '/preview', { airport_id: g.airport.id, rows: rows.slice(0, 2000) });
         }).then(function (pv) { renderPreview(pv); }).catch(function (e) { status.textContent = ''; opts.fail(e); }).then(function () { go.disabled = false; });
       });
       add(uploadBox, h('section', { class: 'card pad' },
         h('h2', { text: 'Upload your price list' }),
-        h('p', { class: 'small atc-muted', text: 'Excel, CSV or Google Sheets, in your own words: one row per place, with a column per vehicle (and "round trip" columns if you have them), or columns for place, vehicle, one way and round trip. We match your vehicles to our categories (you confirm each one), match your places to zones or draw new zones from their names near your airport, and fill in the price grid. We remember your names for next time.' }),
+        h('p', { class: 'small atc-muted', text: 'Excel, CSV, Google Sheets, a PDF or a photo of your list, in your own words: one row per place, with a column per vehicle (and "round trip" columns if you have them), or columns for place, vehicle, one way and round trip. We match your vehicles to our categories (you confirm each one), match your places to zones or draw new zones from their names near your airport, and fill in the price grid. We remember your names for next time.' }),
         result || null,
         h('div', { class: 'pe-up' }, file, paste),
         h('div', { class: 'atc-actions' }, go), status));
@@ -334,6 +351,7 @@
       add(uploadBox, h('section', { class: 'card pad' },
         h('h2', { text: 'Check how we read it' }),
         h('p', { class: 'small atc-muted', text: pv.lines.length + ' prices found. Change any match that is wrong; nothing is saved until you click Save.' }),
+        docNote !== null && docNote !== undefined && docNote !== '' ? h('p', { class: 'small', text: 'Read from your PDF or photo: ' + docNote + ' Check the amounts in the grid after saving.' }) : null,
         h('label', { class: 'atc-inline' }, h('span', { text: 'The amounts in my list are' }), basisSel),
         h('h3', { class: 'label', text: 'Your places → our zones' }),
         h('div', { class: 'scroll' }, h('table', { class: 'narrow' }, h('tbody', null, places))),

@@ -387,6 +387,95 @@ final class ATC_Prices {
 	}
 
 	/**
+	 * A price list sent as a PDF or a photo: OpenAI reads the table and gives back its rows as text, in the
+	 * same shape an Excel upload gives (first row = headers). The rows then go through preview() like any upload.
+	 *
+	 * @return array|WP_Error {rows, note}
+	 */
+	public static function extract( string $name, string $type, string $b64 ) {
+		$key = defined( 'ATC_OPENAI_KEY' ) ? trim( (string) ATC_OPENAI_KEY ) : '';
+		if ( '' === $key ) {
+			return new WP_Error( 'atc_extract', 'Reading PDFs and photos is not set up yet. Upload an Excel or CSV file, or paste the table.', array( 'status' => 424 ) );
+		}
+		if ( ! ATC_Partner::rate_ok( 'price_extract', 20 ) ) {
+			return new WP_Error( 'atc_extract', 'Too many files in a short time. Try again in a few minutes.', array( 'status' => 429 ) );
+		}
+		$b64  = preg_replace( '/^data:[^,]*,/', '', $b64 );
+		$size = (int) ( strlen( $b64 ) * 3 / 4 );
+		if ( $size < 100 || $size > 12 * MB_IN_BYTES ) {
+			return new WP_Error( 'atc_extract', 'The file must be under 12 MB.', array( 'status' => 400 ) );
+		}
+		$type = strtolower( $type );
+		$name = sanitize_file_name( $name ) ?: 'prices';
+		if ( 'application/pdf' === $type || preg_match( '/\.pdf$/i', $name ) ) {
+			$part = array( 'type' => 'input_file', 'filename' => $name, 'file_data' => 'data:application/pdf;base64,' . $b64 );
+		} elseif ( preg_match( '#^image/(png|jpe?g|webp|gif)$#', $type ) ) {
+			$part = array( 'type' => 'input_image', 'image_url' => 'data:' . $type . ';base64,' . $b64 );
+		} else {
+			return new WP_Error( 'atc_extract', 'Send a PDF or a photo (JPG, PNG or WebP).', array( 'status' => 400 ) );
+		}
+		$ask = 'This is a price list from an airport transportation company. Copy every price table into JSON, exactly as written: '
+			. '{"rows": [["header 1","header 2",...],["cell","cell",...],...], "note": "..."}. '
+			. 'The first row is the header row (destination or zone, then each vehicle type, with "one way" or "round trip" in the header when the list says so). '
+			. 'One row per destination or zone. Keep the place names and vehicle names as written. Write prices as plain numbers without currency signs; leave a cell empty when there is no price. '
+			. 'If there are several tables (for example one per vehicle or per direction), merge them into one table with columns like "Van one way", "Van round trip". '
+			. 'In "note", say in one sentence which currency the prices are in and anything you could not read. Do not invent prices.';
+		$models = array_values( array_unique( array_filter( array( (string) get_option( 'atc_vision_model', '' ), 'gpt-4.1', 'gpt-4o' ) ) ) );
+		$last   = '';
+		foreach ( $models as $model ) {
+			$resp = wp_remote_post(
+				'https://api.openai.com/v1/responses',
+				array(
+					'timeout' => 150,
+					'headers' => array( 'Authorization' => 'Bearer ' . $key, 'Content-Type' => 'application/json' ),
+					'body'    => wp_json_encode(
+						array(
+							'model' => $model,
+							'input' => array( array( 'role' => 'user', 'content' => array( array( 'type' => 'input_text', 'text' => $ask ), $part ) ) ),
+							'text'  => array( 'format' => array( 'type' => 'json_object' ) ),
+						)
+					),
+				)
+			);
+			if ( is_wp_error( $resp ) ) {
+				return new WP_Error( 'atc_extract', 'OpenAI did not answer: ' . $resp->get_error_message(), array( 'status' => 424 ) );
+			}
+			$code = (int) wp_remote_retrieve_response_code( $resp );
+			$data = json_decode( (string) wp_remote_retrieve_body( $resp ), true );
+			if ( 200 !== $code ) {
+				$last = (string) ( $data['error']['message'] ?? 'error ' . $code );
+				if ( 404 === $code || false !== stripos( $last, 'model' ) ) {
+					continue; // try the next model
+				}
+				return new WP_Error( 'atc_extract', 'The file could not be read: ' . $last, array( 'status' => 424 ) );
+			}
+			$text = (string) ( $data['output_text'] ?? '' );
+			if ( '' === $text ) {
+				foreach ( (array) ( $data['output'] ?? array() ) as $o ) {
+					foreach ( (array) ( $o['content'] ?? array() ) as $c ) {
+						if ( 'output_text' === ( $c['type'] ?? '' ) ) {
+							$text .= (string) $c['text'];
+						}
+					}
+				}
+			}
+			$out  = json_decode( $text, true );
+			$rows = array();
+			foreach ( (array) ( $out['rows'] ?? array() ) as $r ) {
+				if ( is_array( $r ) ) {
+					$rows[] = array_map( static fn( $c ) => mb_substr( sanitize_text_field( is_scalar( $c ) ? (string) $c : '' ), 0, 120 ), array_slice( $r, 0, 40 ) );
+				}
+			}
+			if ( count( $rows ) < 2 ) {
+				return new WP_Error( 'atc_extract', 'We could not find a price table in this file. Try a clearer photo, or paste the table.', array( 'status' => 422 ) );
+			}
+			update_option( 'atc_vision_model', $model, false );
+			return array( 'rows' => array_slice( $rows, 0, 2000 ), 'note' => sanitize_text_field( (string) ( $out['note'] ?? '' ) ) );
+		}
+		return new WP_Error( 'atc_extract', 'The file could not be read: ' . $last, array( 'status' => 424 ) );
+	}
+
+	/**
 	 * Read their rows (text) into price lines: [place, vehicle, direction, amount].
 	 * Two layouts: "long" (a vehicle column, one-way and round-trip columns) and "wide" (one column per vehicle,
 	 * optionally "… round trip" columns). The first row with two or more filled cells is the header.

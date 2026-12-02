@@ -106,7 +106,7 @@ final class ATC_LangGrid {
 		header( 'Content-Type: text/html; charset=utf-8' );
 		header( 'X-Robots-Tag: noindex, nofollow' );
 		$json = wp_json_encode( array( 'rows' => $data, 'langs' => $langs, 'live' => array_keys( $live ), 'types' => self::TYPES, 'totals' => $totals ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
-		$json = str_replace( '<', '<', (string) $json );
+		$json = str_replace( '<', '\u003c', (string) $json );
 		?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Languages grid – Airport Transportation</title>

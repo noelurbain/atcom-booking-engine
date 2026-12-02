@@ -524,6 +524,10 @@ final class ATC_REST_Portal {
 			)
 		);
 		self::route(
+			'/prices/extract',
+			array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Prices::extract( (string) ( self::body( $r )['name'] ?? '' ), (string) ( self::body( $r )['type'] ?? '' ), (string) ( self::body( $r )['data'] ?? '' ) ) ) )
+		);
+		self::route(
 			'/prices/preview',
 			array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Prices::preview( self::pid(), $airport( $r ), (array) ( self::body( $r )['rows'] ?? array() ) ) ) )
 		);
