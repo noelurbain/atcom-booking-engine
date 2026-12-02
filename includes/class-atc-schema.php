@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n',
 		);
 	}
 
@@ -609,6 +609,21 @@ final class ATC_Schema {
   UNIQUE KEY number (number),
   KEY status (status),
   KEY airport_id (airport_id)
+) $c;";
+
+		$sql[] = "CREATE TABLE {$p}i18n (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  lang varchar(5) NOT NULL,
+  hash char(40) NOT NULL,
+  src text NOT NULL,
+  dst text NULL,
+  scope varchar(40) NOT NULL DEFAULT 'ui',
+  url varchar(255) NOT NULL DEFAULT '',
+  status varchar(10) NOT NULL DEFAULT 'missing',
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY lang_hash (lang,hash),
+  KEY status (lang,status)
 ) $c;";
 
 		return $sql;

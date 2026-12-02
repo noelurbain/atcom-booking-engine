@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ATCOM Booking Engine
  * Description:       Booking engine for AirportTransportation.com: providers, prices, bookings, payments and payouts.
- * Version:           0.61.1
+ * Version:           0.62.0
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            AirportTransportation.com
@@ -12,8 +12,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ATC_VERSION', '0.61.1' );
-define( 'ATC_DB_VERSION', '34' );
+define( 'ATC_VERSION', '0.62.0' );
+define( 'ATC_DB_VERSION', '35' );
 define( 'ATC_FILE', __FILE__ );
 define( 'ATC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ATC_URL', plugin_dir_url( __FILE__ ) );
@@ -21,6 +21,8 @@ define( 'ATC_URL', plugin_dir_url( __FILE__ ) );
 require_once ATC_DIR . 'includes/class-atc-money.php';
 require_once ATC_DIR . 'includes/class-atc-codes.php';
 require_once ATC_DIR . 'includes/class-atc-settings.php';
+require_once ATC_DIR . 'includes/class-atc-i18n.php';
+ATC_I18n::boot(); // before WordPress reads the address: /es/… pages
 require_once ATC_DIR . 'includes/class-atc-schema.php';
 require_once ATC_DIR . 'includes/class-atc-roles.php';
 require_once ATC_DIR . 'includes/class-atc-install.php';
@@ -109,6 +111,7 @@ ATC_Trips::init();
 ATC_Affiliates::init();
 ATC_Widget::init();
 ATC_Analytics::init();
+ATC_I18n::init();
 ATC_Insights::init();
 ATC_Directory::init();
 ATC_Followup::init();

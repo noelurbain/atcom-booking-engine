@@ -1,0 +1,555 @@
+<?php
+/**
+ * Other languages (Spanish first), without a second copy of every page.
+ *
+ * - URLs: /es/… The prefix is taken off before WordPress reads the address, so /es/manage-booking/ runs the
+ *   normal Manage booking page. Pages with a Spanish address of their own ("transporte-aeropuerto-cancun")
+ *   are mapped to their English page in the slug map (option atc_i18n_slugs). While a visitor is on /es/,
+ *   home_url() hands out /es/ links for every page that has a Spanish version, so the site stays in Spanish.
+ * - Text: the English page is built as usual, then every piece of visible text (and alt, title, placeholder,
+ *   aria-label, meta descriptions, Alpine x-text strings) is looked up in the translation memory (table
+ *   atc_i18n) and swapped. Numbers are placeholders ({1}, {2}…), so "from USD 60" and "from USD 85" share one
+ *   entry. Anything not translated yet stays in English and is logged as "missing" for the next batch.
+ * - Text the browser draws later (search results, checkout) is translated in the page by assets/i18n.js
+ *   with the same memory.
+ * - Google: hreflang between the English and Spanish addresses; /es/ pages stay noindex until
+ *   Settings → "Spanish pages in Google" is on, and always for pages whose translation isn't switched on.
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class ATC_I18n {
+
+	const LANGS   = array( 'es' => 'Español' );
+	const SLUGS   = 'atc_i18n_slugs';   // lang => [ localized path => English path ]
+	const PREFIX  = 'atc_i18n_prefix';  // lang => [ English first segment, … ] engine pages served under /es/ with their English path
+	const CACHE   = 'atc_i18n_mem_';
+	const ENGINE  = array( 'search', 'checkout', 'manage-booking', 'reservation', 'quote', 'widget' );
+
+	/** '' for English. */
+	private static string $lang = '';
+	private static string $orig = '';
+	private static ?array $mem  = null;
+	private static array $missing = array();
+
+	public static function t( string $n ): string {
+		return ATC_Schema::table( $n );
+	}
+
+	/* ---------- Which language ---------- */
+
+	public static function lang(): string {
+		return self::$lang;
+	}
+
+	public static function is( string $l ): bool {
+		return self::$lang === $l;
+	}
+
+	/** Run before WordPress reads the address. */
+	public static function boot(): void {
+		$uri  = (string) ( $_SERVER['REQUEST_URI'] ?? '/' );
+		$path = (string) wp_parse_url( $uri, PHP_URL_PATH );
+		$q    = (string) wp_parse_url( $uri, PHP_URL_QUERY );
+		foreach ( array_keys( self::LANGS ) as $l ) {
+			if ( preg_match( '#^/' . $l . '(/|$)#', $path ) ) {
+				self::$lang = $l;
+				self::$orig = $uri;
+				$rest       = trim( substr( $path, strlen( $l ) + 1 ), '/' );
+				$map        = self::slugs( $l );
+				$en         = $rest;
+				if ( '' !== $rest && isset( $map[ $rest ] ) ) {
+					$en = $map[ $rest ];
+				}
+				$_SERVER['REQUEST_URI'] = '/' . ( '' !== $en ? trailingslashit( $en ) : '' ) . ( '' !== $q ? '?' . $q : '' );
+				break;
+			}
+		}
+		// REST calls and form posts from a Spanish page carry the language in a cookie (set by the page itself).
+		if ( '' === self::$lang && isset( $_COOKIE['atc_lang'] ) && isset( self::LANGS[ $_COOKIE['atc_lang'] ] ) && self::is_rest_uri( $path ) ) {
+			self::$lang = (string) $_COOKIE['atc_lang'];
+		}
+		if ( '' !== self::$lang ) {
+			add_filter( 'home_url', array( __CLASS__, 'home_url' ), 20, 2 );
+			add_filter( 'redirect_canonical', '__return_false' );
+			add_filter( 'language_attributes', static fn( $s ) => preg_replace( '/lang="[^"]*"/', 'lang="' . self::$lang . '"', $s ) );
+		}
+	}
+
+	/** Traveler-side REST calls only (not Control, the portal or the affiliate panel). */
+	private static function is_rest_uri( string $path ): bool {
+		$route = 0 === strpos( $path, '/wp-json/' ) ? $path : (string) ( $_GET['rest_route'] ?? '' ); // phpcs:ignore
+		if ( '' === $route ) {
+			return false;
+		}
+		return ! preg_match( '#/atc/v1/(control|portal|affiliate)\b#', $route );
+	}
+
+	public static function init(): void {
+		add_action( 'template_redirect', array( __CLASS__, 'start' ), 1 );
+		add_action( 'wp_head', array( __CLASS__, 'head' ), 1 );
+		add_action( 'wp_footer', array( __CLASS__, 'footer' ), 99 );
+		add_filter( 'wp_robots', array( __CLASS__, 'robots' ), 100 );
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+	}
+
+	/* ---------- Addresses ---------- */
+
+	/** lang => [ localized path => English path ] */
+	public static function slugs( string $l ): array {
+		$all = get_option( self::SLUGS, array() );
+		return is_array( $all[ $l ] ?? null ) ? $all[ $l ] : array();
+	}
+
+	/** English path (no slashes) → localized path, for this language. */
+	public static function local_path( string $en, string $l ): ?string {
+		static $rev = array();
+		if ( ! isset( $rev[ $l ] ) ) {
+			$rev[ $l ] = array_flip( self::slugs( $l ) );
+		}
+		$en = trim( $en, '/' );
+		if ( '' === $en ) {
+			return '';
+		}
+		if ( isset( $rev[ $l ][ $en ] ) ) {
+			return $rev[ $l ][ $en ];
+		}
+		$first = explode( '/', $en )[0];
+		if ( in_array( $first, self::ENGINE, true ) ) {
+			return $en;
+		}
+		return null;
+	}
+
+	/** The same page in another language ('' = English), or null if it has none. */
+	public static function url_in( string $en_url, string $l ): ?string {
+		$base = untrailingslashit( get_option( 'home' ) );
+		$p    = wp_parse_url( $en_url );
+		$path = trim( (string) ( $p['path'] ?? '' ), '/' );
+		if ( '' === $l ) {
+			return $base . '/' . ( '' !== $path ? trailingslashit( $path ) : '' );
+		}
+		$loc = self::local_path( $path, $l );
+		if ( null === $loc ) {
+			return null;
+		}
+		return $base . '/' . $l . '/' . ( '' !== $loc ? trailingslashit( $loc ) : '' );
+	}
+
+	/** While on /es/, links to pages that have a Spanish version stay in Spanish. */
+	public static function home_url( $url, $path ) {
+		$path = (string) $path;
+		if ( '' === self::$lang || 0 === strpos( ltrim( $path, '/' ), 'wp-' ) ) {
+			return $url;
+		}
+		$p    = wp_parse_url( '/' . ltrim( $path, '/' ) );
+		$bare = trim( (string) ( $p['path'] ?? '' ), '/' );
+		$loc  = self::local_path( $bare, self::$lang );
+		if ( null === $loc ) {
+			return $url;
+		}
+		$base = untrailingslashit( get_option( 'home' ) );
+		$out  = $base . '/' . self::$lang . '/' . ( '' !== $loc ? trailingslashit( $loc ) : '' );
+		if ( '' !== $bare && '/' !== substr( (string) ( $p['path'] ?? '' ), -1 ) && false !== strpos( basename( $bare ), '.' ) ) {
+			return $url; // a file
+		}
+		if ( ! empty( $p['query'] ) ) {
+			$out .= '?' . $p['query'];
+		}
+		if ( ! empty( $p['fragment'] ) ) {
+			$out .= '#' . $p['fragment'];
+		}
+		return $out;
+	}
+
+	/** The English address of the page being shown. */
+	private static function current_en(): string {
+		$path = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '/' ), PHP_URL_PATH );
+		return untrailingslashit( get_option( 'home' ) ) . '/' . ltrim( $path, '/' );
+	}
+
+	/* ---------- Page output ---------- */
+
+	public static function start(): void {
+		if ( is_admin() || wp_doing_ajax() || is_feed() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return;
+		}
+		if ( '' !== self::$lang ) {
+			ob_start( array( __CLASS__, 'translate_html' ) );
+		}
+	}
+
+	public static function robots( $r ) {
+		if ( '' === self::$lang ) {
+			return $r;
+		}
+		if ( ! ATC_Settings::get( 'es_index' ) || ! self::page_on() ) {
+			$r['noindex'] = true;
+			unset( $r['max-image-preview'] );
+		}
+		return $r;
+	}
+
+	/** Is the page being shown switched on in this language (its own localized address)? */
+	private static function page_on(): bool {
+		$path = trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' );
+		if ( '' === $path ) {
+			return true;
+		}
+		return in_array( $path, self::slugs( self::$lang ), true );
+	}
+
+	public static function head(): void {
+		if ( is_admin() ) {
+			return;
+		}
+		$en  = self::current_en();
+		$alt = array( 'en' => self::url_in( $en, '' ) );
+		foreach ( array_keys( self::LANGS ) as $l ) {
+			$path = trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' );
+			if ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) {
+				$alt[ $l ] = self::url_in( $en, $l );
+			}
+		}
+		if ( count( $alt ) > 1 && ( '' === self::$lang || ATC_Settings::get( 'es_index' ) ) ) {
+			foreach ( $alt as $l => $u ) {
+				echo '<link rel="alternate" hreflang="' . esc_attr( $l ) . '" href="' . esc_url( $u ) . "\">\n";
+			}
+			echo '<link rel="alternate" hreflang="x-default" href="' . esc_url( $alt['en'] ) . "\">\n";
+		}
+		$l = '' === self::$lang ? 'en' : self::$lang;
+		echo '<script>document.cookie="atc_lang=' . esc_js( $l ) . ';path=/;max-age=31536000;SameSite=Lax";</script>' . "\n";
+		if ( '' !== self::$lang ) {
+			echo '<script>window.ATC_I18N=' . wp_json_encode( array( 'lang' => self::$lang, 'mem' => self::memory( self::$lang, true ), 'seen' => rest_url( 'atc/v1/i18n/seen' ) ) ) . ';</script>' . "\n";
+		}
+	}
+
+	public static function footer(): void {
+		if ( is_admin() ) {
+			return;
+		}
+		if ( '' !== self::$lang ) {
+			echo '<script src="' . esc_url( ATC_URL . 'assets/i18n.js?ver=' . ATC_VERSION ) . '" defer></script>' . "\n";
+			return;
+		}
+		// English page: the "ES" link goes to this page's Spanish version when there is one.
+		$es = null;
+		$path = trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' );
+		if ( '' === $path || in_array( $path, self::slugs( 'es' ), true ) ) {
+			$es = self::url_in( self::current_en(), 'es' );
+		}
+		if ( $es ) {
+			echo '<script>document.querySelectorAll(\'.atc-topbar a[href$="/es/"]\').forEach(function(a){a.href=' . wp_json_encode( $es ) . ';});</script>' . "\n";
+		}
+	}
+
+	/* ---------- Translation memory ---------- */
+
+	/** "from USD 60, 2 bags" → ["from USD {1}, {2} bags", ["60","2"]] */
+	public static function shape( string $s ): array {
+		$nums = array();
+		$key  = preg_replace_callback(
+			'/\d+(?:[.,:]\d+)*/',
+			static function ( $m ) use ( &$nums ) {
+				$nums[] = $m[0];
+				return '{' . count( $nums ) . '}';
+			},
+			$s
+		);
+		return array( $key, $nums );
+	}
+
+	public static function norm( string $s ): string {
+		return trim( preg_replace( '/\s+/u', ' ', $s ) );
+	}
+
+	/** hash => translation, for one language. $ui_only: the short strings the browser needs. */
+	public static function memory( string $l, bool $ui_only = false ): array {
+		if ( null === self::$mem ) {
+			$key = self::CACHE . $l . '_' . (int) get_option( 'atc_i18n_ver', 1 );
+			$m   = wp_cache_get( $key, 'atc' );
+			if ( ! is_array( $m ) ) {
+				global $wpdb;
+				$m = array();
+				foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst, scope FROM ' . self::t( 'i18n' ) . " WHERE lang = %s AND status = 'done'", $l ), ARRAY_A ) as $r ) { // phpcs:ignore
+					$m[ $r['src'] ] = array( $r['dst'], 'ui' === $r['scope'] );
+				}
+				wp_cache_set( $key, $m, 'atc', DAY_IN_SECONDS );
+			}
+			self::$mem = $m;
+		}
+		if ( ! $ui_only ) {
+			return self::$mem;
+		}
+		$out = array();
+		foreach ( self::$mem as $src => $v ) {
+			if ( $v[1] ) {
+				$out[ $src ] = $v[0];
+			}
+		}
+		return $out;
+	}
+
+	/** Translate one piece of plain text; null when there is no translation yet. */
+	public static function tr( string $text, string $l = '' ): ?string {
+		$l = '' !== $l ? $l : self::$lang;
+		if ( '' === $l ) {
+			return $text;
+		}
+		$n = self::norm( $text );
+		if ( '' === $n || ! preg_match( '/\p{L}/u', $n ) ) {
+			return $text;
+		}
+		$mem = self::memory( $l );
+		if ( isset( $mem[ $n ] ) ) {
+			return $mem[ $n ][0];
+		}
+		[ $key, $nums ] = self::shape( $n );
+		if ( $nums && isset( $mem[ $key ] ) ) {
+			$out = $mem[ $key ][0];
+			foreach ( $nums as $i => $v ) {
+				$out = str_replace( '{' . ( $i + 1 ) . '}', $v, $out );
+			}
+			return $out;
+		}
+		self::$missing[ $nums ? $key : $n ] = true;
+		return null;
+	}
+
+	/** Translate a whole HTML page: text between tags, and the attributes people read. */
+	public static function translate_html( string $html ): string {
+		if ( '' === self::$lang || false === stripos( $html, '<html' ) ) {
+			return $html;
+		}
+		$parts = preg_split( '/(<!--.*?-->|<script\b.*?<\/script>|<style\b.*?<\/style>|<[^>]+>)/is', $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		$out   = '';
+		$in_title = false;
+		foreach ( $parts as $i => $p ) {
+			if ( 1 === $i % 2 ) {
+				if ( '<!--' === substr( $p, 0, 4 ) || preg_match( '/^<(script|style)\b/i', $p ) ) {
+					$out .= $p;
+					continue;
+				}
+				$out .= self::tag( $p );
+				continue;
+			}
+			if ( '' === trim( $p ) ) {
+				$out .= $p;
+				continue;
+			}
+			$dec = html_entity_decode( $p, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$t   = self::tr( $dec );
+			if ( null === $t || $t === $dec ) {
+				$out .= $p;
+				continue;
+			}
+			preg_match( '/^\s*/u', $p, $a );
+			preg_match( '/\s*$/u', $p, $b );
+			$out .= $a[0] . esc_html( $t ) . $b[0];
+		}
+		// Canonical and og:url point at the Spanish address.
+		$here = self::url_in( self::current_en(), self::$lang );
+		if ( $here ) {
+			$out = preg_replace( '/(<link rel=["\']canonical["\'] href=["\'])[^"\']*/i', '$1' . esc_url( $here ), $out, 1 );
+			$out = preg_replace( '/(<meta property=["\']og:url["\'] content=["\'])[^"\']*/i', '$1' . esc_url( $here ), $out, 1 );
+		}
+		// Language switch in the top bar: English link, Spanish shown as current.
+		$en  = self::url_in( self::current_en(), '' );
+		$out = preg_replace( '#<span>EN · <a href="[^"]*/es/">ES</a></span>#', '<span><a href="' . esc_url( $en ) . '">EN</a> · ES</span>', $out, 1 );
+		self::log_missing();
+		return $out;
+	}
+
+	/** Translate the readable attributes of one tag. */
+	private static function tag( string $tag ): string {
+		if ( ! preg_match( '/^<[a-z]/i', $tag ) ) {
+			return $tag;
+		}
+		$is_meta = (bool) preg_match( '/^<meta\b/i', $tag );
+		return preg_replace_callback(
+			'/(\s)([:@a-z\-]+)=("([^"]*)"|\'([^\']*)\')/i',
+			static function ( $m ) use ( $is_meta, $tag ) {
+				$name = strtolower( $m[2] );
+				$q    = '"' === $m[3][0] ? '"' : "'";
+				$val  = '"' === $q ? $m[4] : ( $m[5] ?? '' );
+				$plain = array( 'alt', 'title', 'placeholder', 'aria-label', 'data-tip' );
+				if ( in_array( $name, $plain, true ) || ( $is_meta && 'content' === $name && preg_match( '/(name|property)=["\'](description|og:title|og:description|twitter:title|twitter:description)["\']/i', $tag ) ) || ( 'value' === $name && preg_match( '/^<(button|input[^>]*type=["\'](submit|button)["\'])/i', $tag ) ) ) {
+					$dec = html_entity_decode( $val, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+					$t   = self::tr( $dec );
+					return null === $t ? $m[0] : $m[1] . $m[2] . '=' . $q . esc_attr( $t ) . $q;
+				}
+				// Alpine strings: x-text="all ? 'Show fewer' : 'Show all 12'"
+				if ( 0 === strpos( $name, 'x-text' ) || 0 === strpos( $name, ':aria-label' ) || 0 === strpos( $name, ':placeholder' ) ) {
+					$new = preg_replace_callback(
+						"/'([^'\\\\]{2,200})'/",
+						static function ( $s ) {
+							$t = self::tr( html_entity_decode( $s[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+							return null === $t ? $s[0] : "'" . esc_attr( str_replace( "'", '’', $t ) ) . "'";
+						},
+						$val
+					);
+					return $m[1] . $m[2] . '=' . $q . $new . $q;
+				}
+				return $m[0];
+			},
+			$tag
+		);
+	}
+
+	private static function log_missing(): void {
+		if ( ! self::$missing ) {
+			return;
+		}
+		$url = (string) self::$orig;
+		$scope = is_singular() ? 'post:' . get_queried_object_id() : ( is_front_page() ? 'post:' . (int) get_option( 'page_on_front' ) : 'ui' );
+		self::add_missing( array_keys( self::$missing ), self::$lang, $scope, $url );
+		self::$missing = array();
+	}
+
+	public static function add_missing( array $srcs, string $l, string $scope, string $url ): int {
+		global $wpdb;
+		$t = self::t( 'i18n' );
+		$n = 0;
+		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t} WHERE status = 'missing'" ) > 30000 ) { // phpcs:ignore
+			return 0;
+		}
+		foreach ( array_slice( $srcs, 0, 800 ) as $s ) {
+			$s = mb_substr( (string) $s, 0, 2000 );
+			if ( '' === $s ) {
+				continue;
+			}
+			$n += (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$t} (lang, hash, src, dst, scope, url, status, updated_at) VALUES (%s, %s, %s, NULL, %s, %s, 'missing', %s)", $l, sha1( $s ), $s, $scope, mb_substr( $url, 0, 255 ), current_time( 'mysql', true ) ) ); // phpcs:ignore
+		}
+		return $n;
+	}
+
+	/* ---------- REST ---------- */
+
+	public static function routes(): void {
+		// Strings the browser drew that have no translation yet (search results, checkout). Public, capped.
+		register_rest_route(
+			'atc/v1',
+			'/i18n/seen',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$b = (array) $r->get_json_params();
+					$l = (string) ( $b['lang'] ?? '' );
+					if ( ! isset( self::LANGS[ $l ] ) ) {
+						return array( 'ok' => false );
+					}
+					$list = array();
+					foreach ( array_slice( (array) ( $b['strings'] ?? array() ), 0, 40 ) as $s ) {
+						$s = self::norm( wp_strip_all_tags( (string) $s ) );
+						if ( '' !== $s && mb_strlen( $s ) <= 300 && preg_match( '/\p{L}{2}/u', $s ) ) {
+							$list[] = self::shape( $s )[0];
+						}
+					}
+					return array( 'ok' => true, 'added' => self::add_missing( $list, $l, 'ui', mb_substr( (string) ( $b['url'] ?? '' ), 0, 255 ) ) );
+				},
+			)
+		);
+		$team = static fn() => current_user_can( 'manage_options' ) || current_user_can( 'atc_manage' );
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n',
+			array(
+				array(
+					'methods'             => 'GET',
+					'permission_callback' => $team,
+					'callback'            => static function ( WP_REST_Request $r ) {
+						global $wpdb;
+						$l      = (string) ( $r['lang'] ?: 'es' );
+						$status = 'done' === $r['status'] ? 'done' : 'missing';
+						$where  = $wpdb->prepare( 'lang = %s AND status = %s', $l, $status );
+						if ( $r['scope'] ) {
+							$where .= $wpdb->prepare( ' AND scope = %s', (string) $r['scope'] );
+						}
+						if ( $r['q'] ) {
+							$where .= $wpdb->prepare( ' AND src LIKE %s', '%' . $wpdb->esc_like( (string) $r['q'] ) . '%' );
+						}
+						$limit = max( 1, min( 1000, (int) ( $r['limit'] ?: 300 ) ) );
+						$rows  = $wpdb->get_results( 'SELECT id, src, dst, scope, url FROM ' . self::t( 'i18n' ) . " WHERE {$where} ORDER BY id LIMIT {$limit}", ARRAY_A ); // phpcs:ignore
+						$count = array();
+						foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT status, COUNT(*) n FROM ' . self::t( 'i18n' ) . ' WHERE lang = %s GROUP BY status', $l ), ARRAY_A ) as $c ) { // phpcs:ignore
+							$count[ $c['status'] ] = (int) $c['n'];
+						}
+						return array( 'count' => $count, 'rows' => $rows, 'pages' => self::slugs( $l ) );
+					},
+				),
+				array(
+					// items: [{src, dst, ui?}] — saves translations (src as shown in "missing", numbers as {1}).
+					'methods'             => 'POST',
+					'permission_callback' => $team,
+					'callback'            => static function ( WP_REST_Request $r ) {
+						$b = (array) $r->get_json_params();
+						return self::save( (string) ( $b['lang'] ?? 'es' ), (array) ( $b['items'] ?? array() ) );
+					},
+				),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/pages',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => $team,
+				// pages: [{en: "cancun-airport-transportation", local: "transporte-aeropuerto-cancun"}] ; local '' removes
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$b   = (array) $r->get_json_params();
+					$l   = (string) ( $b['lang'] ?? 'es' );
+					if ( ! isset( self::LANGS[ $l ] ) ) {
+						return new WP_Error( 'atc_lang', 'Unknown language.', array( 'status' => 400 ) );
+					}
+					$all = get_option( self::SLUGS, array() );
+					$map = is_array( $all[ $l ] ?? null ) ? $all[ $l ] : array();
+					foreach ( (array) ( $b['pages'] ?? array() ) as $p ) {
+						$en    = trim( (string) ( $p['en'] ?? '' ), '/' );
+						$local = trim( sanitize_title_with_dashes( (string) ( $p['local'] ?? '' ) ), '/' );
+						if ( '' === $en ) {
+							continue;
+						}
+						foreach ( $map as $k => $v ) {
+							if ( $v === $en ) {
+								unset( $map[ $k ] );
+							}
+						}
+						if ( '' !== $local ) {
+							$map[ $local ] = $en;
+						}
+					}
+					$all[ $l ] = $map;
+					update_option( self::SLUGS, $all, true );
+					return array( 'pages' => $map );
+				},
+			)
+		);
+	}
+
+	public static function save( string $l, array $items ): array {
+		global $wpdb;
+		if ( ! isset( self::LANGS[ $l ] ) ) {
+			return array( 'saved' => 0 );
+		}
+		$t = self::t( 'i18n' );
+		$n = 0;
+		foreach ( $items as $it ) {
+			$src = self::norm( (string) ( $it['src'] ?? '' ) );
+			$dst = trim( (string) ( $it['dst'] ?? '' ) );
+			if ( '' === $src || '' === $dst ) {
+				continue;
+			}
+			$scope = ! empty( $it['ui'] ) ? 'ui' : null;
+			$have  = $wpdb->get_row( $wpdb->prepare( "SELECT id, scope FROM {$t} WHERE lang = %s AND hash = %s", $l, sha1( $src ) ), ARRAY_A ); // phpcs:ignore
+			if ( $have ) {
+				$wpdb->update( $t, array( 'dst' => $dst, 'status' => 'done', 'scope' => $scope ?? $have['scope'], 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => (int) $have['id'] ) );
+			} else {
+				$wpdb->insert( $t, array( 'lang' => $l, 'hash' => sha1( $src ), 'src' => $src, 'dst' => $dst, 'scope' => $scope ?? 'post', 'url' => '', 'status' => 'done', 'updated_at' => current_time( 'mysql', true ) ) );
+			}
+			++$n;
+		}
+		update_option( 'atc_i18n_ver', (int) get_option( 'atc_i18n_ver', 1 ) + 1, true );
+		return array( 'saved' => $n );
+	}
+}

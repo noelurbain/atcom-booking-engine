@@ -33,10 +33,16 @@ final class ATC_Analytics {
 		$ph  = (string) ATC_Settings::get( 'posthog_key' );
 		$ga  = (string) ATC_Settings::get( 'ga4_id' );
 		$ads = (string) ATC_Settings::get( 'ads_id' );
-		if ( '' === $ph && '' === $ga && '' === $ads ) {
+		$ah  = (string) ATC_Settings::get( 'ahrefs_key' );
+		if ( '' === $ph && '' === $ga && '' === $ads && '' === $ah ) {
 			return;
 		}
 		self::gate();
+		if ( '' !== $ah ) {
+			?>
+<script>window.atcTrack.push(function(){var s=document.createElement('script');s.async=true;s.src='https://analytics.ahrefs.com/analytics.js';s.setAttribute('data-key',<?php echo wp_json_encode( $ah ); ?>);document.head.appendChild(s);});</script>
+			<?php
+		}
 		if ( '' !== $ph ) {
 			$cfg = array( 'api_host' => self::host(), 'persistence' => 'memory', 'person_profiles' => 'identified_only', 'capture_pageleave' => true, 'bootstrap' => array( 'distinctID' => ATC_Insights::visitor() ) );
 			?>
