@@ -127,7 +127,7 @@ td.first,th.first{position:sticky;left:0;z-index:1;max-width:340px;overflow:hidd
 thead th.first{z-index:4}
 td.type{color:var(--muted)}
 td.c{text-align:center;min-width:86px}
-td.yes{background:var(--yes);color:var(--yesink)}td.yes a{color:inherit;font-weight:700;text-decoration:none}
+td.yes{background:var(--yes);color:var(--yesink)}td.yes a{color:#0B57D0;font-weight:700;text-decoration:underline;text-underline-offset:2px;display:block}td.yes a:hover{color:#15171C}td.yes a small{color:#1E6B3A;font-weight:400;text-decoration:none}
 td.no{background:var(--no);color:var(--noink)}
 td.planned{background:var(--plan);color:#A9A6A0}
 td small{display:block;font-size:11px}
@@ -169,7 +169,7 @@ function draw(){
  r.slice(0,3000).forEach(function(x){
   out+='<tr><td class="first" title="'+esc(x.path)+'"><a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a><small>'+esc(x.path)+'</small></td><td class="type">'+esc(D.types[x.t]||x.t)+'</td>';
   L.forEach(function(l){var c=x.c[l];
-   if(c.s==='yes')out+='<td class="c yes"><a href="'+esc(c.url)+'" target="_blank" rel="noopener">✓ live</a>'+(c.m?'<small>'+c.m+' missing</small>':'')+'</td>';
+   if(c.s==='yes')out+='<td class="c yes"><a href="'+esc(c.url)+'" target="_blank" rel="noopener" title="Open '+esc(c.url)+'">Live ↗<small>'+esc(c.url.replace(/^https?:\/\/[^\/]+/,''))+'</small></a>'+(c.m?'<small>'+c.m+' missing</small>':'')+'</td>';
    else if(c.s==='no')out+='<td class="c no">—</td>';
    else out+='<td class="c planned">·</td>'});
   out+='</tr>'});
