@@ -459,6 +459,7 @@ final class ATC_I18n_Auto {
 			. 'Translate from English into ' . self::NAMES[ $l ] . '. The texts come from one web page, in page order; a sentence can be split into several texts around a link or bold words, so translate each piece so that the pieces read naturally when put back together in the same order. '
 			. 'Keep exactly: placeholders like {1} {2} (each one, same number of times), the brand "Airport Transportation", IATA codes (CUN, JFK), flight numbers, company, hotel and product names, vehicle model names, currency codes, emoji, arrows and symbols. '
 			. 'Money: ' . ( 'fr' === $l ? '"USD {1}" becomes "{1} USD".' : 'keep "USD {1}".' ) . ' Use the usual name of cities and countries in the target language (London → ' . ( 'de' === $l ? 'London' : 'Londres' ) . '), but keep official airport names. '
+			. 'Important: "Airport Transportation" alone is our brand and stays in English, but "{Place} Airport Transportation" (a page name, title or heading) is a description and must be translated as ' . array( 'es' => '"Transporte Aeropuerto {Place}"', 'de' => '"Flughafentransfer {Place}"', 'fr' => '"Transfert Aéroport {Place}"' )[ $l ] . ', with the place name as written in that language; a page title like "London Airport Transportation | LHR Private Transfers" becomes ' . array( 'es' => '"Transporte Aeropuerto Londres | Traslados Privados LHR"', 'de' => '"Flughafentransfer London | LHR Privattransfers"', 'fr' => '"Transfert Aéroport Londres | Transferts privés LHR"' )[ $l ] . '. '
 			. 'A text that is only a proper name, a code or a number stays as it is. Do not add or drop information, no quotation marks around texts. Clear, warm, simple travel copy; follow the glossary. '
 			. 'Answer JSON {"t":[…]} with exactly one translation per input text, same order.';
 	}
@@ -693,6 +694,38 @@ final class ATC_I18n_Auto {
 						return self::status();
 					},
 				),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/auto/redo',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				// {lang, src_like, dst_like, limit}: translate again texts already done (e.g. titles that kept English).
+				'callback'            => static function ( WP_REST_Request $r ) {
+					global $wpdb;
+					$b     = (array) $r->get_json_params();
+					$o     = self::opts();
+					$langs = isset( $b['lang'] ) ? array( (string) $b['lang'] ) : array_keys( ATC_I18n::LANGS );
+					$calls = array();
+					$found = 0;
+					foreach ( $langs as $l ) {
+						if ( ! isset( ATC_I18n::LANGS[ $l ] ) ) {
+							continue;
+						}
+						$rows = $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND src LIKE %s AND dst LIKE %s LIMIT %d", $l, (string) ( $b['src_like'] ?? '%' ), (string) ( $b['dst_like'] ?? '%' ), max( 1, min( 2000, (int) ( $b['limit'] ?? 500 ) ) ) ) ); // phpcs:ignore
+						$found += count( $rows );
+						foreach ( self::chunks( $rows ) as $chunk ) {
+							$calls[] = array( 'l' => $l, 'keys' => $chunk, 'title' => 'Page titles and headings', 'model' => (string) $o['model'] );
+						}
+					}
+					$saved = 0;
+					foreach ( array_chunk( $calls, 16 ) as $wave ) {
+						$saved += self::translate_many( $wave );
+					}
+					return array( 'found' => $found, 'saved' => $saved );
+				},
 			)
 		);
 		register_rest_route(
