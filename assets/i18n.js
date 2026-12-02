@@ -25,6 +25,8 @@
     if (nums.length && mem[key] !== undefined) {
       return mem[key].replace(/\{(\d+)\}/g, function (_, i) { return nums[i - 1] !== undefined ? nums[i - 1] : _; });
     }
+    var R = (I.rules || []);
+    for (var j = 0; j < R.length; j++) { var re = new RegExp(R[j][0], 'u'); if (re.test(n)) return n.replace(re, R[j][1]); }
     if (ready && n.length <= 300 && /\p{L}{2}/u.test(n) && !missing[key]) {
       missing[key] = 1;
       queue.push(n);

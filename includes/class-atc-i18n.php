@@ -24,6 +24,13 @@ final class ATC_I18n {
 	const SLUGS   = 'atc_i18n_slugs';   // lang => [ localized path => English path ]
 	const PREFIX  = 'atc_i18n_prefix';  // lang => [ English first segment, … ] engine pages served under /es/ with their English path
 	const CACHE   = 'atc_i18n_mem_';
+	/** Names that never get a translation of their own (providers, zones): only the words around them change. */
+	const RULES = array(
+		'es' => array(
+			'/^by (.+)$/u'   => 'por $1',
+			'/^Zone: (.+)$/u' => 'Zona: $1',
+		),
+	);
 	const ENGINE  = array( 'search', 'checkout', 'manage-booking', 'reservation', 'quote', 'widget' );
 
 	/** '' for English. */
@@ -229,7 +236,7 @@ final class ATC_I18n {
 		$l = '' === self::$lang ? 'en' : self::$lang;
 		echo '<script>document.cookie="atc_lang=' . esc_js( $l ) . ';path=/;max-age=31536000;SameSite=Lax";</script>' . "\n";
 		if ( '' !== self::$lang ) {
-			echo '<script>window.ATC_I18N=' . wp_json_encode( array( 'lang' => self::$lang, 'mem' => self::memory( self::$lang, true ), 'seen' => rest_url( 'atc/v1/i18n/seen' ) ) ) . ';</script>' . "\n";
+			echo '<script>window.ATC_I18N=' . wp_json_encode( array( 'lang' => self::$lang, 'mem' => self::memory( self::$lang, true ), 'rules' => self::js_rules( self::$lang ), 'seen' => rest_url( 'atc/v1/i18n/seen' ) ) ) . ';</script>' . "\n";
 		}
 	}
 
@@ -300,6 +307,15 @@ final class ATC_I18n {
 	}
 
 	/** Translate one piece of plain text; null when there is no translation yet. */
+	/** The same rules for the browser: [ pattern, replacement ] with JavaScript's $1. */
+	private static function js_rules( string $l ): array {
+		$out = array();
+		foreach ( self::RULES[ $l ] ?? array() as $re => $to ) {
+			$out[] = array( substr( $re, 1, strrpos( $re, '/' ) - 1 ), $to );
+		}
+		return $out;
+	}
+
 	public static function tr( string $text, string $l = '' ): ?string {
 		$l = '' !== $l ? $l : self::$lang;
 		if ( '' === $l ) {
@@ -320,6 +336,11 @@ final class ATC_I18n {
 				$out = str_replace( '{' . ( $i + 1 ) . '}', $v, $out );
 			}
 			return $out;
+		}
+		foreach ( self::RULES[ $l ] ?? array() as $re => $to ) {
+			if ( preg_match( $re, $n ) ) {
+				return preg_replace( $re, $to, $n );
+			}
 		}
 		self::$missing[ $nums ? $key : $n ] = true;
 		return null;
