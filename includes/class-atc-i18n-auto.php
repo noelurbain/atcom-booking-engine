@@ -235,6 +235,18 @@ final class ATC_I18n_Auto {
 			if ( $calls ) {
 				$done[] = 'translated ' . $saved . ' texts in ' . count( $calls ) . ' calls';
 			}
+			// Time left: finish texts still missing on pages already switched on.
+			if ( time() - $t0 < $secs - 25 ) {
+				$lc = array();
+				foreach ( $langs as $l ) {
+					foreach ( self::chunks( self::leftovers( $l, 80 ) ) as $chunk ) {
+						$lc[] = array( 'l' => $l, 'keys' => $chunk, 'title' => 'Texts from several pages of the site', 'model' => (string) $o['model_bulk'] );
+					}
+				}
+				if ( $lc ) {
+					$done[] = 'leftovers: ' . self::translate_many( array_slice( $lc, 0, 12 ) ) . ' texts';
+				}
+			}
 			$o             = self::opts();
 			$o['last_run'] = current_time( 'mysql' );
 			self::put( $o );
@@ -242,6 +254,22 @@ final class ATC_I18n_Auto {
 			delete_transient( 'atc_i18n_auto_lock' );
 		}
 		return array( 'done' => $done, 'secs' => time() - $t0, 'status' => self::status() );
+	}
+
+	/** Texts still missing on pages already switched on in this language. */
+	private static function leftovers( string $l, int $limit ): array {
+		global $wpdb;
+		$live = array();
+		foreach ( (array) ( self::state()[ $l ] ?? array() ) as $pid => $st ) {
+			if ( 'live' === $st ) {
+				$live[] = 'post:' . (int) $pid;
+			}
+		}
+		if ( ! $live ) {
+			return array();
+		}
+		$in = implode( ',', array_fill( 0, count( $live ), '%s' ) );
+		return (array) $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'missing' AND scope IN ($in) ORDER BY id LIMIT %d", array_merge( array( $l ), $live, array( $limit ) ) ) ); // phpcs:ignore
 	}
 
 	/** Groups of texts small enough for one call (about 70 texts or 7,000 characters). */
@@ -729,7 +757,22 @@ final class ATC_I18n_Auto {
 						if ( ! isset( ATC_I18n::LANGS[ $l ] ) ) {
 							continue;
 						}
-						$rows = $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND src LIKE %s AND dst LIKE %s LIMIT %d", $l, (string) ( $b['src_like'] ?? '%' ), (string) ( $b['dst_like'] ?? '%' ), max( 1, min( 2000, (int) ( $b['limit'] ?? 500 ) ) ) ) ); // phpcs:ignore
+						if ( ! empty( $b['missing'] ) ) {
+							// Texts still missing on pages already switched on in this language (pages that went live with a few left).
+							$live = array();
+							foreach ( (array) ( self::state()[ $l ] ?? array() ) as $pid => $st ) {
+								if ( 'live' === $st ) {
+									$live[] = 'post:' . (int) $pid;
+								}
+							}
+							if ( ! $live ) {
+								continue;
+							}
+							$in   = implode( ',', array_fill( 0, count( $live ), '%s' ) );
+							$rows = $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'missing' AND scope IN ($in) LIMIT %d", array_merge( array( $l ), $live, array( max( 1, min( 2000, (int) ( $b['limit'] ?? 500 ) ) ) ) ) ) ); // phpcs:ignore
+						} else {
+							$rows = $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND src LIKE %s AND dst LIKE %s LIMIT %d", $l, (string) ( $b['src_like'] ?? '%' ), (string) ( $b['dst_like'] ?? '%' ), max( 1, min( 2000, (int) ( $b['limit'] ?? 500 ) ) ) ) ); // phpcs:ignore
+						}
 						$found += count( $rows );
 						foreach ( self::chunks( $rows ) as $chunk ) {
 							$calls[] = array( 'l' => $l, 'keys' => $chunk, 'title' => 'Page titles and headings', 'model' => (string) $o['model'] );
