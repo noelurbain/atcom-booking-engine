@@ -122,7 +122,7 @@ class ATC_Quotes {
 			'email'         => $email,
 			'phone'         => $s( 'phone', 40 ),
 			'notes'         => mb_substr( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ), 0, 1500 ),
-			'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array() ) ),
+			'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'lang' => class_exists( 'ATC_I18n' ) ? ATC_I18n::lang() : '' ) ),
 			'created_at'    => self::now(),
 			'updated_at'    => self::now(),
 		);
@@ -177,7 +177,7 @@ class ATC_Quotes {
 				'email'         => (string) $b['email'],
 				'phone'         => (string) $b['phone'],
 				'notes'         => mb_substr( trim( 'Vehicle: ' . ( $s['vehicle'] ?? '' ) . '. ' . self::estimate_for_text( $s ) . (string) ( $first['notes'] ?? '' ) ), 0, 1500 ),
-				'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'booking' => $b['number'], 'pay_up_to' => $pay ) ),
+				'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'booking' => $b['number'], 'pay_up_to' => $pay, 'lang' => (string) ( $s['lang'] ?? '' ) ) ),
 				'created_at'    => self::now(),
 				'updated_at'    => self::now(),
 			)
@@ -325,25 +325,30 @@ class ATC_Quotes {
 	private static function trip_rows( array $q, bool $for_traveler ): array {
 		$to_airport = 'to_airport' === $q['dir'];
 		return array(
-			array( 'Request', $q['number'] ),
+			array( 'Request', self::nt( $q['number'] ), true ),
 			array( 'Date', date_i18n( 'D j M Y', strtotime( $q['pickup_date'] ) ) . ( $q['pickup_time'] ? ', ' . $q['pickup_time'] : '' ) ),
-			array( 'From', $to_airport ? $q['place'] : $q['airport_label'] ),
-			array( 'To', $to_airport ? $q['airport_label'] : $q['place'] ),
+			array( 'From', self::nt( $to_airport ? $q['place'] : $q['airport_label'] ), true ),
+			array( 'To', self::nt( $to_airport ? $q['airport_label'] : $q['place'] ), true ),
 			array( 'Return', $q['return_date'] ? date_i18n( 'D j M Y', strtotime( $q['return_date'] ) ) : '' ),
 			array( 'Passengers', (int) $q['adults'] + (int) $q['children'] . ( (int) $q['children'] ? ' (' . (int) $q['children'] . ' children)' : '' ) ),
 			array( 'Luggage', (int) $q['bags'] ? (int) $q['bags'] . ' bags' : '' ),
-			array( 'Flight', $q['flight'] ),
-			array( 'Notes', (string) $q['notes'] ),
+			array( 'Flight', '' !== (string) $q['flight'] ? self::nt( $q['flight'] ) : '', true ),
+			array( 'Notes', '' !== (string) $q['notes'] ? self::nt( $q['notes'] ) : '', true ),
 			$for_traveler ? null : array( 'Traveler', '' ),
 		);
 	}
 
+	/** A value never translated in the traveler's language (names, places, codes). */
+	private static function nt( $t ): string {
+		return '<span translate="no">' . esc_html( (string) $t ) . '</span>';
+	}
+
 	private static function mail_traveler_received( array $q ): void {
-		$body = ATC_Mail::p( 'Hi ' . esc_html( $q['name'] ) . ', thank you for your request. We are asking the local transport companies we work with and will email you a price within 24 hours, usually sooner. You don’t pay anything now.' )
+		$body = ATC_Mail::p( 'Hi ' . self::nt( $q['name'] ) . ', thank you for your request. We are asking the local transport companies we work with and will email you a price within 24 hours, usually sooner. You don’t pay anything now.' )
 			. ATC_Mail::table( self::trip_rows( $q, true ) )
 			. ATC_Mail::p( 'If something is wrong or you want to add details, just reply to this email.' )
-			. ATC_Mail::p( 'Cristian Flores<br>Customer Service, Airport Transportation' );
-		ATC_Mail::send( $q['email'], 'We’re finding you a price: ' . $q['airport_label'] . ' (' . $q['number'] . ')', ATC_Mail::wrap( 'We’re finding you a price', $body ), array( 'kind' => 'quote_received' ) );
+			. ATC_Mail::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
+		ATC_Mail::send( $q['email'], 'We’re finding you a price: ' . $q['airport_label'] . ' (' . $q['number'] . ')', ATC_Mail::wrap( 'We’re finding you a price', $body ), array( 'kind' => 'quote_received', 'lang' => (string) ( $q['snap']['lang'] ?? '' ), 'keep' => array( $q['number'], $q['airport_label'] ) ) );
 	}
 
 	private static function mail_team_new( array $q, array $asked ): void {
@@ -475,11 +480,11 @@ class ATC_Quotes {
 			return self::err( 'Pick one of the prices.' );
 		}
 		$price = isset( $in['price'] ) && (float) $in['price'] > 0 ? round( (float) $in['price'], 2 ) : self::retail( (float) $offer['amount'] );
-		$body  = ATC_Mail::p( 'Hi ' . esc_html( $q['name'] ) . ', good news: we found a local provider for your transfer.' )
+		$body  = ATC_Mail::p( 'Hi ' . self::nt( $q['name'] ) . ', good news: we found a local provider for your transfer.' )
 			. ATC_Mail::table( array_merge( self::trip_rows( $q, true ), array( array( 'Vehicle', $offer['vehicle'] ), array( 'Price', 'USD ' . number_format( $price, 2 ) . ' in total, for the vehicle' . ( $q['return_date'] ? ', both ways' : '' ) ) ) ) )
 			. ATC_Mail::p( 'The price includes the private vehicle and driver, meeting you at arrivals, and flight tracking. To book it, just reply to this email and we will send you the confirmation and a secure payment link.' )
-			. ATC_Mail::p( 'Cristian Flores<br>Customer Service, Airport Transportation' );
-		if ( ! ATC_Mail::send( $q['email'], 'Your transfer price: ' . $q['airport_label'] . ' (' . $q['number'] . ')', ATC_Mail::wrap( 'Your transfer price', $body ), array( 'kind' => 'quote_sent' ) ) ) {
+			. ATC_Mail::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
+		if ( ! ATC_Mail::send( $q['email'], 'Your transfer price: ' . $q['airport_label'] . ' (' . $q['number'] . ')', ATC_Mail::wrap( 'Your transfer price', $body ), array( 'kind' => 'quote_sent', 'lang' => (string) ( $q['snap']['lang'] ?? '' ), 'keep' => array( $q['number'], $q['airport_label'] ) ) ) ) {
 			return self::err( 'The email could not be sent.', 500 );
 		}
 		$q['snap']['sent'] = array( 'email' => $offer['email'], 'company' => $offer['company'], 'amount' => (float) $offer['amount'], 'price' => $price, 'at' => self::now() );

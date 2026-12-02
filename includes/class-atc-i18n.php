@@ -127,6 +127,33 @@ final class ATC_I18n {
 		add_action( 'wp_footer', array( __CLASS__, 'footer' ), 99 );
 		add_filter( 'wp_robots', array( __CLASS__, 'robots' ), 100 );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_action( 'init', array( __CLASS__, 'sitemaps' ), 20 );
+	}
+
+	/** One sitemap per language switched on in Google: /wp-sitemap-atclang-es-1.xml, … (listed in /wp-sitemap.xml). */
+	public static function sitemaps(): void {
+		if ( ! function_exists( 'wp_register_sitemap_provider' ) || ! class_exists( 'WP_Sitemaps_Provider' ) ) {
+			return;
+		}
+		require_once __DIR__ . '/class-atc-i18n-sitemap.php';
+		wp_register_sitemap_provider( 'atclang', new ATC_I18n_Sitemap() );
+	}
+
+	/** The localized addresses of one language for its sitemap (only languages switched on). */
+	public static function sitemap_urls( string $l ): array {
+		if ( ! isset( self::LANGS[ $l ] ) || ! self::indexed( $l ) ) {
+			return array();
+		}
+		$base = untrailingslashit( get_option( 'home' ) );
+		$out  = array( array( 'loc' => $base . '/' . $l . '/' ) );
+		foreach ( array_keys( self::slugs( $l ) ) as $loc ) {
+			$en = self::slugs( $l )[ $loc ];
+			if ( in_array( explode( '/', (string) $en )[0], self::ENGINE, true ) ) {
+				continue; // search, checkout, manage booking: not for Google
+			}
+			$out[] = array( 'loc' => $base . '/' . $l . '/' . trailingslashit( $loc ) );
+		}
+		return $out;
 	}
 
 	/* ---------- Addresses ---------- */

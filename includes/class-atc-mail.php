@@ -269,6 +269,11 @@ final class ATC_Mail {
 		return $a . ( 1 === $a ? ' adult' : ' adults' ) . ( $c ? ', ' . $c . ( 1 === $c ? ' child' : ' children' ) : '' );
 	}
 
+	/** "2 suitcases, 1 carry-on" with the right singular or plural. */
+	private static function bags( int $s, int $c ): string {
+		return $s . ( 1 === $s ? ' suitcase' : ' suitcases' ) . ', ' . $c . ( 1 === $c ? ' carry-on' : ' carry-ons' );
+	}
+
 	/** Short route for a subject line: "ARN → Sheraton Stockholm Hotel" (or the other way for a departure). */
 	public static function subject_route( array $b ): string {
 		$s     = $b['snap'];
@@ -359,7 +364,7 @@ final class ATC_Mail {
 		}
 		$arr = $one;
 		$rows[] = array( 'Vehicle', '<span>' . self::e( $s['vehicle'] ?? '' ) . '</span><span>, private</span>', true );
-		$rows[] = array( 'Passengers', '<span>' . self::e( self::pax( $b ) ) . '</span> · <span>' . (int) ( $arr['suitcases'] ?? 0 ) . ' suitcases, ' . (int) ( $arr['carry_ons'] ?? 0 ) . ' carry-ons</span>', true );
+		$rows[] = array( 'Passengers', '<span>' . self::e( self::pax( $b ) ) . '</span> · <span>' . self::bags( (int) ( $arr['suitcases'] ?? 0 ), (int) ( $arr['carry_ons'] ?? 0 ) ) . '</span>', true );
 		$xl = ATC_Extras::lines( (int) $b['id'] );
 		if ( $xl ) {
 			$rows[] = array( 'Extras', implode( ', ', array_map( static fn( $x ) => $x['label'] . ( $for_provider ? ' (you get ' . ATC_Book::money( $x['provider'] ) . ')' : '' ), $xl ) ) );
