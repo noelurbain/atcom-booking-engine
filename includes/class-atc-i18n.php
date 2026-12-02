@@ -91,6 +91,10 @@ final class ATC_I18n {
 		}
 		if ( '' !== self::$lang ) {
 			add_filter( 'home_url', array( __CLASS__, 'home_url' ), 20, 2 );
+			// WordPress strips home_url()'s path from the request while parsing it; with "/de" as home path,
+			// "/destinations/" became "stinations/". Parse the request against the real home.
+			add_filter( 'do_parse_request', static function ( $go ) { remove_filter( 'home_url', array( __CLASS__, 'home_url' ), 20 ); return $go; }, 0 );
+			add_action( 'parse_request', static function () { add_filter( 'home_url', array( __CLASS__, 'home_url' ), 20, 2 ); }, 0 );
 			add_filter( 'redirect_canonical', '__return_false' );
 			add_filter( 'language_attributes', static fn( $s ) => preg_replace( '/lang="[^"]*"/', 'lang="' . self::$lang . '"', $s ) );
 		}
