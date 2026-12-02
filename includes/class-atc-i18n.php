@@ -273,6 +273,12 @@ final class ATC_I18n {
 				ob_start( array( __CLASS__, 'translate_html' ) );
 				return;
 			}
+			// A localized address we renamed (better place name): 301 to the new one.
+			$moved = get_option( 'atc_i18n_moved', array() );
+			if ( null === self::local_path( $path, self::$lang ) && isset( $moved[ self::$lang ][ $path ] ) ) {
+				wp_safe_redirect( untrailingslashit( get_option( 'home' ) ) . '/' . self::$lang . '/' . trailingslashit( (string) $moved[ self::$lang ][ $path ] ), 301 );
+				exit;
+			}
 			if ( null === self::local_path( $path, self::$lang ) ) {
 				$q = (string) wp_parse_url( $uri, PHP_URL_QUERY );
 				$q = trim( preg_replace( '/(^|&)lang=[^&]*/', '', $q ), '&' );

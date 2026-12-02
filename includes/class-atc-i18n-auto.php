@@ -451,7 +451,8 @@ final class ATC_I18n_Auto {
 		foreach ( $ask as $id => $a ) {
 			$items[] = array( 'id' => $id, 'type' => $a['type'], 'english_address' => $a['path'], 'title' => $a['title'] );
 		}
-		$res = self::call(
+		$res = self::call_model(
+			'gpt-4.1',
 			'You write web addresses (URL slugs) in ' . self::NAMES[ $l ] . ' for an airport transfer website. ' . $rules . ' Answer JSON {"slugs":[{"id":…,"slug":"…"}]} with one entry per input id.',
 			wp_json_encode( array( 'pages' => $items ) )
 		);
@@ -464,6 +465,76 @@ final class ATC_I18n_Auto {
 			}
 		}
 		return $out;
+	}
+
+	/** Better localized addresses for booking pages already live. */
+	public static function reslug( string $l, int $limit, bool $dry ): array {
+		if ( ! isset( self::PREFIX['atc_booking'][ $l ] ) ) {
+			return array( 'error' => 'language' );
+		}
+		$pre  = self::PREFIX['atc_booking'][ $l ];
+		$map  = ATC_I18n::slugs( $l );
+		$todo = array();
+		$done = get_option( 'atc_i18n_reslugged', array() );
+		foreach ( $map as $loc => $en ) {
+			if ( preg_match( '/^([a-z0-9-]+)-airport-transportation$/', $en, $m ) && 0 === strpos( $loc, $pre ) && empty( $done[ $l ][ $en ] ) ) {
+				$id     = url_to_postid( home_url( '/' . $en . '/' ) );
+				$todo[] = array( 'en' => $en, 'current' => $loc, 'title' => $id ? html_entity_decode( get_the_title( $id ), ENT_QUOTES, 'UTF-8' ) : $m[1] );
+				if ( count( $todo ) >= $limit ) {
+					break;
+				}
+			}
+		}
+		$changes = array();
+		foreach ( array_chunk( $todo, 40 ) as $chunk ) {
+			$o   = self::opts();
+			$res = self::call_model(
+				'gpt-4.1',
+				'You check web addresses of an airport transfer website in ' . self::NAMES[ $l ] . '. Each address is "' . $pre . '{place}". The place must be written the way people write it in that language (exonym), as lowercase ASCII with hyphens: for Spanish Mexico City → ciudad-de-mexico, New York → nueva-york, Munich → munich, Brussels → bruselas, Geneva → ginebra, Cape Town → ciudad-del-cabo, Seoul → seul; for German Munich → muenchen, Rome → rom, Brussels → bruessel, Geneva → genf, Venice → venedig; for French London → londres, Geneva → geneve, Venice → venise, Cape Town → le-cap, Seville → seville. Airport names and codes (Heathrow, JFK, Gatwick, CDG, Orly) and places with no usual exonym stay as they are. Answer JSON {"slugs":{"<english address>":"<best address>"}} for every input.',
+				wp_json_encode( array( 'pages' => $chunk ) )
+			);
+			foreach ( (array) ( $res['slugs'] ?? array() ) as $en => $new ) {
+				$new = implode( '/', array_filter( array_map( static fn( $seg ) => sanitize_title( remove_accents( $seg ) ), explode( '/', strtolower( (string) $new ) ) ) ) );
+				$cur = array_search( $en, $map, true );
+				if ( false === $cur || '' === $new || 0 !== strpos( $new, $pre ) || $new === $cur || isset( $map[ $new ] ) ) {
+					$done[ $l ][ $en ] = 1;
+					continue;
+				}
+				$changes[ $cur ] = $new;
+				$done[ $l ][ $en ] = 1;
+			}
+			unset( $o );
+		}
+		if ( ! $dry && $changes ) {
+			$all   = get_option( ATC_I18n::SLUGS, array() );
+			$moved = get_option( 'atc_i18n_moved', array() );
+			foreach ( $changes as $old => $new ) {
+				$en = $all[ $l ][ $old ] ?? null;
+				if ( null === $en ) {
+					continue;
+				}
+				unset( $all[ $l ][ $old ] );
+				$all[ $l ][ $new ]   = $en;
+				$moved[ $l ][ $old ] = $new;
+			}
+			update_option( ATC_I18n::SLUGS, $all, true );
+			update_option( 'atc_i18n_moved', $moved, false );
+			update_option( 'atc_i18n_reslugged', $done, false );
+		}
+		return array( 'checked' => count( $todo ), 'changed' => $changes, 'dry' => $dry );
+	}
+
+	/** One JSON call with a given model (for small jobs). */
+	private static function call_model( string $model, string $system, string $user ): array {
+		$o           = self::opts();
+		$keep        = $o['model'];
+		$o['model']  = $model;
+		update_option( self::OPT, $o, false );
+		$res         = self::call( $system, $user );
+		$o           = self::opts();
+		$o['model']  = $keep;
+		update_option( self::OPT, $o, false );
+		return $res;
 	}
 
 	/* ---------- Translating ---------- */
@@ -784,6 +855,17 @@ final class ATC_I18n_Auto {
 					}
 					return array( 'found' => $found, 'saved' => $saved );
 				},
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/auto/reslug',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				// {lang, limit, dry}: booking page addresses with the place name as written in that language
+				// (transporte-aeropuerto-ciudad-de-mexico, not …-mexico-city). Old address → 301 to the new one.
+				'callback'            => static fn( WP_REST_Request $r ) => self::reslug( (string) ( $r->get_json_params()['lang'] ?? 'es' ), (int) ( $r->get_json_params()['limit'] ?? 200 ), ! empty( $r->get_json_params()['dry'] ) ),
 			)
 		);
 		register_rest_route(
