@@ -27,16 +27,30 @@ final class ATC_P2P {
 		return ATC_Schema::table( $n );
 	}
 
-	/** Formula inputs (Settings later; fixed for the first version). */
+	const RULES = 'atc_p2p_rules';
+
+	/** Formula inputs, editable in Control → Point to point. */
 	public static function rules(): array {
+		$saved = (array) get_option( self::RULES, array() );
 		return (array) apply_filters(
 			'atc_p2p_rules',
 			array(
-				'per_km_cents' => 120,
-				'free_km'      => 10,
-				'round_to'     => 100, // whole dollars
+				'per_km_cents' => (int) ( $saved['per_km_cents'] ?? 120 ),
+				'free_km'      => (float) ( $saved['free_km'] ?? 10 ),
+				'round_to'     => (int) ( $saved['round_to'] ?? 100 ), // whole dollars
 			)
 		);
+	}
+
+	public static function save_rules( array $in ) {
+		$per  = (int) round( (float) ( $in['per_km'] ?? 1.2 ) * 100 );
+		$free = (float) ( $in['free_km'] ?? 10 );
+		if ( $per < 0 || $per > 2000 || $free < 0 || $free > 200 ) {
+			return new WP_Error( 'atc_p2p', 'Per km must be between 0 and 20 USD, free km between 0 and 200.', array( 'status' => 400 ) );
+		}
+		update_option( self::RULES, array( 'per_km_cents' => $per, 'free_km' => $free, 'round_to' => 100 ), false );
+		ATC_Install::log( 'settings', 0, 'p2p_rules', array( 'per_km_cents' => $per, 'free_km' => $free ) );
+		return array( 'rules' => self::rules() );
 	}
 
 	public static function on( int $party_id ): bool {

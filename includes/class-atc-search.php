@@ -92,6 +92,11 @@ final class ATC_Search {
 			'sid'         => (int) $s( 'sid' ),
 			// Several vehicles from one provider for a big group: "serviceId x count", comma separated.
 			'combo'       => preg_replace( '/[^0-9x,]/', '', $s( 'combo' ) ),
+			// Hotel to hotel (point to point): from 'to' (lat/lng) to 'b_to' (blat/blng), both served from the airport.
+			'mode'        => 'p2p' === $s( 'mode' ) ? 'p2p' : '',
+			'b_to'        => $s( 'b_to' ),
+			'blat'        => is_numeric( $s( 'blat' ) ) ? (float) $s( 'blat' ) : null,
+			'blng'        => is_numeric( $s( 'blng' ) ) ? (float) $s( 'blng' ) : null,
 		);
 	}
 
@@ -140,7 +145,7 @@ final class ATC_Search {
 		return $wpdb->get_results(
 			$wpdb->prepare(
 				'SELECT s.id service_id, s.party_id, s.max_passengers, s.max_bags, s.free_wait_minutes,
-					COALESCE(s.min_notice_minutes, p.min_notice_minutes, 1440) min_notice, p.name provider, p.rating_avg, p.rating_count, v.id vehicle_type_id, v.slug, v.name, v.sort, pr.retail_cents
+					COALESCE(s.min_notice_minutes, p.min_notice_minutes, 1440) min_notice, p.name provider, p.rating_avg, p.rating_count, v.id vehicle_type_id, v.slug, v.name, v.sort, pr.retail_cents, pr.provider_cents
 				FROM ' . self::t( 'services' ) . ' s
 				JOIN ' . self::t( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live' AND p.type = 'provider'
 				JOIN " . self::t( 'service_zones' ) . ' sz ON sz.service_id = s.id AND sz.zone_id = %d
@@ -444,6 +449,8 @@ final class ATC_Search {
 		$n_blocked = 0;
 		$largest   = 0;
 		$pool      = array(); // every offer that could go, whatever its size: for groups bigger than one vehicle
+		$rules     = class_exists( 'ATC_Surcharges' ) ? ATC_Surcharges::for_parties( array_column( $raw, 'party_id' ) ) : array();
+		$local     = $rules ? ATC_Surcharges::local( $utc, (string) $airport['timezone'] ) : '';
 		foreach ( $raw as $o ) {
 			$largest = max( $largest, (int) $o['max_passengers'] );
 			$small   = (int) $o['max_passengers'] < $pax;
@@ -464,6 +471,9 @@ final class ATC_Search {
 				continue;
 			}
 			$rated    = (int) $o['rating_count'] >= self::MIN_REVIEWS && null !== $o['rating_avg'];
+			// Night, holiday or season rules of this provider: a higher price for this pickup.
+			[ $sx ] = isset( $rules[ (int) $o['party_id'] ] ) ? ATC_Surcharges::extra( $rules[ (int) $o['party_id'] ], (int) $o['vehicle_type_id'], $local, (int) $o['retail_cents'], (int) ( $o['provider_cents'] ?? 0 ), 'round_trip' === $direction ) : array( 0 );
+			$sl     = $sx ? ATC_Surcharges::extra( $rules[ (int) $o['party_id'] ], (int) $o['vehicle_type_id'], $local, (int) $o['retail_cents'], (int) ( $o['provider_cents'] ?? 0 ), 'round_trip' === $direction )[2] : array();
 			$one      = array(
 					'service_id'      => (int) $o['service_id'],
 					'party_id'        => (int) $o['party_id'],
@@ -477,7 +487,8 @@ final class ATC_Search {
 					'max_passengers'  => (int) $o['max_passengers'],
 					'max_bags'        => (int) $o['max_bags'],
 					'free_wait'       => (int) $o['free_wait_minutes'],
-					'retail'          => (int) $o['retail_cents'],
+					'retail'          => (int) $o['retail_cents'] + $sx,
+					'surcharge'       => $sx ? array( 'cents' => $sx, 'labels' => $sl ) : null,
 					'sort'            => (int) $o['sort'],
 					'estimate'        => ATC_Estimates::is( (int) $o['party_id'] ),
 			);

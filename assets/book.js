@@ -199,6 +199,36 @@
       });
     }
 
+    // Hotel to hotel: the airport picks the area, then From and To are two places near it.
+    var modeIn = form.querySelector('input[name=mode]'), modeBtn = form.querySelector('[data-ab-mode]');
+    var bField = form.querySelector('[data-ab-bfield]');
+    if (modeIn && modeBtn && bField) {
+      var bIn = bField.querySelector('[data-ab-b]'), blat = bField.querySelector('input[name=blat]'), blng = bField.querySelector('input[name=blng]');
+      var p2p = false;
+      function setMode(on) {
+        p2p = on;
+        if (on) { setDir(false); form.querySelector('[data-trip=one_way]').click(); }
+        modeIn.disabled = !on; modeIn.value = on ? 'p2p' : '';
+        bField.hidden = !on; bIn.disabled = blat.disabled = blng.disabled = !on; bIn.required = on;
+        modeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        form.querySelectorAll('[data-trip]').forEach(function (x) { if (on) x.setAttribute('aria-pressed', 'false'); });
+        if (!on) form.querySelector('[data-trip=' + (trip.value === 'round_trip' ? 'round_trip' : 'one_way') + ']').setAttribute('aria-pressed', 'true');
+        if (swapBtn) swapBtn.hidden = on;
+        form.querySelector('[data-ab-airportlabel]').textContent = on ? 'Area (nearest airport)' : 'From';
+        form.querySelector('[data-ab-placelabel]').textContent = on ? 'From' : 'To';
+        form.querySelector('[data-ab-datelabel]').textContent = on ? 'Pickup date' : 'Landing date';
+        form.querySelector('[data-ab-timelabel]').textContent = on ? 'Pickup time' : 'Landing time';
+      }
+      modeBtn.addEventListener('click', function () { setMode(!p2p); });
+      form.querySelectorAll('[data-trip]').forEach(function (b) { b.addEventListener('click', function () { if (p2p) setMode(false); }); });
+      bIn.addEventListener('input', function () { blat.value = ''; blng.value = ''; });
+      suggest(bIn, bField.querySelector('.ab-list'), function (v) { return googlePlaces(v); }, function (r) {
+        bIn.value = r.label + (r.sub ? ', ' + r.sub : '');
+        var place = r.pred.toPlace();
+        place.fetchFields({ fields: ['location'] }).then(function () { blat.value = place.location.lat(); blng.value = place.location.lng(); token = null; }).catch(function () {});
+      });
+    }
+
     // Passengers: Adults and Children.
     var btn = form.querySelector('[data-ab-paxbtn]'), pop = form.querySelector('.ab-paxpop');
     var label = btn.querySelector('span');
@@ -229,6 +259,7 @@
       // Typed but not picked: send the text, the results page finds the airport.
       if (!fromCode.value) fromCode.value = from.value.trim();
       if (!lat.value) { lat.disabled = lng.disabled = pid.disabled = true; }
+      if (modeIn && modeIn.disabled) { form.querySelectorAll('[data-ab-bfield] input').forEach(function (i) { i.disabled = true; }); }
       if (dirIn && !dirIn.value) dirIn.disabled = true;
       if (+count.children.value === 0) count.children.disabled = true;
     });

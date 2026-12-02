@@ -73,7 +73,9 @@ final class ATC_Book {
 			<div class="ab-pills" role="group" aria-label="Trip type">
 				<button type="button" data-trip="one_way" aria-pressed="<?php echo $round ? 'false' : 'true'; ?>">One way</button>
 				<button type="button" data-trip="round_trip" aria-pressed="<?php echo $round ? 'true' : 'false'; ?>">Round trip</button>
+				<button type="button" data-ab-mode="p2p" aria-pressed="false">Hotel to hotel</button>
 			</div>
+			<input type="hidden" name="mode" value="" disabled>
 			<div class="ab-row">
 				<?php ob_start(); ?>
 				<div class="ab-field ab-from ab-ac" data-ab-airportfield>
@@ -94,6 +96,12 @@ final class ATC_Book {
 				$swap       = '<button type="button" class="ab-swap" data-ab-swap aria-label="Swap: ' . ( $rev ? 'from the airport to a hotel' : 'from a hotel to the airport' ) . '" title="Swap direction"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"></path></svg></button>';
 				echo $rev ? $place_html . $swap . $airport_html : $airport_html . $swap . $place_html; // phpcs:ignore -- escaped above.
 				?>
+				<div class="ab-field ab-to ab-ac" data-ab-bfield hidden>
+					<label for="<?php echo esc_attr( $uid ); ?>-b">To</label>
+					<input id="<?php echo esc_attr( $uid ); ?>-b" type="text" name="b_to" data-ab-b value="" placeholder="Hotel name or address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="<?php echo esc_attr( $uid ); ?>-b-list" disabled>
+					<input type="hidden" name="blat" value="" disabled><input type="hidden" name="blng" value="" disabled>
+					<ul id="<?php echo esc_attr( $uid ); ?>-b-list" class="ab-list" role="listbox" hidden></ul>
+				</div>
 				<div class="ab-field ab-date">
 					<label for="<?php echo esc_attr( $uid ); ?>-date" data-ab-datelabel><?php echo $rev ? 'Pickup date' : 'Landing date'; ?></label>
 					<input id="<?php echo esc_attr( $uid ); ?>-date" type="date" name="date" value="<?php echo esc_attr( $q['date'] ); ?>" min="<?php echo esc_attr( gmdate( 'Y-m-d' ) ); ?>" required>
@@ -161,6 +169,14 @@ final class ATC_Book {
 		}
 		self::assets();
 		$q   = ATC_Search::parse( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification -- a public search.
+		if ( 'search' === $view && 'p2p' === $q['mode'] ) {
+			add_filter( 'pre_get_document_title', static fn() => 'Hotel to hotel · Airport Transportation' );
+			add_filter( 'body_class', static fn( $c ) => array_merge( $c, array( 'ab-page' ) ) );
+			get_header();
+			echo self::p2p_results( $q ); // phpcs:ignore -- escaped inside.
+			get_footer();
+			exit;
+		}
 		$res = ATC_Search::run( $q );
 		if ( 'search' === $view ) {
 			$sid = ATC_Insights::log( $res );
@@ -388,6 +404,7 @@ final class ATC_Book {
 							<div class="ab-price">
 								<small><?php echo $round ? 'Round trip, total' : 'One way, total'; ?></small>
 								<strong><?php echo esc_html( self::money( $o['retail'] ) ); ?></strong>
+								<?php if ( ! empty( $o['surcharge']['labels'] ) ) : ?><small><?php echo esc_html( implode( ', ', $o['surcharge']['labels'] ) ); ?> included</small><?php endif; ?>
 								<a class="ab-btn is-accent" href="<?php echo esc_url( $next ); ?>" data-ab-select>Select</a>
 							</div>
 						</article>
@@ -416,6 +433,84 @@ final class ATC_Book {
 				<?php echo self::trust(); // phpcs:ignore ?>
 			</aside>
 		</section>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Hotel to hotel: live prices from the point-to-point formula (providers who switched it on), then a request
+	 * form prefilled with the chosen ride. Our team confirms availability and sends the payment link.
+	 */
+	private static function p2p_results( array $q ): string {
+		$airport = ATC_Search::find_airport( $q['airport'] );
+		$pax     = (int) $q['adults'] + (int) $q['children'];
+		$res     = null === $q['lat'] || null === $q['blat'] ? array( 'reason' => 'no_places', 'offers' => array() ) : ATC_P2P::quote(
+			array( 'airport' => $q['airport'], 'alat' => $q['lat'], 'alng' => $q['lng'], 'blat' => $q['blat'], 'blng' => $q['blng'], 'pax' => $pax )
+		);
+		// One offer per vehicle category: the cheapest that fits.
+		$best = array();
+		foreach ( (array) $res['offers'] as $o ) {
+			if ( ! $o['fits'] ) {
+				continue;
+			}
+			$k = $o['vehicle'];
+			if ( ! isset( $best[ $k ] ) || $o['retail'] < $best[ $k ]['retail'] ) {
+				$best[ $k ] = $o;
+			}
+		}
+		$from  = $q['to'];
+		$to    = $q['b_to'];
+		$route = $from . ' → ' . $to;
+		$when  = trim( $q['date'] . ' ' . $q['time'] );
+		$quote = array(
+			'query'   => $q + array( 'airport_code' => $airport['iata'] ?? $q['airport'] ),
+			'airport' => $airport ? array( 'id' => (int) $airport['id'], 'iata' => $airport['iata'], 'label' => ATC_Catalog::airport_label( $airport ) ) : null,
+			'reason'  => 'p2p',
+		);
+		ob_start();
+		?>
+		<section class="ab-wrap ab-main"><div class="ab-col">
+			<p class="ab-muted" style="margin:0 0 6px">Private transfer between hotels<?php echo $airport ? ' · ' . esc_html( ATC_Catalog::airport_label( $airport ) ) . ' area' : ''; ?></p>
+			<h1 class="ab-h3" style="margin:0 0 6px"><span translate="no"><?php echo esc_html( $from ); ?></span> → <span translate="no"><?php echo esc_html( $to ); ?></span></h1>
+			<p class="ab-muted" style="margin:0 0 18px"><?php echo esc_html( ( '' !== $when ? $when . ' · ' : '' ) . $pax . ( 1 === $pax ? ' passenger' : ' passengers' ) ); ?></p>
+			<?php if ( $best ) : ?>
+				<?php foreach ( $best as $o ) : ?>
+					<?php $note = 'Hotel to hotel · ' . $o['vehicle'] . ' · USD ' . number_format( $o['retail'] / 100, 2 ) . ' one way (price shown on the site)'; ?>
+					<article class="ab-offer">
+						<div class="ab-offer-main">
+							<h2 class="ab-h3" style="margin:0"><?php echo esc_html( $o['vehicle'] ); ?></h2>
+							<span>Private · up to <?php echo (int) $o['max_passengers']; ?> passengers · Door to door</span>
+						</div>
+						<div class="ab-price">
+							<small>One way, total</small>
+							<strong><?php echo esc_html( self::money( $o['retail'] ) ); ?></strong>
+							<a class="ab-btn is-accent" href="#ab-p2p-ask" data-ab-p2p-pick="<?php echo esc_attr( $note ); ?>">Request this ride</a>
+						</div>
+					</article>
+				<?php endforeach; ?>
+				<p class="ab-muted" style="margin:14px 0">Prices are per vehicle, taxes included. Send the request below: we confirm your driver and send you a secure payment link, usually within a few hours. You don’t pay anything now.</p>
+			<?php else : ?>
+				<div class="ab-nothing" role="status">
+					<h2><?php echo 'no_places' === ( $res['reason'] ?? '' ) ? 'Pick both places from the list' : 'We can’t price this ride online yet'; ?></h2>
+					<p><?php echo 'no_places' === ( $res['reason'] ?? '' ) ? 'Choose the pickup and the drop-off from the suggestions in the search box, or ask us for a price below.' : 'Ask us for a price below: we check with the local transport companies and email you, usually within a few hours.'; ?></p>
+				</div>
+			<?php endif; ?>
+			<div id="ab-p2p-ask">
+				<?php
+				echo ATC_Quotes::form( // phpcs:ignore -- escaped inside.
+					$quote + array(
+						'prefill' => array(
+							'title' => $best ? 'Request this ride' : 'Get a price by email',
+							'intro' => 'Your details, so we can confirm the ride and send you the payment link.',
+							'place' => $route,
+							'notes' => $best ? 'Hotel to hotel · ' . reset( $best )['vehicle'] . ' · USD ' . number_format( reset( $best )['retail'] / 100, 2 ) . ' one way (price shown on the site)' : 'Hotel to hotel',
+						),
+					)
+				);
+				?>
+			</div>
+			<script>document.querySelectorAll('[data-ab-p2p-pick]').forEach(function (a) { a.addEventListener('click', function () { var t = document.querySelector('#ab-p2p-ask textarea[name=notes]'); if (t) t.value = a.getAttribute('data-ab-p2p-pick'); }); });</script>
+		</div></section>
 		<?php
 		return (string) ob_get_clean();
 	}

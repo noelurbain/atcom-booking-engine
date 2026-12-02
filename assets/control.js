@@ -559,9 +559,19 @@
     var out = h('div', { class: 'stack' });
     var provs = h('div');
     var setup = null;
+    var perKm = h('input', { type: 'number', min: 0, max: 20, step: '0.05', style: 'width:90px' }), freeKm = h('input', { type: 'number', min: 0, max: 200, step: 1, style: 'width:90px' });
+    var rulesCard = h('section', { class: 'card pad', style: 'gap:10px' },
+      h('h2', { text: 'Formula (all airports)' }),
+      h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'USD per extra km' }), perKm, h('span', { class: 'strong', text: 'Free km' }), freeKm,
+        h('button', { class: 'btn dark', type: 'button', text: 'Save', onclick: function (e) {
+          e.target.disabled = true;
+          api('POST', '/p2p/rules', { per_km: perKm.value, free_km: freeKm.value }).then(function () { toast('Saved. New hotel-to-hotel searches use it.'); }).catch(fail).then(function () { e.target.disabled = false; });
+        } })),
+      h('p', { class: 'small atc-muted', text: 'For a cheaper or bigger vehicle the per-km amount is scaled by its price. Travelers see hotel-to-hotel prices in the search box (“Hotel to hotel”) only from providers switched on below.' }));
     add(app, [
       h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Point to point' }),
-        h('p', { class: 'atc-muted', text: 'Rides between two places served from the same airport (travelers: “Private transfer”, form: “Transfers between hotels”). Price = the farther place’s airport price + USD 1.20 per extra km of the loop airport → A → B → airport (first 10 km free), scaled by vehicle. Same zone = that zone’s price. Not on the site yet: check the prices here first.' }))),
+        h('p', { class: 'atc-muted', text: 'Rides between two places served from the same airport (travelers: “Private transfer”, form: “Transfers between hotels”). Price = the farther place’s airport price + USD 1.20 per extra km of the loop airport → A → B → airport (first 10 km free), scaled by vehicle. Same zone = that zone’s price. Travelers search it with “Hotel to hotel” in the search box; they send a request and our team sends the payment link.' }))),
+      rulesCard,
       h('section', { class: 'card pad', style: 'gap:10px' },
         h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'Airport' }), code, h('button', { class: 'btn', type: 'button', text: 'Load zones', onclick: loadSetup })),
         h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'From' }), zA, cA),
@@ -580,6 +590,7 @@
     function loadSetup() {
       api('GET', '/p2p/setup?airport=' + encodeURIComponent(code.value.trim())).then(function (d) {
         setup = d;
+        if (d.rules) { perKm.value = (d.rules.per_km_cents / 100).toFixed(2); freeKm.value = d.rules.free_km; }
         [zA, zB].forEach(function (sel, i) { clear(sel); d.zones.forEach(function (z, j) { add(sel, h('option', { value: String(z.id), selected: j === Math.min(i, d.zones.length - 1), text: z.name })); }); });
         history.replaceState({}, '', C.base + 'p2p/?airport=' + encodeURIComponent(d.airport.iata || code.value));
         clear(provs);

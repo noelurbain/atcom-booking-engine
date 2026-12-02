@@ -527,13 +527,13 @@ class ATC_Quotes {
 		ob_start();
 		?>
 		<form class="ab-quote" data-ab-quote data-rest="<?php echo esc_attr( $rest ); ?>" novalidate style="margin-top:22px;padding:22px;border:1px solid var(--line,#E5E1D8);border-radius:18px;background:#fff">
-			<h2 class="ab-h3" style="margin-top:0"><?php echo $new ? 'New airport: we’ll find you a driver' : 'Get a price by email'; ?></h2>
-			<p class="ab-muted" style="margin:0 0 14px"><?php echo esc_html( 'Tell us your trip' . ( '' !== $label ? ' from ' . $label : '' ) . ' and we’ll ask the local transport companies we work with. You get a price by email within 24 hours, and you don’t pay anything now.' ); ?></p>
+			<h2 class="ab-h3" style="margin-top:0"><?php echo esc_html( $res['prefill']['title'] ?? ( $new ? 'New airport: we’ll find you a driver' : 'Get a price by email' ) ); ?></h2>
+			<p class="ab-muted" style="margin:0 0 14px"><?php echo esc_html( $res['prefill']['intro'] ?? ( 'Tell us your trip' . ( '' !== $label ? ' from ' . $label : '' ) . ' and we’ll ask the local transport companies we work with. You get a price by email within 24 hours, and you don’t pay anything now.' ) ); ?></p>
 			<?php foreach ( $hidden as $k => $v ) : ?>
 				<input type="hidden" name="<?php echo esc_attr( $k ); ?>" value="<?php echo esc_attr( (string) $v ); ?>">
 			<?php endforeach; ?>
 			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
-				<label class="ab-field"><span>Hotel or address</span><input name="place" required value="<?php echo esc_attr( $q['to'] ); ?>"></label>
+				<label class="ab-field"><span><?php echo 'p2p' === ( $res['reason'] ?? '' ) ? 'From → to' : 'Hotel or address'; ?></span><input name="place" required value="<?php echo esc_attr( $res['prefill']['place'] ?? $q['to'] ); ?>"></label>
 				<label class="ab-field"><span>Date</span><input type="date" name="date" required value="<?php echo esc_attr( $q['date'] ); ?>"></label>
 				<label class="ab-field"><span>Time (landing or pickup)</span><input type="time" name="time" value="<?php echo esc_attr( $q['time'] ); ?>"></label>
 				<label class="ab-field"><span>Flight number</span><input name="flight" placeholder="e.g. UA 57"></label>
@@ -544,7 +544,7 @@ class ATC_Quotes {
 				<label class="ab-field"><span>Email</span><input type="email" name="email" required autocomplete="email"></label>
 				<label class="ab-field"><span>Phone or WhatsApp (optional)</span><input name="phone" autocomplete="tel"></label>
 			</div>
-			<label class="ab-field" style="margin-top:12px;display:block"><span>Anything else (return trip, child seats, surfboards…)</span><textarea name="notes" rows="3" style="width:100%"></textarea></label>
+			<label class="ab-field" style="margin-top:12px;display:block"><span>Anything else (return trip, child seats, surfboards…)</span><textarea name="notes" rows="3" style="width:100%"><?php echo esc_textarea( (string) ( $res['prefill']['notes'] ?? '' ) ); ?></textarea></label>
 			<input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
 			<p class="ab-quote-msg" role="status" style="margin:12px 0 0;font-weight:700"></p>
 			<div class="ab-actions" style="margin-top:12px"><button type="submit" class="ab-btn is-accent">Get my price</button></div>

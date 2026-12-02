@@ -446,6 +446,25 @@ final class ATC_REST_Portal {
 			)
 		);
 		self::route(
+			'/surcharges',
+			array(
+				'GET'  => static fn() => rest_ensure_response( array( 'rules' => ATC_Surcharges::list( self::pid() ), 'timezone' => ATC_Blocks::tz( self::pid() ) ) ),
+				'POST' => static function ( WP_REST_Request $r ) {
+					$res = ATC_Surcharges::add( self::pid(), self::body( $r ) );
+					return is_wp_error( $res ) ? $res : rest_ensure_response( array( 'rules' => $res, 'timezone' => ATC_Blocks::tz( self::pid() ) ) );
+				},
+			)
+		);
+		self::route(
+			'/surcharges/(?P<id>\\d+)',
+			array(
+				'DELETE' => static function ( WP_REST_Request $r ) {
+					$res = ATC_Surcharges::delete( self::pid(), (int) $r['id'] );
+					return is_wp_error( $res ) ? $res : rest_ensure_response( array( 'rules' => $res, 'timezone' => ATC_Blocks::tz( self::pid() ) ) );
+				},
+			)
+		);
+		self::route(
 			'/blocks/(?P<id>\\d+)',
 			array(
 				'DELETE' => static function ( WP_REST_Request $r ) {

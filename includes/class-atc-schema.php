@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges',
 		);
 	}
 
@@ -523,6 +523,24 @@ final class ATC_Schema {
   created_at datetime NOT NULL,
   PRIMARY KEY  (id),
   KEY party_time (party_id,ends_at)
+) $c;";
+
+		// Price rules on top of a provider's prices: night (time_from–time_to every day) or dates (date_from–date_to).
+		$sql[] = "CREATE TABLE {$p}surcharges (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  party_id bigint(20) unsigned NOT NULL,
+  kind varchar(10) NOT NULL DEFAULT 'dates',
+  label varchar(80) NOT NULL DEFAULT '',
+  time_from char(5) NULL,
+  time_to char(5) NULL,
+  date_from date NULL,
+  date_to date NULL,
+  percent smallint(6) NOT NULL DEFAULT 0,
+  fixed_cents int(11) NOT NULL DEFAULT 0,
+  vehicle_type_id bigint(20) unsigned NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY party_id (party_id)
 ) $c;";
 
 		// Browser push subscriptions: one row per device that turned booking alerts on.

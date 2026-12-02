@@ -135,6 +135,7 @@
   var MORE = [
     ['airports', 'Your airports'],
     ['availability', 'Days off & blocked times'],
+    ['surcharges', 'Night & holiday prices'],
     ['pricelist', 'Upload price list'],
     ['extras', 'Extras'],
     ['meeting', 'Meeting travelers'],
@@ -209,7 +210,7 @@
     if (p.indexOf('bookings/') === 0) return viewTrip(p.split('/')[1]);
     if (p.indexOf('tickets/') === 0) return viewTicket(parseInt(p.split('/')[1], 10));
     var views = { '': viewSetup, company: viewCompany, vehicles: viewVehicles, coverage: viewCoverage, prices: viewPrices, meeting: viewMeeting, bookings: viewTrips, operations: viewOps,
-       documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability };
+       documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability, surcharges: viewSurcharges };
     var key = views[p] ? p : '';
     views[key]();
     if (stepIndex(key) >= 0) {
@@ -1010,6 +1011,63 @@
       h('section', { class: 'card pad' }, h('h2', { text: 'Coming up' }), box)
     ]);
     api('GET', '/blocks').then(draw).catch(fail);
+  }
+
+  /* ---------- Night & holiday prices: rules on top of the price list ---------- */
+
+  function viewSurcharges() {
+    var box = h('div', { class: 'list' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var tzNote = h('small', { class: 'atc-muted' });
+    var cats = [];
+    me.services.forEach(function (sv) {
+      if (sv.status !== 'paused' && !cats.some(function (c) { return c[0] === +sv.vehicle_type_id; })) cats.push([+sv.vehicle_type_id, sv.vehicle_type]);
+    });
+    var today = new Date().toISOString().slice(0, 10);
+    var f = {
+      kind: h('select', null, h('option', { value: 'night', text: 'Night: every day between two times' }), h('option', { value: 'dates', text: 'Dates: holidays or high season' })),
+      label: h('input', { type: 'text', maxlength: 80, placeholder: 'Shown to travelers: Night surcharge, Christmas, High season…' }),
+      tf: h('input', { type: 'time', value: '22:00' }), tt: h('input', { type: 'time', value: '06:00' }),
+      df: h('input', { type: 'date', min: today, value: today }), dt: h('input', { type: 'date', min: today, value: today }),
+      pct: h('input', { type: 'number', min: 0, max: 100, step: 1, value: 20 }),
+      fixed: h('input', { type: 'number', min: 0, step: '0.01', value: 0 }),
+      cat: h('select', null, h('option', { value: 0, text: 'All my vehicle categories' }), cats.map(function (c) { return h('option', { value: c[0], text: c[1] + ' only' }); }))
+    };
+    var nightRow = h('div', { class: 'grid2' }, field('From (time)', f.tf), field('To (time)', f.tt));
+    var dateRow = h('div', { class: 'grid2' }, field('From (date)', f.df), field('To (date)', f.dt));
+    function kind() { nightRow.style.display = f.kind.value === 'night' ? '' : 'none'; dateRow.style.display = f.kind.value === 'dates' ? '' : 'none'; }
+    f.kind.addEventListener('change', kind);
+    f.df.addEventListener('change', function () { if (f.dt.value < f.df.value) f.dt.value = f.df.value; f.dt.min = f.df.value; });
+    function draw(d) {
+      tzNote.textContent = 'Times and dates are your main airport’s local time (' + d.timezone.replace(/_/g, ' ') + ').';
+      clear(box);
+      if (!d.rules.length) { add(box, h('p', { class: 'atc-muted', text: 'No rules yet. Travelers pay your price list at any time and date.' })); return; }
+      d.rules.forEach(function (r) {
+        add(box, h('div', { class: 'row' },
+          h('div', null, h('strong', { text: r.label + ' · ' + r.amount }),
+            h('div', { class: 'small atc-muted', text: r.when + ' · ' + r.category })),
+          h('button', { type: 'button', class: 'link danger', text: 'Remove', onclick: function (e) { e.target.disabled = true; api('DELETE', '/surcharges/' + r.id).then(function (x) { draw(x); toast('Removed.'); }).catch(function (x) { e.target.disabled = false; fail(x); }); } })));
+      });
+    }
+    var btn = h('button', { class: 'btn dark', type: 'submit', text: 'Add this rule' });
+    add(app, [
+      head('Night & holiday prices', 'Charge more for night pickups, holidays or high season. The rule is added on top of your prices; travelers see the final price before they book.'),
+      h('form', { class: 'card pad', onsubmit: function (e) {
+        e.preventDefault(); btn.disabled = true;
+        api('POST', '/surcharges', { kind: f.kind.value, label: f.label.value, time_from: f.tf.value, time_to: f.tt.value, date_from: f.df.value, date_to: f.dt.value, percent: f.pct.value, fixed: f.fixed.value, vehicle_type_id: f.cat.value })
+          .then(function (r) { draw(r); toast('Saved. Searches for those times now show the higher price.'); f.label.value = ''; }).catch(fail).then(function () { btn.disabled = false; });
+      } },
+        h('h2', { text: 'Add a rule' }),
+        h('div', { class: 'grid2' }, field('Type', f.kind), field('Name', f.label)),
+        nightRow, dateRow,
+        h('div', { class: 'grid2' }, field('Extra, in %', f.pct), field('Or a fixed extra, in USD', f.fixed)),
+        h('div', { class: 'grid2' }, field('Which vehicles', f.cat)),
+        tzNote,
+        h('p', { class: 'small atc-muted', text: 'A night rule counts on the pickup time; on a round trip it is added to one way only. Bookings you already have are not affected.' }),
+        h('div', { class: 'atc-actions' }, btn)),
+      h('section', { class: 'card pad' }, h('h2', { text: 'Your rules' }), box)
+    ]);
+    kind();
+    api('GET', '/surcharges').then(draw).catch(fail);
   }
 
   function viewAirports() {

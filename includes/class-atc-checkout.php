@@ -30,6 +30,20 @@ final class ATC_Checkout {
 	 *
 	 * @return array|WP_Error offer + search result (airport, destination, pickup) + provider_cents.
 	 */
+	/** Night, holiday and season rules of the provider: [ retail, provider_cents ] for this pickup. */
+	private static function with_surcharge( array $res, int $party_id, int $type_id, int $retail, int $provider, string $dir ): array {
+		if ( ! class_exists( 'ATC_Surcharges' ) ) {
+			return array( $retail, $provider );
+		}
+		$rules = ATC_Surcharges::for_parties( array( $party_id ) );
+		if ( empty( $rules[ $party_id ] ) ) {
+			return array( $retail, $provider );
+		}
+		$local = ATC_Surcharges::local( $res['pickup']['utc'] ?? null, (string) ( $res['airport']['timezone'] ?? 'UTC' ) );
+		[ $x, $px ] = ATC_Surcharges::extra( $rules[ $party_id ], $type_id, $local, $retail, $provider, 'round_trip' === $dir );
+		return array( $retail + $x, $provider + $px );
+	}
+
 	public static function offer( array $q, int $service_id ) {
 		global $wpdb;
 		$res   = ATC_Search::run( $q );
@@ -47,6 +61,7 @@ final class ATC_Checkout {
 					}
 					$u['retail']          = (int) $pr['retail_cents'];
 					$u['provider_cents']  = (int) $pr['provider_cents'];
+					[ $u['retail'], $u['provider_cents'] ] = self::with_surcharge( $res, (int) $o['party_id'], (int) ( $u['vehicle_type_id'] ?? 0 ), $u['retail'], $u['provider_cents'], $dir );
 					$o['retail']         += $u['qty'] * $u['retail'];
 					$o['provider_cents'] += $u['qty'] * $u['provider_cents'];
 				}
@@ -60,6 +75,7 @@ final class ATC_Checkout {
 				}
 				$o['retail']   = (int) $price['retail_cents'];
 				$o['provider_cents'] = (int) $price['provider_cents']; // the provider's name stays in 'provider'
+				[ $o['retail'], $o['provider_cents'] ] = self::with_surcharge( $res, (int) $o['party_id'], (int) $o['vehicle_type_id'], $o['retail'], $o['provider_cents'], $dir );
 				return array( 'offer' => $o, 'search' => $res );
 			}
 		}

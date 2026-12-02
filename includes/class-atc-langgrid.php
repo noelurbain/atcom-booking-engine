@@ -68,6 +68,7 @@ final class ATC_LangGrid {
 		if ( ! current_user_can( 'edit_others_posts' ) ) {
 			wp_die( 'Team only.', 403 );
 		}
+		status_header( 200 );
 		nocache_headers();
 		$live    = ATC_I18n::LANGS;
 		$langs   = $live + self::PLANNED;
