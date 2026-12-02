@@ -3703,19 +3703,29 @@
       var note = h('input', { type: 'text', placeholder: 'Reason, if not accepted' });
       function review(status) {
         if (status === 'rejected' && !note.value.trim()) { note.focus(); toast('Say why, so the provider knows what to send.', true); return; }
-        api('POST', '/documents/' + doc.id + '/review', { status: status, note: note.value }).then(function () { toast('Saved.'); viewProvider(partyId); }).catch(fail);
+        // Update this row in place (no reload), so Noel stays where he is and can approve the next file.
+        api('POST', '/documents/' + doc.id + '/review', { status: status, note: note.value }).then(function () {
+          toast(status === 'approved' ? 'Approved.' : 'Asked for a new one.');
+          doc.status = status;
+          chip.className = 'chip ' + (status === 'approved' ? 'green' : 'red');
+          chip.textContent = status;
+          pend.forEach(function (el) { if (el && el.parentNode) el.parentNode.removeChild(el); });
+          if (!d.documents.some(function (x) { return x.status === 'pending'; })) card.classList.remove('warn');
+        }).catch(fail);
       }
+      var chip = h('span', { class: 'chip ' + ({ approved: 'green', rejected: 'red', pending: 'orange' }[doc.status] || 'grey'), text: doc.status });
+      var pend = doc.status === 'pending' ? [
+        h('button', { class: 'btn dark', type: 'button', onclick: function () { review('approved'); }, text: 'Approve' }),
+        note,
+        h('button', { class: 'btn danger', type: 'button', onclick: function () { review('rejected'); }, text: 'Ask for a new one' })
+      ] : [];
       add(card, h('div', { class: 'row' },
         h('div', null, h('div', { class: 'strong', text: name }),
           h('div', { class: 'atc-muted small' }, h('a', { href: '/control/document/' + doc.id + '/', target: '_blank', rel: 'noopener', text: doc.original_name }), ' · ', h('a', { href: doc.url, target: '_blank', rel: 'noopener', text: 'file' }),
             ' · sent ' + doc.created_at.slice(0, 10) + (doc.expires_on ? ' · expires ' + doc.expires_on : '') + (doc.note ? ' · ' + doc.note : ''))),
         h('div', { class: 'atc-actions' },
-          h('span', { class: 'chip ' + ({ approved: 'green', rejected: 'red', pending: 'orange' }[doc.status] || 'grey'), text: doc.status }),
-          doc.status === 'pending' ? [
-            h('button', { class: 'btn dark', type: 'button', onclick: function () { review('approved'); }, text: 'Approve' }),
-            note,
-            h('button', { class: 'btn danger', type: 'button', onclick: function () { review('rejected'); }, text: 'Ask for a new one' })
-          ] : null,
+          chip,
+          pend,
           h('button', { class: 'link danger', type: 'button', text: 'Delete', title: 'Delete the file for good (no email to the provider)', onclick: function () {
             if (!window.confirm('Delete ' + doc.original_name + ' for good? The file is removed from the server and the provider is not told.')) return;
             api('DELETE', '/documents/' + doc.id).then(function () { toast('Deleted.'); viewProvider(partyId); }).catch(fail);
