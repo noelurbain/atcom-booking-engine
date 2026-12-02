@@ -1026,8 +1026,20 @@
       clear(list);
       if (!r.keys.length) { add(list, h('p', { class: 'atc-muted', text: 'No keys yet.' })); return; }
       r.keys.forEach(function (k) {
-        add(list, h('div', { class: 'row-flat', style: 'padding:10px 0;border-bottom:1px solid var(--line,#E3DFD8)' },
-          h('div', null, h('strong', { text: k.name }), h('div', { class: 'small atc-muted', text: k.hint + ' · made ' + (k.created || '').slice(0, 10) + (k.last_used ? ' · last used ' + k.last_used.slice(0, 16) : ' · never used') })),
+        var wh = h('input', { type: 'url', value: k.webhook || '', placeholder: 'https://your-system.com/webhooks/airport-transportation', style: 'min-width:0;flex:1' });
+        var whOut = h('div', { class: 'small' });
+        var whBtn = h('button', { type: 'button', class: 'btn', text: 'Save webhook', onclick: function () {
+          whBtn.disabled = true;
+          api('POST', '/api-keys/' + k.id + '/webhook', { url: wh.value }).then(function (x) {
+            clear(whOut);
+            if (x.secret) add(whOut, h('p', { class: 'small', text: 'Saved. We POST new, changed, cancelled, moved and completed bookings here. Check each call with header X-ATC-Signature = sha256 HMAC of the body with this secret: ' + x.secret }));
+            else add(whOut, h('p', { class: 'small', text: 'Webhook removed.' }));
+            toast('Saved.');
+          }).catch(fail).then(function () { whBtn.disabled = false; });
+        } });
+        add(list, h('div', { class: 'row-flat', style: 'padding:10px 0;border-bottom:1px solid var(--line,#E3DFD8);flex-wrap:wrap;gap:8px' },
+          h('div', { style: 'flex:1 1 100%' }, h('strong', { text: k.name }), h('div', { class: 'small atc-muted', text: k.hint + ' · made ' + (k.created || '').slice(0, 10) + (k.last_used ? ' · last used ' + k.last_used.slice(0, 16) : ' · never used') })),
+          h('div', { style: 'display:flex;gap:8px;flex:1 1 100%;flex-wrap:wrap' }, wh, whBtn), whOut,
           h('button', { type: 'button', class: 'link danger', text: 'Revoke', onclick: function (e) {
             if (!confirm('Revoke "' + k.name + '"? Anything using it stops working at once.')) return;
             e.target.disabled = true;

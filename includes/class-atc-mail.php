@@ -518,6 +518,7 @@ final class ATC_Mail {
 			. self::provider_help_html();
 		self::send( self::provider_to( $p ), ( $urgent ? '⚡ LAST-MINUTE · ' . $urgent . ' · ' : '' ) . '🚗 NEW BOOKING · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · you get ' . ATC_Book::money( self::provider_amount( $b ) ) . ' · ' . $b['number'],self::wrap( 'New booking ' . $b['number'], $body, 'Confirm in the portal', home_url( '/portal/bookings/' . $b['number'] . '/' ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'provider_new', 'reply_to' => ATC_Settings::get( 'from_email' ) ) );
 		ATC_Push::to_party( (int) $p['id'], array( 'title' => $urgent ? '⚡ Last-minute booking · ' . strtolower( $urgent ) : '🚗 New booking · ' . $b['number'], 'body' => self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · you get ' . ATC_Book::money( self::provider_amount( $b ) ) . '. Tap to confirm.', 'url' => '/portal/bookings/' . $b['number'] . '/', 'tag' => 'bk-' . $b['number'], 'urgent' => (bool) $urgent ) );
+		do_action( 'atc_provider_event', (int) $p['id'], 'booking.new', (string) $b['number'] ); // API webhooks
 	}
 
 	/** The traveler changed something: both sides get the new details. */
@@ -533,6 +534,7 @@ final class ATC_Mail {
 		if ( $p ) {
 			self::send( self::provider_to( $p ), '✏️ BOOKING CHANGED · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · ' . $b['number'],self::wrap( 'Booking ' . $b['number'] . ' changed', self::p( 'The traveler changed:' ) . $list . self::table( self::trip_rows( $b, true ) ), 'Open the booking', home_url( '/portal/bookings/' . $b['number'] . '/' ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'provider_changed' ) );
 			ATC_Push::to_party( (int) $p['id'], array( 'title' => '✏️ Booking changed · ' . $b['number'], 'body' => implode( ' · ', array_slice( $changes, 0, 3 ) ) . ' · ' . self::subject_when( $b ), 'url' => '/portal/bookings/' . $b['number'] . '/', 'tag' => 'bk-' . $b['number'] ) );
+			do_action( 'atc_provider_event', (int) $p['id'], 'booking.changed', (string) $b['number'] ); // API webhooks
 		}
 	}
 
@@ -549,6 +551,7 @@ final class ATC_Mail {
 		if ( $p && ! ATC_Estimates::is( (int) $p['id'] ) ) {
 			self::send( self::provider_to( $p ), '❌ CANCELLED, DON’T SEND A DRIVER · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · ' . $b['number'],self::wrap( 'Booking ' . $b['number'] . ' is cancelled', self::p( 'The traveler cancelled. Please don’t send a driver.' ) . self::table( self::trip_rows( $b, true ) ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'provider_cancelled' ) );
 			ATC_Push::to_party( (int) $p['id'], array( 'title' => '❌ Cancelled · don’t send a driver', 'body' => $b['number'] . ' · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ), 'url' => '/portal/bookings/' . $b['number'] . '/', 'tag' => 'bk-' . $b['number'], 'urgent' => true ) );
+			do_action( 'atc_provider_event', (int) $p['id'], 'booking.cancelled', (string) $b['number'] ); // API webhooks
 		}
 		self::team( '❌ CANCELLED · ' . self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · refund ' . ATC_Book::money( $refund_cents ) . ' · ' . $b['number'],self::wrap( 'Cancelled ' . $b['number'], self::p( 'Refund ' . self::e( ATC_Book::money( $refund_cents ) ) ) . self::table( self::team_rows( $b ) ) ) );
 		ATC_Push::to_team( array( 'title' => '❌ Cancelled · ' . $b['number'], 'body' => self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · refund ' . ATC_Book::money( $refund_cents ), 'url' => '/control/bookings/' . $b['number'] . '/', 'tag' => 'team-' . $b['number'] ) );
@@ -562,6 +565,7 @@ final class ATC_Mail {
 		}
 		self::send( self::provider_to( $p ), '↩️ RIDE MOVED, DON’T SEND A DRIVER · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ) . ' · ' . $b['number'],self::wrap( 'Booking ' . $b['number'] . ' moved', self::p( 'Our team gave this ride to another provider. Please don’t send a driver. Nothing to do on your side.' ) . self::table( self::trip_rows( $b ) ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'provider_removed' ) );
 		ATC_Push::to_party( (int) $p['id'], array( 'title' => '↩️ Ride moved · don’t send a driver', 'body' => $b['number'] . ' · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ), 'url' => '/portal/bookings/', 'tag' => 'bk-' . $b['number'], 'urgent' => true ) );
+		do_action( 'atc_provider_event', (int) $p['id'], 'booking.moved', (string) $b['number'] ); // API webhooks
 	}
 
 	/** The traveler's ride is now run by another provider. */

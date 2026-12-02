@@ -26,6 +26,72 @@ final class ATC_API {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 		// Our API keys are not WordPress logins: keep the request anonymous to WordPress (no cookies needed).
 		add_filter( 'rest_authentication_errors', array( __CLASS__, 'auth_errors' ), 50 );
+		// Webhooks: tell the company's own system when a booking arrives, changes, is cancelled or moved, or is completed.
+		add_action( 'atc_provider_event', array( __CLASS__, 'webhook' ), 10, 3 );
+		add_action(
+			'atc_booking_completed',
+			static function ( $booking_id ) {
+				global $wpdb;
+				$b = ATC_Checkout::find( '', (int) $booking_id );
+				if ( ! $b ) {
+					return;
+				}
+				$parties = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT party_id FROM ' . ATC_Schema::table( 'booking_legs' ) . ' WHERE booking_id = %d AND party_id IS NOT NULL', (int) $booking_id ) );
+				foreach ( $parties as $pid ) {
+					self::webhook( (int) $pid, 'booking.completed', (string) $b['number'] );
+				}
+			}
+		);
+	}
+
+	/** POST the event to every webhook of this company (signed: X-ATC-Signature = sha256 HMAC of the body). */
+	public static function webhook( int $party_id, string $event, string $number ): void {
+		global $wpdb;
+		$hooks = $wpdb->get_results( $wpdb->prepare( 'SELECT id, webhook_url, webhook_secret FROM ' . self::t() . " WHERE party_id = %d AND revoked_at IS NULL AND webhook_url IS NOT NULL AND webhook_url <> ''", $party_id ), ARRAY_A );
+		if ( ! $hooks ) {
+			return;
+		}
+		$detail = ATC_Trips::detail( $party_id, $number );
+		$body   = wp_json_encode(
+			array(
+				'event'   => $event,
+				'booking' => $number,
+				'at'      => gmdate( 'c' ),
+				'data'    => is_wp_error( $detail ) ? null : $detail,
+			)
+		);
+		foreach ( $hooks as $h ) {
+			wp_remote_post(
+				(string) $h['webhook_url'],
+				array(
+					'timeout'  => 5,
+					'blocking' => false,
+					'headers'  => array(
+						'Content-Type'    => 'application/json',
+						'User-Agent'      => 'AirportTransportation-Webhook/1',
+						'X-ATC-Event'     => $event,
+						'X-ATC-Signature' => 'sha256=' . hash_hmac( 'sha256', (string) $body, (string) $h['webhook_secret'] ),
+					),
+					'body'     => $body,
+				)
+			);
+		}
+	}
+
+	/** Set (or with '' remove) the webhook address of one of this company's keys. Returns the signing secret. */
+	public static function set_webhook( int $id, int $party_id, string $url ) {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE id = %d AND party_id = %d AND revoked_at IS NULL', $id, $party_id ), ARRAY_A );
+		if ( ! $row ) {
+			return new WP_Error( 'atc_not_found', 'Key not found.', array( 'status' => 404 ) );
+		}
+		$url = trim( $url );
+		if ( '' !== $url && ( ! wp_http_validate_url( $url ) || 0 !== strpos( $url, 'https://' ) ) ) {
+			return new WP_Error( 'atc_api_webhook', 'Give a full https:// address.', array( 'status' => 400 ) );
+		}
+		$secret = (string) ( $row['webhook_secret'] ?: wp_generate_password( 40, false, false ) );
+		$wpdb->update( self::t(), array( 'webhook_url' => '' !== $url ? mb_substr( $url, 0, 255 ) : null, 'webhook_secret' => $secret ), array( 'id' => $id ) );
+		return array( 'ok' => true, 'url' => $url, 'secret' => '' !== $url ? $secret : '' );
 	}
 
 	public static function t(): string {
@@ -84,6 +150,7 @@ final class ATC_API {
 			'hint'      => 'atk_' . ( $r['prefix'] ?? '' ) . '_…',
 			'created'   => (string) ( $r['created_at'] ?? '' ),
 			'last_used' => (string) ( $r['last_used_at'] ?? '' ),
+			'webhook'   => (string) ( $r['webhook_url'] ?? '' ),
 		);
 	}
 
@@ -264,6 +331,26 @@ final class ATC_API {
 			}
 		);
 
+		// Change prices: cells [{zone_id, vehicle_type_id, direction: one_way|round_trip, provider (net, cents) or retail (public, cents), clear?}].
+		// Same checks as the portal; give either the net or the public price, the other follows from the commission.
+		self::route(
+			'/prices',
+			'POST',
+			array( 'provider', 'operator' ),
+			static function ( WP_REST_Request $r ) {
+				if ( $e = self::company_only() ) {
+					return $e;
+				}
+				$b   = self::body( $r );
+				$aid = (int) ( $b['airport_id'] ?? 0 );
+				if ( ! in_array( $aid, array_map( static fn( $a ) => (int) $a['id'], ATC_Prices::airports_for( self::pid() ) ), true ) ) {
+					return new WP_Error( 'atc_api_airport', 'Give airport_id of one of your airports (GET /airports).', array( 'status' => 400 ) );
+				}
+				$res = ATC_Prices::save( self::pid(), $aid, (array) ( $b['cells'] ?? array() ) );
+				return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid ) ) );
+			}
+		);
+
 		/* --- Channel (our destination sites, partners) --- */
 
 		self::route(
@@ -357,6 +444,15 @@ final class ATC_API {
 					'permission_callback' => array( 'ATC_REST_Portal', 'can' ),
 					'callback'            => static fn( WP_REST_Request $r ) => self::create( (int) ATC_Partner::current_party_id(), 'provider', (string) ( self::body( $r )['name'] ?? '' ) ),
 				),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/portal/api-keys/(?P<id>\d+)/webhook',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => array( 'ATC_REST_Portal', 'can' ),
+				'callback'            => static fn( WP_REST_Request $r ) => self::out( self::set_webhook( (int) $r['id'], (int) ATC_Partner::current_party_id(), (string) ( self::body( $r )['url'] ?? '' ) ) ),
 			)
 		);
 		register_rest_route(

@@ -140,12 +140,56 @@
     if (parts[0] === 'tickets') return viewTickets();
     if (parts[0] === 'quotes') return viewQuotes();
     if (parts[0] === 'images') return viewImages();
+    if (parts[0] === 'api') return viewApiKeys();
     if (parts[0] === 'affiliates' && parts[1]) return viewAffiliate(parseInt(parts[1], 10));
     if (parts[0] === 'affiliates') return viewAffiliates();
     if (parts[0] === 'airports') return viewAirports();
     if (parts[0] === 'bookings' && parts[1]) return viewBooking(parts[1]);
     if (parts[0] === 'bookings') return viewBookings();
     return viewDashboard();
+  }
+
+  /* ---------- API keys ---------- */
+
+  function viewApiKeys() {
+    clear(app);
+    var list = h('div', null, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var shown = h('div');
+    function load() {
+      api('GET', '/api-keys').then(function (r) {
+        clear(list);
+        if (!r.keys.length) { add(list, h('p', { class: 'atc-muted', text: 'No keys yet.' })); return; }
+        add(list, h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, ['Name', 'Kind', 'Company', 'Key', 'Made', 'Last used', 'Webhook', ''].map(function (t) { return h('th', { text: t }); }))),
+          h('tbody', null, r.keys.map(function (k) {
+            return h('tr', null, h('td', { text: k.name }), h('td', { text: k.kind }), h('td', { text: k.company || '—' }), h('td', { text: k.hint }),
+              h('td', { text: (k.created || '').slice(0, 10) }), h('td', { text: k.last_used ? k.last_used.slice(0, 16) : 'never' }), h('td', { text: k.webhook ? 'yes' : '' }),
+              h('td', null, h('button', { type: 'button', class: 'link danger', text: 'Revoke', onclick: function (e) {
+                if (!confirm('Revoke "' + k.name + '"? Anything using it stops working at once.')) return;
+                e.target.disabled = true;
+                api('DELETE', '/api-keys/' + k.id).then(function () { toast('Revoked.'); load(); }).catch(fail);
+              } })));
+          })))));
+      }).catch(fail);
+    }
+    var name = h('input', { type: 'text', maxlength: 100, placeholder: 'e.g. cancunairporttransportations.com site' });
+    var kind = h('select', null, h('option', { value: 'channel', text: 'Channel: our own site or a partner selling our rides' }), h('option', { value: 'provider', text: 'Provider: a provider’s own system' }), h('option', { value: 'operator', text: 'Operator: a company on the software subscription' }));
+    var pid = h('input', { type: 'number', min: 0, placeholder: 'Provider id (for provider / operator keys)' });
+    var btn = h('button', { class: 'btn dark', type: 'submit', text: 'Make a key' });
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'API keys' }), h('p', { class: 'atc-muted', text: 'Keys for /wp-json/atc/api/v1/. Providers make their own in their portal (API access). App sign-ins make app keys by themselves and are not listed here.' }))),
+      h('form', { class: 'card pad', onsubmit: function (e) {
+        e.preventDefault(); btn.disabled = true;
+        api('POST', '/api-keys', { name: name.value, kind: kind.value, party_id: pid.value }).then(function (r) {
+          clear(shown);
+          var inp = h('input', { type: 'text', readonly: true, value: r.key, style: 'font-family:monospace;font-size:13px;width:100%', onfocus: function () { inp.select(); } });
+          add(shown, h('div', { class: 'card pad warn' }, h('strong', { text: 'Copy the key now: it is shown only once.' }), inp));
+          name.value = ''; load();
+        }).catch(fail).then(function () { btn.disabled = false; });
+      } }, h('h2', { text: 'New key' }), h('div', { class: 'grid3' }, field('Name', name), field('Kind', kind), field('Provider id', pid, 'Empty for channel keys.')), h('div', { class: 'atc-actions' }, btn), shown),
+      h('section', { class: 'card pad' }, h('h2', { text: 'Keys in use' }), list)
+    ]);
+    load();
   }
 
   /* ---------- Extras ---------- */

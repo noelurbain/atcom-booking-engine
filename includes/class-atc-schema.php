@@ -539,6 +539,8 @@ final class ATC_Schema {
   created_at datetime NOT NULL,
   last_used_at datetime NULL,
   revoked_at datetime NULL,
+  webhook_url varchar(255) NULL,
+  webhook_secret varchar(64) NULL,
   PRIMARY KEY  (id),
   UNIQUE KEY prefix (prefix),
   KEY party_id (party_id)
