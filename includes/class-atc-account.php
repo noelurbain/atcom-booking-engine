@@ -13,7 +13,7 @@ final class ATC_Account {
 	const TTL  = DAY_IN_SECONDS;
 
 	public static function init(): void {
-		add_action( 'template_redirect', array( __CLASS__, 'maybe_render' ), 0 );
+		add_action( 'template_redirect', array( __CLASS__, 'maybe_render' ), 2 ); // after ATC_I18n::start (1), so it is translated
 	}
 
 	private static function sign( string $data ): string {

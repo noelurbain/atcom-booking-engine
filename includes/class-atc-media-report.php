@@ -10,7 +10,7 @@
  *   (vehicle photos, provider photos, settings),
  * - its id in a block, gallery or wp-image-123 class,
  * - its address in a theme file.
- * Images uploaded in the last 14 days are shown apart: they may be waiting to be used.
+ * Images uploaded in the last 7 days are shown apart: they may be waiting to be used.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -158,7 +158,7 @@ final class ATC_Media_Report {
 				'url'    => (string) wp_get_attachment_url( $id ),
 				'edit'   => admin_url( 'post.php?post=' . $id . '&action=edit' ),
 				'date'   => substr( (string) $a['post_date'], 0, 10 ),
-				'recent' => strtotime( (string) $a['post_date'] ) > time() - 14 * DAY_IN_SECONDS,
+				'recent' => strtotime( (string) $a['post_date'] ) > time() - 7 * DAY_IN_SECONDS,
 				'parent' => (int) $a['post_parent'] ? html_entity_decode( (string) get_the_title( (int) $a['post_parent'] ), ENT_QUOTES, 'UTF-8' ) : '',
 				'kb'     => (int) round( $bytes / 1024 ),
 			);
@@ -209,12 +209,12 @@ td small{display:block;color:var(--muted);word-break:break-all}
 <header>
 <h1>Unused images</h1>
 <input id="q" type="search" placeholder="Filter by title, file or page" size="28">
-<select id="age"><option value="">All</option><option value="old">Older than 14 days</option><option value="new">Last 14 days</option></select>
+<select id="age"><option value="">All</option><option value="old">Older than 7 days</option><option value="new">Last 7 days</option></select>
 <button id="csv" type="button">Download CSV</button>
 <a class="b" href="?refresh=1">Scan again</a>
 <span class="sum" id="sum"></span>
 </header>
-<p class="note">Images in the media library that no page, post, setting, provider photo or vehicle photo points to. This report deletes nothing. Blue rows were uploaded in the last 14 days and may be waiting to be used.</p>
+<p class="note">Images in the media library that no page, post, setting, provider photo or vehicle photo points to. This report deletes nothing. Blue rows were uploaded in the last 7 days and may be waiting to be used.</p>
 <div class="wrap"><table><thead><tr><th></th><th data-k="title">Image</th><th data-k="date">Uploaded</th><th data-k="parent">Uploaded to</th><th data-k="kb">Size</th><th data-k="id">ID</th></tr></thead><tbody id="bd"></tbody></table></div>
 <script>
 (function(){
