@@ -463,7 +463,7 @@ final class ATC_I18n_Auto {
 			. 'Money: ' . ( 'fr' === $l ? '"USD {1}" becomes "{1} USD".' : 'keep "USD {1}".' ) . ' Use the usual name of cities and countries in the target language (London → ' . ( 'de' === $l ? 'London' : 'Londres' ) . '), but keep official airport names. '
 			. 'Important: "Airport Transportation" alone is our brand and stays in English, but "{Place} Airport Transportation" (a page name, title or heading) is a description and must be translated as ' . array( 'es' => '"Transporte Aeropuerto {Place}"', 'de' => '"Flughafentransfer {Place}"', 'fr' => '"Transfert Aéroport {Place}"' )[ $l ] . ', with the place name as written in that language; a page title like "London Airport Transportation | LHR Private Transfers" becomes ' . array( 'es' => '"Transporte Aeropuerto Londres | Traslados Privados LHR"', 'de' => '"Flughafentransfer London | LHR Privattransfers"', 'fr' => '"Transfert Aéroport Londres | Transferts privés LHR"' )[ $l ] . '. '
 			. 'A text that is only a proper name, a code or a number stays as it is. Do not add or drop information, no quotation marks around texts. Clear, warm, simple travel copy; follow the glossary. '
-			. 'Answer JSON {"t":[…]} with exactly one translation per input text, same order.';
+			. 'The texts come as an object of numbered texts {"1": "…", "2": "…"}. Answer JSON {"t": {"1": "…", "2": "…"}} with the translation of each text under the same number; never merge or split texts.';
 	}
 
 	/** Translate several groups of texts at once (one OpenAI call each) and save them. Returns how many were saved. */
@@ -479,7 +479,7 @@ final class ATC_I18n_Auto {
 					array(
 						'model'        => $c['model'],
 						'instructions' => self::system_prompt( $c['l'] ),
-						'input'        => "Answer in JSON.\n" . wp_json_encode( array( 'page' => $c['title'], 'glossary' => $gl ? $gl : new stdClass(), 'texts' => array_values( $c['keys'] ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
+						'input'        => "Answer in JSON.\n" . wp_json_encode( array( 'page' => $c['title'], 'glossary' => $gl ? $gl : new stdClass(), 'texts' => self::numbered( $c['keys'] ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
 						'text'         => array( 'format' => array( 'type' => 'json_object' ) ),
 						'temperature'  => 0.2,
 					)
@@ -512,13 +512,14 @@ final class ATC_I18n_Auto {
 					}
 				}
 			}
-			$t = is_array( $t ) ? array_values( $t ) : array();
-			if ( count( $t ) !== count( $c['keys'] ) ) {
-				$errs[] = 'count ' . count( $c['keys'] ) . '→' . count( $t ) . ' (' . $c['model'] . ', ' . mb_substr( wp_json_encode( array_keys( $j ) ), 0, 60 ) . ')';
+			$t = is_array( $t ) ? $t : array();
+			$keyed = $t && array_keys( $t ) !== range( 0, count( $t ) - 1 );
+			if ( ! $keyed && count( $t ) !== count( $c['keys'] ) ) {
+				$errs[] = 'count ' . count( $c['keys'] ) . '→' . count( $t ) . ' (' . $c['model'] . ')';
 				continue;
 			}
 			foreach ( array_values( $c['keys'] ) as $k => $src ) {
-				$dst = trim( (string) ( $t[ $k ] ?? '' ) );
+				$dst = trim( (string) ( $keyed ? ( $t[ (string) ( $k + 1 ) ] ?? '' ) : ( $t[ $k ] ?? '' ) ) );
 				if ( '' === $dst ) {
 					continue;
 				}
@@ -552,6 +553,15 @@ final class ATC_I18n_Auto {
 		}
 		self::put( $o );
 		return $saved;
+	}
+
+	/** ["a","b"] → {"1":"a","2":"b"} */
+	private static function numbered( array $keys ): array {
+		$out = array();
+		foreach ( array_values( $keys ) as $i => $k ) {
+			$out[ (string) ( $i + 1 ) ] = $k;
+		}
+		return $out;
 	}
 
 	private static function output_json( array $data ): array {
