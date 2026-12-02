@@ -50,7 +50,7 @@ final class ATC_I18n {
 	public static function indexed( string $l ): bool {
 		return '' !== $l && (bool) ATC_Settings::get( $l . '_index' );
 	}
-	const ENGINE  = array( 'search', 'checkout', 'manage-booking', 'reservation', 'quote', 'widget' );
+	const ENGINE  = array( 'search', 'checkout', 'manage-booking', 'reservation', 'quote', 'widget', 'my-bookings' );
 
 	/** '' for English. */
 	private static string $lang = '';

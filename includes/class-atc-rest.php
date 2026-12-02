@@ -119,6 +119,7 @@ final class ATC_REST {
 			'/booking/rebook' => $open( 'booking_rebook', static fn( $p, $n, $k ) => ATC_Rebook::apply( $n, $k, $p ) ),
 			'/booking/cancel' => $open( 'booking_cancel', static fn( $p, $n, $k ) => ATC_Manage::cancel( $n, $k ) ),
 			'/booking/review' => $open( 'booking_review', static fn( $p, $n, $k ) => ATC_Manage::review( $n, $k, (int) ( $p['rating'] ?? 0 ), (string) ( $p['comment'] ?? '' ) ) ),
+			'/account/link'   => $open( 'account_link', static fn( $p, $n, $k ) => ATC_Account::request( (string) ( $p['email'] ?? '' ) ) ),
 			'/booking/find'   => $open( 'booking_find', static fn( $p, $n, $k ) => ATC_Manage::lookup( $n, (string) ( $p['email'] ?? '' ) ) ),
 			'/checkout/cash' => $open(
 				'checkout_cash',

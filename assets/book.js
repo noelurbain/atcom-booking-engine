@@ -905,6 +905,16 @@
       .then(function () { sent.hidden = false; }).catch(function (x) { showError(err, x.message); }).then(function () { btn.disabled = false; });
   });
 
+  var acc = document.querySelector('[data-ab-account]');
+  if (acc) acc.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var sent = acc.querySelector('[data-ab-sent]'), em = acc.elements.email;
+    sent.hidden = true;
+    if (!em.checkValidity()) { em.reportValidity(); return; }
+    var btn = acc.querySelector('[type=submit]'); btn.disabled = true;
+    post(C.api + 'account/link', { email: em.value.trim() }).then(function () { sent.hidden = false; }).catch(function () { sent.hidden = false; }).then(function () { btn.disabled = false; });
+  });
+
   /* ---------- Confirmation: copy the booking link, jump to Manage ---------- */
   document.querySelectorAll('[data-ab-copy]').forEach(function (b) {
     b.addEventListener('click', function () {

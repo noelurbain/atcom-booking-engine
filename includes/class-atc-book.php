@@ -1423,6 +1423,13 @@ final class ATC_Book {
 					<div class="ab-actions"><button type="submit" class="ab-btn is-accent">Send me the link</button></div>
 					<p class="ab-muted" style="font-size:13px">Your reservation number is in your confirmation email.</p>
 				</form>
+				<form class="ab-form ab-card ab-pad" data-ab-account novalidate style="margin-top:16px">
+					<h2 class="ab-h3" style="margin-top:0">All your bookings</h2>
+					<p class="ab-muted">Type the email you booked with: we send you a link to every booking made with it. No password needed.</p>
+					<div class="ab-field"><label for="f-acc">Email</label><input id="f-acc" name="email" type="email" required autocomplete="email"></div>
+					<div class="ab-alert is-ok" role="status" hidden data-ab-sent>If we have bookings with that email, the link is on its way. Check your inbox (and spam) in a minute.</div>
+					<div class="ab-actions"><button type="submit" class="ab-btn is-line">Email me the link</button></div>
+				</form>
 			</div>
 		</section>
 		<?php
