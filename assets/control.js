@@ -3642,7 +3642,11 @@
               var notReady = ['company', 'vehicles', 'coverage', 'prices'].filter(function (k) { return d.steps[k] && d.steps[k].state !== 'done'; }).map(function (k) { return d.steps[k].name + ' (' + d.steps[k].label + ')'; });
               if (!confirm((notReady.length ? 'Not finished yet: ' + notReady.join(', ') + '.\n\n' : '') + 'Set ' + p.name + ' live? Their offered vehicle categories become bookable and they get an email.')) return;
               api('PUT', '/providers/' + id, { status: 'live' }).then(function () { toast('Live.'); viewProvider(id); }).catch(fail);
-            }, text: 'Approve and set live' }) : null)),
+            }, text: p.status === 'paused' ? 'Turn back on' : 'Approve and set live' }) : null,
+            p.status === 'live' ? h('button', { class: 'btn', type: 'button', onclick: function () {
+              if (!confirm('Pause ' + p.name + '? They stop showing in search and get no new bookings. Rides already booked stay with them, their portal and directory profile keep working, and you can turn them back on any time.')) return;
+              api('PUT', '/providers/' + id, { status: 'paused' }).then(function () { toast('Paused: no new bookings.'); viewProvider(id); }).catch(fail);
+            }, text: 'Pause selling' }) : null)),
         nav
       ].concat(sections.map(function (x) { return sec(x[0], x[2]); })).concat([topBtn]));
 

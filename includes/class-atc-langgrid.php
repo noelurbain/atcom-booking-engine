@@ -105,7 +105,7 @@ final class ATC_LangGrid {
 		}
 		header( 'Content-Type: text/html; charset=utf-8' );
 		header( 'X-Robots-Tag: noindex, nofollow' );
-		$json = wp_json_encode( array( 'rows' => $data, 'langs' => $langs, 'live' => array_keys( $live ), 'types' => self::TYPES, 'totals' => $totals ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		$json = wp_json_encode( array( 'rows' => $data, 'langs' => $langs, 'live' => array_keys( $live ), 'types' => self::TYPES, 'totals' => $totals, 'auto' => class_exists( 'ATC_I18n_Auto' ) ? ATC_I18n_Auto::status() : null ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
 		$json = str_replace( '<', '\u003c', (string) $json );
 		?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
@@ -142,6 +142,7 @@ a{color:inherit}
 <button id="csv" type="button">Download CSV</button>
 <span class="sum" id="sum"></span>
 </header>
+<p id="auto" class="sum" style="margin:8px 16px"></p>
 <div class="wrap"><table><thead><tr id="hd"></tr></thead><tbody id="bd"></tbody></table></div>
 <script>
 (function(){
@@ -183,6 +184,8 @@ $('csv').addEventListener('click',function(){
  shown().forEach(function(x){lines.push([x.title,x.path,D.types[x.t]||x.t].concat(L.map(function(l){var c=x.c[l];return c.s==='yes'?('live'+(c.m?' ('+c.m+' missing)':'')):(c.s==='no'?'no':'planned')})).map(function(v){return '"'+String(v).replace(/"/g,'""')+'"'}).join(','))});
  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\n')],{type:'text/csv'}));a.download='languages-grid.csv';a.click()});
 draw();
+if(D.auto){var A=D.auto,c=Object.keys(A.count).map(function(l){var x=A.count[l];return l.toUpperCase()+' '+x.live+' live'+(x.staged?' + '+x.staged+' in progress':'')}).join(' · ');
+ $('auto').textContent='Translator '+(A.on?'ON':'off')+' · '+c+' · USD '+A.spent.toFixed(2)+' of '+A.cap_usd+' spent'+(A.log&&A.log[0]?' · last: '+A.log[0]:'');}
 })();
 </script>
 </body></html>

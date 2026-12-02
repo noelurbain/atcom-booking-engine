@@ -1,0 +1,680 @@
+<?php
+/**
+ * The page translator: puts every English page into Spanish, German and French, one page at a time.
+ *
+ * For each language, it takes the next page that has no address in that language yet, gives it one
+ * ("transporte-aeropuerto-londres") and keeps it "staged": the page works only for the translator, is
+ * noindex, and nothing links to it. It opens the staged page (the normal English page with our translation
+ * memory applied), reads which texts are still missing, has OpenAI translate them with our glossary, and
+ * opens it again. When nothing (or almost nothing) is missing, the page is switched on: it joins the slug
+ * map, hreflang, the language switch and the sitemap. Google never sees a half-English page.
+ *
+ * Runs from WP-Cron every few minutes (and from Control → "Run a step"), with a lock, a time limit per step,
+ * and a spending cap in USD. Blog posts are left out until Noel says so (blog audit).
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class ATC_I18n_Auto {
+
+	const OPT   = 'atc_i18n_auto';        // settings + counters
+	const STATE = 'atc_i18n_auto_state';  // lang => [ post id => 'staged' | 'live' | 'skip' ]
+	const HOOK  = 'atc_i18n_auto_tick';
+	/** Page types in the order we do them (booking pages bring the traffic). */
+	const TYPES = array( 'page', 'atc_booking', 'atc_airport', 'atc_route', 'atc_airline' );
+	/** USD per million tokens (input, output). */
+	const PRICE = array(
+		'gpt-4.1'      => array( 2.0, 8.0 ),
+		'gpt-4.1-mini' => array( 0.4, 1.6 ),
+		'gpt-4o'       => array( 2.5, 10.0 ),
+	);
+	const NAMES = array( 'es' => 'Spanish (neutral Latin American, informal "tú")', 'de' => 'German (formal "Sie")', 'fr' => 'French (formal "vous")' );
+	const PREFIX = array(
+		'atc_booking' => array( 'es' => 'transporte-aeropuerto-', 'de' => 'flughafentransfer-', 'fr' => 'transfert-aeroport-' ),
+		'atc_airport' => array( 'es' => 'aeropuertos/', 'de' => 'flughaefen/', 'fr' => 'aeroports/' ),
+		'atc_airline' => array( 'es' => 'aerolineas/', 'de' => 'fluggesellschaften/', 'fr' => 'compagnies-aeriennes/' ),
+	);
+
+	public static function init(): void {
+		add_filter( 'cron_schedules', static function ( $s ) {
+			$s['atc_5min'] = array( 'interval' => 300, 'display' => 'Every 5 minutes' );
+			return $s;
+		} );
+		add_action( self::HOOK, array( __CLASS__, 'tick' ) );
+		add_action( 'init', static function () {
+			if ( ! wp_next_scheduled( self::HOOK ) ) {
+				wp_schedule_event( time() + 60, 'atc_5min', self::HOOK );
+			}
+		} );
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+	}
+
+	public static function opts(): array {
+		$o = get_option( self::OPT, array() );
+		return array_merge(
+			array(
+				'on'       => false,
+				'langs'    => array( 'es', 'de', 'fr' ),
+				'types'    => self::TYPES,
+				'cap_usd'  => 50,
+				'spent'    => 0.0,
+				'model'    => 'gpt-4.1',       // booking pages and site pages
+				'model_bulk' => 'gpt-4.1-mini', // airports, routes, airlines
+				'strings'  => 0,
+				'pages'    => 0,
+				'turn'     => 0,
+				'log'      => array(),
+				'last_run' => '',
+			),
+			is_array( $o ) ? $o : array()
+		);
+	}
+
+	private static function put( array $o ): void {
+		update_option( self::OPT, $o, false );
+	}
+
+	private static function log( array &$o, string $msg ): void {
+		array_unshift( $o['log'], gmdate( 'H:i' ) . ' ' . $msg );
+		$o['log'] = array_slice( $o['log'], 0, 40 );
+	}
+
+	private static function state(): array {
+		$s = get_option( self::STATE, array() );
+		return is_array( $s ) ? $s : array();
+	}
+
+	public static function key(): string {
+		return defined( 'ATC_OPENAI_KEY' ) ? trim( (string) ATC_OPENAI_KEY ) : '';
+	}
+
+	/* ---------- Driver ---------- */
+
+	public static function tick(): void {
+		$o = self::opts();
+		if ( empty( $o['on'] ) ) {
+			return;
+		}
+		self::step( 240 );
+	}
+
+	/** Pages in flight per language at once. */
+	const FLIGHT = 6;
+
+	/**
+	 * One round, for every language at once: top up the staged pages, open them all (in parallel), switch on
+	 * the finished ones, and translate what the others still miss (OpenAI calls in parallel, waves of 16).
+	 */
+	public static function step( int $secs = 60 ): array {
+		if ( get_transient( 'atc_i18n_auto_lock' ) ) {
+			return array( 'busy' => true, 'status' => self::status() );
+		}
+		set_transient( 'atc_i18n_auto_lock', 1, $secs + 90 );
+		@set_time_limit( $secs + 120 ); // phpcs:ignore
+		$t0   = time();
+		$done = array();
+		try {
+			$o = self::opts();
+			if ( (float) $o['spent'] >= (float) $o['cap_usd'] ) {
+				if ( $o['on'] ) {
+					$o['on'] = false;
+					self::log( $o, 'Stopped: spending cap reached (USD ' . $o['cap_usd'] . ').' );
+					self::put( $o );
+				}
+				return array( 'done' => array( 'cap reached' ), 'status' => self::status() );
+			}
+			if ( '' === self::key() ) {
+				return array( 'done' => array( 'no OpenAI key' ), 'status' => self::status() );
+			}
+			$langs = array_values( array_intersect( (array) $o['langs'], array_keys( ATC_I18n::LANGS ) ) );
+
+			// 1. Top up the staged pages.
+			foreach ( $langs as $l ) {
+				$have = count( array_keys( (array) ( self::state()[ $l ] ?? array() ), 'staged', true ) );
+				if ( $have < self::FLIGHT ) {
+					$n = self::stage_next( $l, self::FLIGHT - $have );
+					if ( $n ) {
+						$done[] = $l . ': staged ' . $n;
+					}
+				}
+			}
+
+			// 2. Open every staged page as the translator.
+			$jobs = array();
+			foreach ( $langs as $l ) {
+				$stg = ATC_I18n::staged( $l );
+				foreach ( array_keys( (array) ( self::state()[ $l ] ?? array() ), 'staged', true ) as $post ) {
+					$post = (int) $post;
+					$en   = trim( (string) wp_parse_url( (string) get_permalink( $post ), PHP_URL_PATH ), '/' );
+					$loc  = array_search( $en, $stg, true );
+					if ( false === $loc || 'publish' !== get_post_status( $post ) ) {
+						self::set_state( $l, $post, 'skip' );
+						continue;
+					}
+					$jobs[] = array( 'l' => $l, 'post' => $post, 'loc' => (string) $loc, 'en' => $en );
+				}
+			}
+			$reqs = array();
+			foreach ( $jobs as $i => $j ) {
+				$reqs[ $i ] = array(
+					'url'     => add_query_arg( array( 'atc_stage' => ATC_I18n::stage_token(), 'nc' => wp_rand( 1, 999999 ) ), home_url( '/' . $j['l'] . '/' . $j['loc'] . '/' ) ),
+					'type'    => 'GET',
+					'headers' => array( 'Cache-Control' => 'no-cache' ),
+					'options' => array( 'timeout' => 60, 'follow_redirects' => false ),
+				);
+			}
+			$pages = self::multi( $reqs, 8 );
+
+			// 3. Switch on the finished pages; collect what the others miss.
+			$todo = array(); // lang => [ key => [title, type] ]
+			foreach ( $jobs as $i => $j ) {
+				$l     = $j['l'];
+				$post  = $j['post'];
+				$tries = (int) get_post_meta( $post, '_atc_i18n_try_' . $l, true );
+				$r     = null;
+				if ( isset( $pages[ $i ] ) && 200 === $pages[ $i ][0] && preg_match( '/<!--atc-stage:(\d+)\/(\d+)\/([^>]+?)-->/', $pages[ $i ][1], $m ) ) {
+					$keys = get_transient( 'atc_stage_miss_' . $l . '_' . md5( $m[3] ) );
+					$r    = array( (int) $m[1], (int) $m[2], is_array( $keys ) ? array_values( $keys ) : array() );
+				}
+				if ( null === $r ) {
+					update_post_meta( $post, '_atc_i18n_try_' . $l, $tries + 1 );
+					if ( $tries >= 4 ) {
+						self::unstage( $l, $post, 'skip' );
+						$o = self::opts();
+						self::log( $o, strtoupper( $l ) . ' could not open /' . $j['en'] . '/ (' . ( $pages[ $i ][0] ?? 'no answer' ) . ') — skipped' );
+						self::put( $o );
+					}
+					continue;
+				}
+				[ $miss, $total, $keys ] = $r;
+				if ( 0 === $miss || ( $tries >= 3 && $miss <= max( 2, (int) ceil( $total * 0.02 ) ) ) ) {
+					self::go_live( $l, $post, $j['loc'], $j['en'] );
+					$done[] = $l . ': live /' . $j['loc'] . '/';
+					continue;
+				}
+				update_post_meta( $post, '_atc_i18n_try_' . $l, $tries + 1 );
+				if ( $tries >= 6 ) {
+					self::unstage( $l, $post, 'skip' );
+					$o = self::opts();
+					self::log( $o, strtoupper( $l ) . ' gave up on /' . $j['en'] . '/ (' . $miss . ' of ' . $total . ' texts left)' );
+					self::put( $o );
+					continue;
+				}
+				$title = html_entity_decode( get_the_title( $post ), ENT_QUOTES, 'UTF-8' );
+				$type  = (string) get_post_type( $post );
+				foreach ( $keys as $k ) {
+					$todo[ $l ][ (string) $k ] = array( $title, $type );
+				}
+			}
+
+			// 4. Translate, in parallel, until time is up.
+			$calls = array();
+			foreach ( $todo as $l => $list ) {
+				$by = array();
+				foreach ( $list as $k => $meta ) {
+					$by[ $meta[0] . '|' . $meta[1] ][] = $k;
+				}
+				foreach ( $by as $tk => $keys ) {
+					[ $title, $type ] = explode( '|', $tk, 2 );
+					foreach ( self::chunks( $keys ) as $chunk ) {
+						$calls[] = array( 'l' => $l, 'keys' => $chunk, 'title' => $title, 'model' => in_array( $type, array( 'atc_booking', 'page' ), true ) ? (string) $o['model'] : (string) $o['model_bulk'] );
+					}
+				}
+			}
+			$saved = 0;
+			foreach ( array_chunk( $calls, 16 ) as $wave ) {
+				if ( time() - $t0 > $secs - 20 ) {
+					break;
+				}
+				$saved += self::translate_many( $wave );
+			}
+			if ( $calls ) {
+				$done[] = 'translated ' . $saved . ' texts in ' . count( $calls ) . ' calls';
+			}
+			$o             = self::opts();
+			$o['last_run'] = current_time( 'mysql' );
+			self::put( $o );
+		} finally {
+			delete_transient( 'atc_i18n_auto_lock' );
+		}
+		return array( 'done' => $done, 'secs' => time() - $t0, 'status' => self::status() );
+	}
+
+	/** Groups of texts small enough for one call (about 70 texts or 7,000 characters). */
+	private static function chunks( array $keys ): array {
+		$out = array();
+		$cur = array();
+		$len = 0;
+		foreach ( $keys as $k ) {
+			$n = mb_strlen( (string) $k );
+			if ( $cur && ( count( $cur ) >= 70 || $len + $n > 7000 ) ) {
+				$out[] = $cur;
+				$cur   = array();
+				$len   = 0;
+			}
+			$cur[] = (string) $k;
+			$len  += $n;
+		}
+		if ( $cur ) {
+			$out[] = $cur;
+		}
+		return $out;
+	}
+
+	/**
+	 * Several HTTP requests at once. Returns index => [status, body].
+	 */
+	private static function multi( array $reqs, int $at_once = 16 ): array {
+		$cls = class_exists( '\WpOrg\Requests\Requests' ) ? '\WpOrg\Requests\Requests' : ( class_exists( 'Requests' ) ? 'Requests' : '' );
+		$out = array();
+		foreach ( array_chunk( $reqs, max( 1, $at_once ), true ) as $group ) {
+			if ( '' === $cls ) {
+				foreach ( $group as $i => $r ) {
+					$resp      = 'GET' === $r['type'] ? wp_remote_get( $r['url'], array( 'timeout' => $r['options']['timeout'] ?? 60, 'headers' => $r['headers'], 'redirection' => 0 ) ) : wp_remote_post( $r['url'], array( 'timeout' => $r['options']['timeout'] ?? 60, 'headers' => $r['headers'], 'body' => $r['data'] ?? '' ) );
+					$out[ $i ] = is_wp_error( $resp ) ? array( 0, '' ) : array( (int) wp_remote_retrieve_response_code( $resp ), (string) wp_remote_retrieve_body( $resp ) );
+				}
+				continue;
+			}
+			foreach ( $group as $i => $r ) {
+				$group[ $i ]['options'] = array_merge( array( 'verify' => ABSPATH . WPINC . '/certificates/ca-bundle.crt', 'connect_timeout' => 15 ), $r['options'] ?? array() );
+			}
+			try {
+				$res = $cls::request_multiple( $group );
+			} catch ( \Throwable $e ) {
+				$res = array();
+			}
+			foreach ( $group as $i => $r ) {
+				$x         = $res[ $i ] ?? null;
+				$out[ $i ] = ( is_object( $x ) && isset( $x->status_code ) ) ? array( (int) $x->status_code, (string) $x->body ) : array( 0, '' );
+			}
+		}
+		return $out;
+	}
+
+	private static function set_state( string $l, int $post, string $st ): void {
+		$state                  = self::state();
+		$state[ $l ][ $post ]   = $st;
+		update_option( self::STATE, $state, false );
+	}
+
+	private static function unstage( string $l, int $post, string $st ): void {
+		$en  = trim( (string) wp_parse_url( (string) get_permalink( $post ), PHP_URL_PATH ), '/' );
+		$all = get_option( ATC_I18n::STAGED, array() );
+		foreach ( (array) ( $all[ $l ] ?? array() ) as $k => $v ) {
+			if ( $v === $en ) {
+				unset( $all[ $l ][ $k ] );
+			}
+		}
+		update_option( ATC_I18n::STAGED, $all, true );
+		self::set_state( $l, $post, $st );
+	}
+
+	private static function go_live( string $l, int $post, string $loc, string $en ): void {
+		$all = get_option( ATC_I18n::SLUGS, array() );
+		$map = is_array( $all[ $l ] ?? null ) ? $all[ $l ] : array();
+		foreach ( $map as $k => $v ) {
+			if ( $v === $en ) {
+				unset( $map[ $k ] );
+			}
+		}
+		$map[ $loc ] = $en;
+		$all[ $l ]   = $map;
+		update_option( ATC_I18n::SLUGS, $all, true );
+		self::unstage( $l, $post, 'live' );
+		delete_post_meta( $post, '_atc_i18n_try_' . $l );
+		$o          = self::opts();
+		$o['pages'] = (int) $o['pages'] + 1;
+		self::log( $o, strtoupper( $l ) . ' live: /' . $l . '/' . $loc . '/' );
+		self::put( $o );
+	}
+
+	/* ---------- Choosing the next pages and their addresses ---------- */
+
+	private static function stage_next( string $l, int $n ): int {
+		global $wpdb;
+		$o     = self::opts();
+		$types = array_values( array_intersect( (array) $o['types'], array( 'page', 'atc_booking', 'atc_airport', 'atc_route', 'atc_airline', 'post' ) ) );
+		if ( ! $types ) {
+			return 0;
+		}
+		$state = self::state();
+		$seen  = array_map( 'intval', array_keys( (array) ( $state[ $l ] ?? array() ) ) );
+		$live  = array_flip( array_values( ATC_I18n::slugs( $l ) ) );
+		$in    = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_type, post_title, post_name FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ($in) ORDER BY FIELD(post_type, $in), menu_order, ID LIMIT 4000", array_merge( $types, $types ) ), ARRAY_A ); // phpcs:ignore
+		$pick  = array();
+		foreach ( $rows as $r ) {
+			$id = (int) $r['ID'];
+			if ( in_array( $id, $seen, true ) ) {
+				continue;
+			}
+			$en = trim( (string) wp_parse_url( (string) get_permalink( $id ), PHP_URL_PATH ), '/' );
+			if ( '' === $en || isset( $live[ $en ] ) ) {
+				self::set_state( $l, $id, 'live' );
+				continue;
+			}
+			if ( (int) get_option( 'page_on_front' ) === $id ) {
+				continue;
+			}
+			if ( get_post_meta( $id, '_atc_noindex', true ) || get_post_meta( $id, '_atc_redirect_to', true ) ) {
+				self::set_state( $l, $id, 'skip' );
+				continue;
+			}
+			$r['en'] = $en;
+			$pick[]  = $r;
+			if ( count( $pick ) >= $n ) {
+				break;
+			}
+		}
+		if ( ! $pick ) {
+			return 0;
+		}
+		$slugs = self::slugs_for( $l, $pick );
+		$all   = get_option( ATC_I18n::STAGED, array() );
+		$taken = array_merge( ATC_I18n::slugs( $l ), (array) ( $all[ $l ] ?? array() ) );
+		$c     = 0;
+		foreach ( $pick as $r ) {
+			$loc = $slugs[ (int) $r['ID'] ] ?? '';
+			if ( '' === $loc ) {
+				continue;
+			}
+			$base = $loc;
+			$i    = 2;
+			while ( isset( $taken[ $loc ] ) ) {
+				$loc = $base . '-' . $i++;
+			}
+			$taken[ $loc ]       = $r['en'];
+			$all[ $l ][ $loc ]   = $r['en'];
+			self::set_state( $l, (int) $r['ID'], 'staged' );
+			++$c;
+		}
+		update_option( ATC_I18n::STAGED, $all, true );
+		return $c;
+	}
+
+	/** Localized addresses: fixed patterns where we have them, the model for place names and the rest. */
+	private static function slugs_for( string $l, array $pick ): array {
+		$out = array();
+		$ask = array();
+		foreach ( $pick as $r ) {
+			$id = (int) $r['ID'];
+			$t  = $r['post_type'];
+			$en = $r['en'];
+			if ( 'atc_airport' === $t && preg_match( '#^airports/([a-z0-9-]+)$#', $en, $m ) ) {
+				$out[ $id ] = self::PREFIX['atc_airport'][ $l ] . $m[1];
+			} elseif ( 'atc_airline' === $t && preg_match( '#^airlines/([a-z0-9-]+)$#', $en, $m ) ) {
+				$out[ $id ] = self::PREFIX['atc_airline'][ $l ] . $m[1];
+			} else {
+				$ask[ $id ] = array( 'type' => $t, 'path' => $en, 'title' => html_entity_decode( (string) $r['post_title'], ENT_QUOTES, 'UTF-8' ) );
+			}
+		}
+		if ( ! $ask ) {
+			return $out;
+		}
+		$rules = 'Rules: lowercase ASCII, words joined by hyphens, no accents, no stop-word clutter, short. '
+			. 'Booking pages ("{place}-airport-transportation") become "' . self::PREFIX['atc_booking'][ $l ] . '{place}" with the place name as people write it in that language (London → ' . ( 'de' === $l ? 'london' : 'londres' ) . ', Rome → ' . ( 'de' === $l ? 'rom' : 'roma' ) . ', Cancún → cancun). '
+			. 'Route pages ("{airport}-airport-to-{place}") become ' . array( 'es' => '"aeropuerto-{airport}-a-{place}"', 'de' => '"flughafen-{airport}-nach-{place}"', 'fr' => '"aeroport-{airport}-a-{place}"' )[ $l ] . '. '
+			. 'Other pages: a natural translation of the English address; keep any "/" path segments, translating each segment.';
+		$items = array();
+		foreach ( $ask as $id => $a ) {
+			$items[] = array( 'id' => $id, 'type' => $a['type'], 'english_address' => $a['path'], 'title' => $a['title'] );
+		}
+		$res = self::call(
+			'You write web addresses (URL slugs) in ' . self::NAMES[ $l ] . ' for an airport transfer website. ' . $rules . ' Answer JSON {"slugs":[{"id":…,"slug":"…"}]} with one entry per input id.',
+			wp_json_encode( array( 'pages' => $items ) )
+		);
+		foreach ( (array) ( $res['slugs'] ?? array() ) as $s ) {
+			$id   = (int) ( $s['id'] ?? 0 );
+			$slug = strtolower( (string) ( $s['slug'] ?? '' ) );
+			$slug = implode( '/', array_filter( array_map( static fn( $seg ) => sanitize_title( remove_accents( $seg ) ), explode( '/', $slug ) ) ) );
+			if ( $id && isset( $ask[ $id ] ) && '' !== $slug ) {
+				$out[ $id ] = $slug;
+			}
+		}
+		return $out;
+	}
+
+	/* ---------- Translating ---------- */
+
+	/** Glossary: our own short translations, so the same words come out the same everywhere. */
+	private static function glossary( string $l ): array {
+		$g = get_transient( 'atc_i18n_gloss_' . $l );
+		if ( is_array( $g ) ) {
+			return $g;
+		}
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND scope = 'ui' AND CHAR_LENGTH(src) BETWEEN 4 AND 60 ORDER BY id LIMIT 220", $l ), ARRAY_A ); // phpcs:ignore
+		$g    = array();
+		foreach ( (array) $rows as $r ) {
+			$g[ $r['src'] ] = $r['dst'];
+		}
+		set_transient( 'atc_i18n_gloss_' . $l, $g, HOUR_IN_SECONDS );
+		return $g;
+	}
+
+	private static function system_prompt( string $l ): string {
+		return 'You translate the website of Airport Transportation (airporttransportation.com): private, pre-booked airport transfers worldwide, priced per vehicle. '
+			. 'Translate from English into ' . self::NAMES[ $l ] . '. The texts come from one web page, in page order; a sentence can be split into several texts around a link or bold words, so translate each piece so that the pieces read naturally when put back together in the same order. '
+			. 'Keep exactly: placeholders like {1} {2} (each one, same number of times), the brand "Airport Transportation", IATA codes (CUN, JFK), flight numbers, company, hotel and product names, vehicle model names, currency codes, emoji, arrows and symbols. '
+			. 'Money: ' . ( 'fr' === $l ? '"USD {1}" becomes "{1} USD".' : 'keep "USD {1}".' ) . ' Use the usual name of cities and countries in the target language (London → ' . ( 'de' === $l ? 'London' : 'Londres' ) . '), but keep official airport names. '
+			. 'A text that is only a proper name, a code or a number stays as it is. Do not add or drop information, no quotation marks around texts. Clear, warm, simple travel copy; follow the glossary. '
+			. 'Answer JSON {"t":[…]} with exactly one translation per input text, same order.';
+	}
+
+	/** Translate several groups of texts at once (one OpenAI call each) and save them. Returns how many were saved. */
+	private static function translate_many( array $calls ): int {
+		$reqs = array();
+		foreach ( $calls as $i => $c ) {
+			$gl         = self::glossary( $c['l'] );
+			$reqs[ $i ] = array(
+				'url'     => 'https://api.openai.com/v1/responses',
+				'type'    => 'POST',
+				'headers' => array( 'Authorization' => 'Bearer ' . self::key(), 'Content-Type' => 'application/json' ),
+				'data'    => wp_json_encode(
+					array(
+						'model'        => $c['model'],
+						'instructions' => self::system_prompt( $c['l'] ),
+						'input'        => wp_json_encode( array( 'page' => $c['title'], 'glossary' => $gl ? $gl : new stdClass(), 'texts' => array_values( $c['keys'] ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
+						'text'         => array( 'format' => array( 'type' => 'json_object' ) ),
+						'temperature'  => 0.2,
+					)
+				),
+				'options' => array( 'timeout' => 150 ),
+			);
+		}
+		$res   = self::multi( $reqs, 16 );
+		$saved = 0;
+		$cost  = 0.0;
+		$errs  = array();
+		$items = array();
+		foreach ( $calls as $i => $c ) {
+			[ $code, $body ] = $res[ $i ] ?? array( 0, '' );
+			$data = json_decode( (string) $body, true );
+			$p    = self::PRICE[ $c['model'] ] ?? array( 2.5, 10.0 );
+			$cost += ( (int) ( $data['usage']['input_tokens'] ?? 0 ) * $p[0] + (int) ( $data['usage']['output_tokens'] ?? 0 ) * $p[1] ) / 1e6;
+			if ( 200 !== $code ) {
+				$errs[] = $code . ' ' . mb_substr( (string) ( $data['error']['message'] ?? '' ), 0, 120 );
+				continue;
+			}
+			$t = (array) ( self::output_json( (array) $data )['t'] ?? array() );
+			if ( count( $t ) !== count( $c['keys'] ) ) {
+				continue;
+			}
+			foreach ( array_values( $c['keys'] ) as $k => $src ) {
+				$dst = trim( (string) ( $t[ $k ] ?? '' ) );
+				if ( '' === $dst ) {
+					continue;
+				}
+				preg_match_all( '/\{\d+\}/', $src, $a );
+				preg_match_all( '/\{\d+\}/', $dst, $b );
+				$a = $a[0];
+				$b = $b[0];
+				sort( $a );
+				sort( $b );
+				if ( $a !== $b || mb_strlen( $dst ) > 3 * mb_strlen( $src ) + 40 ) {
+					continue;
+				}
+				$items[ $c['l'] ][] = array( 'src' => $src, 'dst' => $dst );
+			}
+		}
+		foreach ( $items as $l => $list ) {
+			$saved += (int) ATC_I18n::save( $l, $list )['saved'];
+		}
+		$o            = self::opts();
+		$o['spent']   = round( (float) $o['spent'] + $cost, 4 );
+		$o['strings'] = (int) $o['strings'] + $saved;
+		if ( $errs ) {
+			self::log( $o, 'OpenAI: ' . count( $errs ) . ' calls failed (' . $errs[0] . ')' );
+			if ( 0 === strpos( $errs[0], '401' ) ) {
+				$o['on'] = false;
+			}
+		}
+		self::put( $o );
+		return $saved;
+	}
+
+	private static function output_json( array $data ): array {
+		$text = (string) ( $data['output_text'] ?? '' );
+		if ( '' === $text ) {
+			foreach ( (array) ( $data['output'] ?? array() ) as $item ) {
+				foreach ( (array) ( $item['content'] ?? array() ) as $c ) {
+					if ( 'output_text' === ( $c['type'] ?? '' ) ) {
+						$text .= (string) $c['text'];
+					}
+				}
+			}
+		}
+		$j = json_decode( $text, true );
+		return is_array( $j ) ? $j : array();
+	}
+
+	/** One OpenAI call that answers JSON; adds the cost to the counter. */
+	private static function call( string $system, string $user ): array {
+		$o     = self::opts();
+		$model = (string) $o['model'];
+		$resp  = wp_remote_post(
+			'https://api.openai.com/v1/responses',
+			array(
+				'timeout' => 120,
+				'headers' => array( 'Authorization' => 'Bearer ' . self::key(), 'Content-Type' => 'application/json' ),
+				'body'    => wp_json_encode(
+					array(
+						'model'        => $model,
+						'instructions' => $system,
+						'input'        => $user,
+						'text'         => array( 'format' => array( 'type' => 'json_object' ) ),
+						'temperature'  => 0.2,
+					)
+				),
+			)
+		);
+		if ( is_wp_error( $resp ) ) {
+			self::log( $o, 'OpenAI did not answer: ' . $resp->get_error_message() );
+			self::put( $o );
+			return array();
+		}
+		$data = json_decode( (string) wp_remote_retrieve_body( $resp ), true );
+		$code = (int) wp_remote_retrieve_response_code( $resp );
+		$in   = (int) ( $data['usage']['input_tokens'] ?? 0 );
+		$out  = (int) ( $data['usage']['output_tokens'] ?? 0 );
+		$p    = self::PRICE[ $model ] ?? array( 2.5, 10.0 );
+		$o    = self::opts();
+		$o['spent'] = round( (float) $o['spent'] + ( $in * $p[0] + $out * $p[1] ) / 1e6, 4 );
+		if ( 200 !== $code ) {
+			self::log( $o, 'OpenAI error ' . $code . ': ' . mb_substr( (string) ( $data['error']['message'] ?? '' ), 0, 160 ) );
+			if ( 429 === $code || 401 === $code ) {
+				$o['on'] = 401 === $code ? false : $o['on'];
+			}
+		}
+		self::put( $o );
+		return self::output_json( is_array( $data ) ? $data : array() );
+	}
+
+	/* ---------- Status and Control ---------- */
+
+	public static function status(): array {
+		$o     = self::opts();
+		$state = self::state();
+		$count = array();
+		foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
+			$c = array( 'live' => count( ATC_I18n::slugs( $l ) ), 'staged' => count( ATC_I18n::staged( $l ) ), 'skip' => 0 );
+			foreach ( (array) ( $state[ $l ] ?? array() ) as $st ) {
+				if ( 'skip' === $st ) {
+					++$c['skip'];
+				}
+			}
+			$count[ $l ] = $c;
+		}
+		return array(
+			'on'       => (bool) $o['on'],
+			'spent'    => (float) $o['spent'],
+			'cap_usd'  => (float) $o['cap_usd'],
+			'model'    => $o['model'],
+			'model_bulk' => $o['model_bulk'],
+			'types'    => $o['types'],
+			'langs'    => $o['langs'],
+			'strings'  => (int) $o['strings'],
+			'pages'    => (int) $o['pages'],
+			'last_run' => $o['last_run'],
+			'count'    => $count,
+			'log'      => array_slice( (array) $o['log'], 0, 20 ),
+		);
+	}
+
+	public static function routes(): void {
+		$team = static fn() => current_user_can( 'edit_others_posts' );
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/auto',
+			array(
+				array(
+					'methods'             => 'GET',
+					'permission_callback' => $team,
+					'callback'            => static fn() => self::status(),
+				),
+				array(
+					'methods'             => 'POST',
+					'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+					// {on?, cap_usd?, model?, types?, langs?}
+					'callback'            => static function ( WP_REST_Request $r ) {
+						$b = (array) $r->get_json_params();
+						$o = self::opts();
+						if ( isset( $b['on'] ) ) {
+							$o['on'] = (bool) $b['on'];
+							self::log( $o, $o['on'] ? 'Switched on.' : 'Switched off.' );
+						}
+						if ( isset( $b['cap_usd'] ) ) {
+							$o['cap_usd'] = max( 0, min( 1000, (float) $b['cap_usd'] ) );
+						}
+						if ( isset( $b['model'] ) && isset( self::PRICE[ (string) $b['model'] ] ) ) {
+							$o['model'] = (string) $b['model'];
+						}
+						if ( isset( $b['model_bulk'] ) && isset( self::PRICE[ (string) $b['model_bulk'] ] ) ) {
+							$o['model_bulk'] = (string) $b['model_bulk'];
+						}
+						if ( isset( $b['types'] ) ) {
+							$o['types'] = array_values( array_intersect( (array) $b['types'], array_merge( self::TYPES, array( 'post' ) ) ) );
+						}
+						if ( isset( $b['langs'] ) ) {
+							$o['langs'] = array_values( array_intersect( (array) $b['langs'], array_keys( ATC_I18n::LANGS ) ) );
+						}
+						self::put( $o );
+						return self::status();
+					},
+				),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/auto/step',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$secs = max( 5, min( 85, (int) ( ( (array) $r->get_json_params() )['secs'] ?? 40 ) ) );
+					return self::step( $secs );
+				},
+			)
+		);
+	}
+}

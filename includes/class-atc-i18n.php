@@ -52,11 +52,27 @@ final class ATC_I18n {
 	}
 	const ENGINE  = array( 'search', 'checkout', 'manage-booking', 'reservation', 'quote', 'widget', 'my-bookings' );
 
+	const STAGED = 'atc_i18n_staged';  // lang => [ localized path => English path ] being translated, not public yet
+	/** This request is a staged page rendered by the translator (ATC_I18n_Auto). */
+	private static bool $stage = false;
+
+	public static function staged( string $l ): array {
+		$all = get_option( self::STAGED, array() );
+		return is_array( $all[ $l ] ?? null ) ? $all[ $l ] : array();
+	}
+
+	/** Secret that lets the translator open a staged page. */
+	public static function stage_token(): string {
+		return substr( hash_hmac( 'sha256', 'atc-stage', wp_salt( 'auth' ) ), 0, 24 );
+	}
+
 	/** '' for English. */
 	private static string $lang = '';
 	private static string $orig = '';
 	private static ?array $mem  = null;
 	private static array $missing = array();
+	private static int $seen = 0;
+	private static bool $preloaded = false;
 
 	public static function t( string $n ): string {
 		return ATC_Schema::table( $n );
@@ -84,8 +100,12 @@ final class ATC_I18n {
 				$rest       = trim( substr( $path, strlen( $l ) + 1 ), '/' );
 				$map        = self::slugs( $l );
 				$en         = $rest;
+				$stg        = self::staged( $l );
 				if ( '' !== $rest && isset( $map[ $rest ] ) ) {
 					$en = $map[ $rest ];
+				} elseif ( '' !== $rest && isset( $stg[ $rest ] ) && hash_equals( self::stage_token(), (string) ( $_GET['atc_stage'] ?? '' ) ) ) { // phpcs:ignore
+					$en          = $stg[ $rest ];
+					self::$stage = true;
 				} elseif ( '' !== $rest ) {
 					// Engine pages with a local first segment: /es/gestionar-reserva/AT123/ → /manage-booking/AT123/.
 					$seg = explode( '/', $rest, 2 );
@@ -242,6 +262,11 @@ final class ATC_I18n {
 			// Pages not switched on in this language yet go to their English address.
 			$uri  = (string) ( $_SERVER['REQUEST_URI'] ?? '/' );
 			$path = trim( (string) wp_parse_url( $uri, PHP_URL_PATH ), '/' );
+			if ( self::$stage ) {
+				nocache_headers();
+				ob_start( array( __CLASS__, 'translate_html' ) );
+				return;
+			}
 			if ( null === self::local_path( $path, self::$lang ) ) {
 				$q = (string) wp_parse_url( $uri, PHP_URL_QUERY );
 				$q = trim( preg_replace( '/(^|&)lang=[^&]*/', '', $q ), '&' );
@@ -336,16 +361,20 @@ final class ATC_I18n {
 		return trim( preg_replace( '/\s+/u', ' ', $s ) );
 	}
 
-	/** hash => translation, for one language. $ui_only: the short strings the browser needs. */
+	/**
+	 * src => [translation, is_ui], for one language. Starts with the short interface strings ("ui", also sent
+	 * to the browser); a page's own texts are added by preload() in one query, so a language with 100,000
+	 * translated texts doesn't load them all on every page.
+	 */
 	public static function memory( string $l, bool $ui_only = false ): array {
 		if ( null === self::$mem ) {
-			$key = self::CACHE . $l . '_' . (int) get_option( 'atc_i18n_ver', 1 );
+			$key = self::CACHE . $l . '_ui_' . (int) get_option( 'atc_i18n_ver', 1 );
 			$m   = wp_cache_get( $key, 'atc' );
 			if ( ! is_array( $m ) ) {
 				global $wpdb;
 				$m = array();
-				foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst, scope FROM ' . self::t( 'i18n' ) . " WHERE lang = %s AND status = 'done'", $l ), ARRAY_A ) as $r ) { // phpcs:ignore
-					$m[ $r['src'] ] = array( $r['dst'], 'ui' === $r['scope'] );
+				foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst FROM ' . self::t( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND scope = 'ui'", $l ), ARRAY_A ) as $r ) { // phpcs:ignore
+					$m[ $r['src'] ] = array( $r['dst'], true );
 				}
 				wp_cache_set( $key, $m, 'atc', DAY_IN_SECONDS );
 			}
@@ -361,6 +390,44 @@ final class ATC_I18n {
 			}
 		}
 		return $out;
+	}
+
+	/** Load the translations of these texts (and their number-free shapes) in one go. */
+	public static function preload( array $texts, string $l ): void {
+		self::memory( $l );
+		$want = array();
+		foreach ( $texts as $t ) {
+			$n = self::norm( (string) $t );
+			if ( '' === $n || mb_strlen( $n ) > 2000 || ! preg_match( '/\p{L}/u', $n ) ) {
+				continue;
+			}
+			if ( ! isset( self::$mem[ $n ] ) ) {
+				$want[ sha1( $n ) ] = true;
+			}
+			[ $key, $nums ] = self::shape( $n );
+			if ( $nums && ! isset( self::$mem[ $key ] ) ) {
+				$want[ sha1( $key ) ] = true;
+			}
+		}
+		global $wpdb;
+		foreach ( array_chunk( array_keys( $want ), 400 ) as $chunk ) {
+			$in = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst, scope FROM ' . self::t( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND hash IN ($in)", array_merge( array( $l ), $chunk ) ), ARRAY_A ) as $r ) { // phpcs:ignore
+				self::$mem[ $r['src'] ] = array( $r['dst'], 'ui' === $r['scope'] );
+			}
+		}
+		self::$preloaded = true;
+	}
+
+	/** One text not in memory yet (emails and other places that didn't preload). */
+	private static function lookup( string $src, string $l ): ?string {
+		global $wpdb;
+		$dst = $wpdb->get_var( $wpdb->prepare( 'SELECT dst FROM ' . self::t( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND hash = %s", $l, sha1( $src ) ) ); // phpcs:ignore
+		if ( null === $dst ) {
+			return null;
+		}
+		self::$mem[ $src ] = array( (string) $dst, false );
+		return (string) $dst;
 	}
 
 	/** Translate one piece of plain text; null when there is no translation yet. */
@@ -382,11 +449,19 @@ final class ATC_I18n {
 		if ( '' === $n || ! preg_match( '/\p{L}/u', $n ) ) {
 			return $text;
 		}
+		++self::$seen;
 		$mem = self::memory( $l );
 		if ( isset( $mem[ $n ] ) ) {
 			return $mem[ $n ][0];
 		}
+		if ( ! self::$preloaded && null !== self::lookup( $n, $l ) ) {
+			return self::$mem[ $n ][0];
+		}
 		[ $key, $nums ] = self::shape( $n );
+		if ( $nums && ! isset( $mem[ $key ] ) && ! self::$preloaded ) {
+			self::lookup( $key, $l );
+			$mem = self::$mem;
+		}
 		if ( $nums && isset( $mem[ $key ] ) ) {
 			$out = $mem[ $key ][0];
 			foreach ( $nums as $i => $v ) {
@@ -409,6 +484,29 @@ final class ATC_I18n {
 			return $html;
 		}
 		$parts = preg_split( '/(<!--.*?-->|<script\b.*?<\/script>|<style\b.*?<\/style>|<[^>]+>)/is', $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		// Every text and attribute value on the page, to fetch their translations in one query.
+		$cand = array();
+		foreach ( $parts as $i => $p ) {
+			if ( 1 === $i % 2 ) {
+				if ( '<!--' === substr( $p, 0, 4 ) || preg_match( '/^<(script|style)\b/i', $p ) ) {
+					continue;
+				}
+				if ( preg_match_all( '/=(?:"([^"]*)"|\'([^\']*)\')/', $p, $mm, PREG_SET_ORDER ) ) {
+					foreach ( $mm as $x ) {
+						$v = html_entity_decode( '' !== ( $x[1] ?? '' ) ? $x[1] : ( $x[2] ?? '' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+						$cand[] = $v;
+						if ( preg_match_all( "/'([^'\\\\]{2,200})'/", $v, $q ) ) {
+							foreach ( $q[1] as $qq ) {
+								$cand[] = $qq;
+							}
+						}
+					}
+				}
+			} elseif ( '' !== trim( $p ) ) {
+				$cand[] = html_entity_decode( $p, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			}
+		}
+		self::preload( $cand, self::$lang );
 		$out   = '';
 		$in_title = false;
 		foreach ( $parts as $i => $p ) {
@@ -440,6 +538,12 @@ final class ATC_I18n {
 			$out = preg_replace( '/(<link rel=["\']canonical["\'] href=["\'])[^"\']*/i', '$1' . esc_url( $here ), $out, 1 );
 			$out = preg_replace( '/(<meta property=["\']og:url["\'] content=["\'])[^"\']*/i', '$1' . esc_url( $here ), $out, 1 );
 		}
+		if ( self::$stage ) {
+			// The translator reads exactly which texts this page still needs, and how many texts it has.
+			$scope = is_singular() ? 'post:' . get_queried_object_id() : ( is_front_page() ? 'post:' . (int) get_option( 'page_on_front' ) : 'ui' );
+			set_transient( 'atc_stage_miss_' . self::$lang . '_' . md5( $scope ), array_keys( self::$missing ), HOUR_IN_SECONDS );
+			$out .= '<!--atc-stage:' . count( self::$missing ) . '/' . self::$seen . '/' . $scope . '-->';
+		}
 		self::log_missing();
 		return $out;
 	}
@@ -459,6 +563,8 @@ final class ATC_I18n {
 		$keep_lang = self::$lang;
 		$keep_mem  = self::$mem;
 		$keep_miss = self::$missing;
+		$keep_pre  = self::$preloaded;
+		self::$preloaded = false;
 		self::$lang    = $l;
 		self::$mem     = null;
 		self::$missing = array();
@@ -535,6 +641,7 @@ final class ATC_I18n {
 		self::$lang    = $keep_lang;
 		self::$mem     = $keep_mem;
 		self::$missing = $keep_miss;
+		self::$preloaded = $keep_pre;
 		return array( $sub, $out );
 	}
 
