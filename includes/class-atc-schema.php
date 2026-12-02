@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges', 'api_keys',
 		);
 	}
 
@@ -526,6 +526,24 @@ final class ATC_Schema {
 ) $c;";
 
 		// Price rules on top of a provider's prices: night (time_from–time_to every day) or dates (date_from–date_to).
+		// API keys (provider, operator, channel, app). Only a SHA-256 hash of the key is kept.
+		$sql[] = "CREATE TABLE {$p}api_keys (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  party_id bigint(20) unsigned NULL,
+  user_id bigint(20) unsigned NULL,
+  email varchar(190) NULL,
+  kind varchar(20) NOT NULL DEFAULT 'provider',
+  name varchar(100) NOT NULL DEFAULT '',
+  prefix char(8) NOT NULL,
+  hash char(64) NOT NULL,
+  created_at datetime NOT NULL,
+  last_used_at datetime NULL,
+  revoked_at datetime NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY prefix (prefix),
+  KEY party_id (party_id)
+) $c;";
+
 		$sql[] = "CREATE TABLE {$p}surcharges (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   party_id bigint(20) unsigned NOT NULL,

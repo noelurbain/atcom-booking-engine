@@ -45,6 +45,26 @@ final class ATC_Account {
 		return array_values( array_filter( array_map( static fn( $id ) => ATC_Checkout::find( '', (int) $id ), $ids ) ) );
 	}
 
+	/** The bookings of this email, short, for the app. */
+	public static function summaries( string $email ): array {
+		$out = array();
+		foreach ( self::bookings( $email ) as $b ) {
+			$s     = $b['snap'];
+			$tz    = (string) ( $s['timezone'] ?? 'UTC' );
+			$out[] = array(
+				'number'  => $b['number'],
+				'status'  => $b['status'],
+				'route'   => ATC_Mail::subject_route( $b ),
+				'pickup'  => ATC_Mail::local( $b['legs'][0]['pickup_at'] ?? null, $tz, 'Y-m-d H:i' ),
+				'when'    => ATC_Mail::local( $b['legs'][0]['pickup_at'] ?? null, $tz, 'D j M Y, H:i' ),
+				'vehicle' => (string) ( $s['vehicle'] ?? '' ),
+				'total'   => ATC_Book::money( (int) $b['total_cents'] ),
+				'url'     => ATC_Checkout::reservation_url( $b['number'], ATC_Checkout::key_of( $b ) ),
+			);
+		}
+		return $out;
+	}
+
 	/** Manage booking → "See all my bookings": the link goes to the email, if it has bookings. Same answer either way. */
 	public static function request( string $email ): array {
 		$email = sanitize_email( $email );

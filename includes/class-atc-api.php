@@ -1,0 +1,414 @@
+<?php
+/**
+ * Public API: /wp-json/atc/api/v1/… with a key (Authorization: Bearer atk_…).
+ *
+ * One API for everyone; the key says who is calling and what it may do (see claude/api-and-apps-plan.md):
+ * - provider : a provider selling on Airport Transportation (its bookings, rides, drivers, vehicles, prices);
+ * - operator : a transport company on a subscription running its business on our software (provider rights
+ *              today; its own bookings and rates come in phase 2);
+ * - channel  : our own destination sites and partners selling our inventory (search, book);
+ * - app      : a person signed in to the mobile app (provider staff, or a traveler with the email link).
+ *
+ * Keys are shown once, stored as a SHA-256 hash, and can be revoked at any time. Each call stamps "last used".
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class ATC_API {
+
+	const NS    = 'atc/api/v1';
+	const KINDS = array( 'provider', 'operator', 'channel', 'app' );
+
+	/** The key of the current request: row from the keys table, or null. */
+	private static ?array $key = null;
+
+	public static function init(): void {
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		// Our API keys are not WordPress logins: keep the request anonymous to WordPress (no cookies needed).
+		add_filter( 'rest_authentication_errors', array( __CLASS__, 'auth_errors' ), 50 );
+	}
+
+	public static function t(): string {
+		return ATC_Schema::table( 'api_keys' );
+	}
+
+	/* ---------- Keys ---------- */
+
+	/**
+	 * Make a key. Returns [ 'key' => the secret (only now), 'row' => public data ].
+	 */
+	public static function create( int $party_id, string $kind, string $name, int $user_id = 0, string $email = '' ): array {
+		global $wpdb;
+		$kind   = in_array( $kind, self::KINDS, true ) ? $kind : 'provider';
+		$prefix = strtolower( wp_generate_password( 8, false, false ) );
+		$secret = wp_generate_password( 32, false, false );
+		$full   = 'atk_' . $prefix . '_' . $secret;
+		$wpdb->insert(
+			self::t(),
+			array(
+				'party_id'   => $party_id ?: null,
+				'user_id'    => $user_id ?: null,
+				'email'      => '' !== $email ? mb_substr( $email, 0, 190 ) : null,
+				'kind'       => $kind,
+				'name'       => mb_substr( sanitize_text_field( $name ) ?: ucfirst( $kind ) . ' key', 0, 100 ),
+				'prefix'     => $prefix,
+				'hash'       => hash( 'sha256', $full ),
+				'created_at' => current_time( 'mysql', true ),
+			)
+		);
+		$id = (int) $wpdb->insert_id;
+		ATC_Install::log( 'party', $party_id, 'api_key_created', array( 'key' => $id, 'kind' => $kind ) );
+		return array( 'key' => $full, 'row' => self::public_row( (array) $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE id = %d', $id ), ARRAY_A ) ) );
+	}
+
+	public static function revoke( int $id, int $party_id = 0 ): bool {
+		global $wpdb;
+		$where = array( 'id' => $id );
+		if ( $party_id ) {
+			$where['party_id'] = $party_id;
+		}
+		return (bool) $wpdb->update( self::t(), array( 'revoked_at' => current_time( 'mysql', true ) ), $where );
+	}
+
+	public static function list_for( int $party_id ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . " WHERE party_id = %d AND revoked_at IS NULL AND kind <> 'app' ORDER BY id DESC", $party_id ), ARRAY_A );
+		return array_map( array( __CLASS__, 'public_row' ), (array) $rows );
+	}
+
+	private static function public_row( array $r ): array {
+		return array(
+			'id'        => (int) ( $r['id'] ?? 0 ),
+			'name'      => (string) ( $r['name'] ?? '' ),
+			'kind'      => (string) ( $r['kind'] ?? '' ),
+			'hint'      => 'atk_' . ( $r['prefix'] ?? '' ) . '_…',
+			'created'   => (string) ( $r['created_at'] ?? '' ),
+			'last_used' => (string) ( $r['last_used_at'] ?? '' ),
+		);
+	}
+
+	/** The key in this request's Authorization header (or ?api_key= for quick tests), checked. */
+	private static function find_key(): ?array {
+		$h = (string) ( $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '' ); // phpcs:ignore
+		if ( '' === $h && function_exists( 'getallheaders' ) ) {
+			foreach ( (array) getallheaders() as $k => $v ) {
+				if ( 'authorization' === strtolower( (string) $k ) ) {
+					$h = (string) $v;
+				}
+			}
+		}
+		$tok = preg_match( '/^Bearer\s+(atk_[a-z0-9]{8}_[A-Za-z0-9]{32})$/', trim( $h ), $m ) ? $m[1] : '';
+		if ( '' === $tok ) {
+			$x = (string) ( $_SERVER['HTTP_X_API_KEY'] ?? '' ); // phpcs:ignore
+			$tok = preg_match( '/^atk_[a-z0-9]{8}_[A-Za-z0-9]{32}$/', $x ) ? $x : '';
+		}
+		if ( '' === $tok ) {
+			return null;
+		}
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE prefix = %s AND revoked_at IS NULL', substr( $tok, 4, 8 ) ), ARRAY_A );
+		if ( ! $row || ! hash_equals( (string) $row['hash'], hash( 'sha256', $tok ) ) ) {
+			return null;
+		}
+		if ( empty( $row['last_used_at'] ) || strtotime( $row['last_used_at'] . ' UTC' ) < time() - 300 ) {
+			$wpdb->update( self::t(), array( 'last_used_at' => current_time( 'mysql', true ) ), array( 'id' => (int) $row['id'] ) );
+		}
+		return $row;
+	}
+
+	public static function auth_errors( $result ) {
+		$uri = (string) ( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore
+		if ( false === strpos( $uri, '/' . self::NS . '/' ) && false === strpos( (string) ( $_GET['rest_route'] ?? '' ), '/' . self::NS . '/' ) ) { // phpcs:ignore
+			return $result;
+		}
+		return null; // our routes check the key themselves; a stale cookie nonce must not block them
+	}
+
+	/** Permission callback factory: the request must carry a key of one of these kinds. */
+	private static function need( array $kinds ): callable {
+		return static function () use ( $kinds ) {
+			$k = self::find_key();
+			if ( ! $k ) {
+				return new WP_Error( 'atc_api_key', 'Send your API key: Authorization: Bearer atk_…', array( 'status' => 401 ) );
+			}
+			if ( ! in_array( $k['kind'], $kinds, true ) ) {
+				return new WP_Error( 'atc_api_scope', 'This key cannot do that.', array( 'status' => 403 ) );
+			}
+			if ( in_array( $k['kind'], array( 'provider', 'operator', 'app' ), true ) && $k['party_id'] ) {
+				$p = ATC_Catalog::party( (int) $k['party_id'] );
+				if ( ! $p || in_array( $p['status'], array( 'closed', 'archived' ), true ) ) {
+					return new WP_Error( 'atc_api_closed', 'This account is closed.', array( 'status' => 403 ) );
+				}
+			}
+			self::$key = $k;
+			return true;
+		};
+	}
+
+	private static function pid(): int {
+		return (int) ( self::$key['party_id'] ?? 0 );
+	}
+
+	private static function out( $r ) {
+		return is_wp_error( $r ) ? $r : rest_ensure_response( $r );
+	}
+
+	private static function body( WP_REST_Request $r ): array {
+		$j = $r->get_json_params();
+		return is_array( $j ) ? $j : (array) $r->get_body_params();
+	}
+
+	private static function route( string $path, string $method, array $kinds, callable $cb ): void {
+		register_rest_route( self::NS, $path, array( 'methods' => $method, 'permission_callback' => self::need( $kinds ), 'callback' => $cb ) );
+	}
+
+	/** A leg (ride) id must belong to the caller's company. */
+	private static function own_leg( int $leg ): bool {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT party_id FROM ' . ATC_Schema::table( 'booking_legs' ) . ' WHERE id = %d', $leg ) ) === self::pid() && self::pid() > 0;
+	}
+
+	/* ---------- Routes ---------- */
+
+	public static function routes(): void {
+		$company = array( 'provider', 'operator', 'app' );
+
+		// Who am I.
+		self::route(
+			'/me',
+			'GET',
+			self::KINDS,
+			static function () {
+				$k   = self::$key;
+				$out = array( 'kind' => $k['kind'], 'key' => self::public_row( $k ) );
+				if ( self::pid() ) {
+					$p              = ATC_Catalog::party( self::pid() );
+					$out['company'] = $p ? array( 'id' => (int) $p['id'], 'name' => $p['name'], 'status' => $p['status'], 'country' => $p['country'], 'email' => $p['email'] ) : null;
+				}
+				if ( ! empty( $k['email'] ) ) {
+					$out['email'] = $k['email'];
+				}
+				return $out;
+			}
+		);
+
+		/* --- Company (provider / operator / staff in the app) --- */
+
+		self::route( '/bookings', 'GET', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? rest_ensure_response( ATC_Trips::list( self::pid(), (string) ( $r['filter'] ?: 'upcoming' ), max( 1, (int) $r['page'] ) ) ) );
+		self::route( '/bookings/(?P<number>[A-Za-z0-9]+)', 'GET', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Trips::detail( self::pid(), (string) $r['number'] ) ) );
+		self::route( '/bookings/(?P<number>[A-Za-z0-9]+)/confirm', 'POST', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Trips::acknowledge_booking( self::pid(), (string) $r['number'] ) ) );
+		self::route( '/operations', 'GET', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? rest_ensure_response( ATC_Operations::provider_day( self::pid(), array( 'date' => (string) $r['date'] ) ) ) );
+
+		$ride = static function ( string $action, callable $fn ) use ( $company ) {
+			self::route(
+				'/rides/(?P<id>\d+)/' . $action,
+				'POST',
+				$company,
+				static function ( WP_REST_Request $r ) use ( $fn ) {
+					if ( $e = self::company_only() ) {
+						return $e;
+					}
+					if ( ! self::own_leg( (int) $r['id'] ) ) {
+						return new WP_Error( 'atc_not_found', 'Ride not found.', array( 'status' => 404 ) );
+					}
+					return self::out( $fn( (int) $r['id'], self::body( $r ) ) );
+				}
+			);
+		};
+		$ride( 'confirm', static fn( $id, $b ) => ATC_Trips::acknowledge( self::pid(), $id ) );
+		$ride( 'assign', static fn( $id, $b ) => ATC_Trips::assign( self::pid(), $id, $b ) );
+		$ride( 'complete', static fn( $id, $b ) => '' !== (string) ( $b['code'] ?? '' ) ? ATC_Trips::complete_with_code( self::pid(), $id, (string) $b['code'] ) : ATC_Trips::complete_without_code( self::pid(), $id ) );
+		$ride( 'no-show', static fn( $id, $b ) => ATC_Trips::no_show( self::pid(), $id, (string) ( $b['note'] ?? '' ) ) );
+		$ride( 'hand-back', static fn( $id, $b ) => ATC_Trips::release( self::pid(), $id, (string) ( $b['reason'] ?? '' ) ) );
+		$ride( 'decline', static fn( $id, $b ) => ATC_Trips::decline( self::pid(), $id, (string) ( $b['reason'] ?? '' ) ) );
+
+		self::route( '/drivers', 'GET', $company, static fn() => self::company_only() ?? rest_ensure_response( array( 'drivers' => ATC_Trips::drivers( self::pid() ) ) ) );
+		self::route( '/drivers', 'POST', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Trips::add_driver( self::pid(), self::body( $r ) ) ) );
+		self::route( '/drivers/(?P<id>\d+)', 'POST', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Trips::update_driver( self::pid(), (int) $r['id'], self::body( $r ) ) ) );
+		self::route(
+			'/vehicles',
+			'GET',
+			$company,
+			static function () {
+				if ( $e = self::company_only() ) {
+					return $e;
+				}
+				$rows = array_map(
+					static fn( $v ) => array( 'id' => (int) $v['id'], 'category' => $v['vehicle_type'], 'model' => $v['make_model'], 'year' => $v['year'], 'plate' => $v['plate'], 'seats' => $v['seats'], 'status' => $v['status'] ),
+					ATC_Catalog::vehicles( self::pid() )
+				);
+				return array( 'vehicles' => $rows );
+			}
+		);
+		self::route(
+			'/airports',
+			'GET',
+			$company,
+			static fn() => self::company_only() ?? rest_ensure_response( array( 'airports' => ATC_Prices::airports_for( self::pid() ) ) )
+		);
+		self::route(
+			'/prices',
+			'GET',
+			$company,
+			static function ( WP_REST_Request $r ) {
+				if ( $e = self::company_only() ) {
+					return $e;
+				}
+				$aid = (int) $r['airport_id'];
+				if ( ! $aid ) {
+					$a   = ATC_Prices::airports_for( self::pid() );
+					$aid = (int) ( $a[0]['id'] ?? 0 );
+				}
+				// Each price: "provider" = what the company gets paid (net), "retail" = what travelers pay (public).
+				return rest_ensure_response( ATC_Prices::grid( self::pid(), $aid ) );
+			}
+		);
+
+		/* --- Channel (our destination sites, partners) --- */
+
+		self::route(
+			'/search',
+			'GET',
+			array( 'channel' ),
+			static function ( WP_REST_Request $r ) {
+				$q   = ATC_Search::parse( $r->get_query_params() );
+				$res = ATC_Search::run( $q );
+				// Each offer also gets the link that opens our checkout with it, tagged with this channel.
+				return rest_ensure_response( array( 'query' => $q, 'result' => $res, 'book_url' => add_query_arg( array( 'ch' => 'api' . (int) self::$key['id'] ), home_url( '/search/' ) ) ) );
+			}
+		);
+
+		/* --- App sign-in --- */
+
+		// Provider staff: email + password → an app key for their company.
+		register_rest_route(
+			self::NS,
+			'/auth/login',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$b = self::body( $r );
+					if ( ! ATC_Partner::rate_ok( 'api_login', 10 ) ) {
+						return new WP_Error( 'atc_api_slow', 'Too many tries. Wait a few minutes.', array( 'status' => 429 ) );
+					}
+					$u = wp_authenticate( (string) ( $b['email'] ?? '' ), (string) ( $b['password'] ?? '' ) );
+					if ( is_wp_error( $u ) ) {
+						return new WP_Error( 'atc_api_login', 'Email or password not right.', array( 'status' => 401 ) );
+					}
+					$pid = ATC_Partner::party_id_for_user( (int) $u->ID );
+					if ( ! $pid ) {
+						return new WP_Error( 'atc_api_login', 'This account has no company in the app. Travelers sign in with the email link.', array( 'status' => 403 ) );
+					}
+					$k = self::create( (int) $pid, 'app', 'App · ' . sanitize_text_field( (string) ( $b['device'] ?? 'phone' ) ), (int) $u->ID, (string) $u->user_email );
+					return array( 'key' => $k['key'], 'kind' => 'company', 'company' => ATC_Catalog::party( (int) $pid )['name'] ?? '' );
+				},
+			)
+		);
+		// Travelers: ask for the email link (same as My bookings); the link carries a token for /traveler/bookings.
+		register_rest_route(
+			self::NS,
+			'/auth/traveler-link',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Account::request( (string) ( self::body( $r )['email'] ?? '' ) ) ),
+			)
+		);
+		register_rest_route(
+			self::NS,
+			'/traveler/bookings',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$email = ATC_Account::email_of( (string) $r['t'] );
+					if ( '' === $email ) {
+						return new WP_Error( 'atc_api_link', 'This link has expired. Ask for a new one.', array( 'status' => 401 ) );
+					}
+					return array( 'email' => $email, 'bookings' => ATC_Account::summaries( $email ) );
+				},
+			)
+		);
+		// Sign out: the app key stops working.
+		self::route(
+			'/auth/logout',
+			'POST',
+			array( 'app' ),
+			static function () {
+				self::revoke( (int) self::$key['id'] );
+				return array( 'ok' => true );
+			}
+		);
+
+		/* --- Keys, from the provider portal and Control (cookie sign-in) --- */
+
+		register_rest_route(
+			'atc/v1',
+			'/portal/api-keys',
+			array(
+				array(
+					'methods'             => 'GET',
+					'permission_callback' => array( 'ATC_REST_Portal', 'can' ),
+					'callback'            => static fn() => array( 'keys' => self::list_for( (int) ATC_Partner::current_party_id() ), 'base' => rest_url( self::NS . '/' ) ),
+				),
+				array(
+					'methods'             => 'POST',
+					'permission_callback' => array( 'ATC_REST_Portal', 'can' ),
+					'callback'            => static fn( WP_REST_Request $r ) => self::create( (int) ATC_Partner::current_party_id(), 'provider', (string) ( self::body( $r )['name'] ?? '' ) ),
+				),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/portal/api-keys/(?P<id>\d+)',
+			array(
+				'methods'             => 'DELETE',
+				'permission_callback' => array( 'ATC_REST_Portal', 'can' ),
+				'callback'            => static fn( WP_REST_Request $r ) => array( 'ok' => self::revoke( (int) $r['id'], (int) ATC_Partner::current_party_id() ) ),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/api-keys',
+			array(
+				array(
+					'methods'             => 'GET',
+					'permission_callback' => static fn() => current_user_can( 'atc_manage' ),
+					'callback'            => static function () {
+						global $wpdb;
+						$rows = $wpdb->get_results( 'SELECT k.*, p.name AS company FROM ' . self::t() . ' k LEFT JOIN ' . ATC_Schema::table( 'parties' ) . " p ON p.id = k.party_id WHERE k.revoked_at IS NULL ORDER BY k.id DESC LIMIT 500", ARRAY_A ); // phpcs:ignore
+						return array( 'keys' => array_map( static fn( $r ) => self::public_row( $r ) + array( 'company' => (string) $r['company'], 'party_id' => (int) $r['party_id'] ), (array) $rows ) );
+					},
+				),
+				array(
+					'methods'             => 'POST',
+					'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+					// {party_id?, kind: provider|operator|channel, name}
+					'callback'            => static function ( WP_REST_Request $r ) {
+						$b    = self::body( $r );
+						$kind = (string) ( $b['kind'] ?? 'channel' );
+						if ( 'app' === $kind ) {
+							return new WP_Error( 'atc_api_kind', 'App keys are made by signing in to the app.', array( 'status' => 400 ) );
+						}
+						return self::create( (int) ( $b['party_id'] ?? 0 ), $kind, (string) ( $b['name'] ?? '' ) );
+					},
+				),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/api-keys/(?P<id>\d+)',
+			array(
+				'methods'             => 'DELETE',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				'callback'            => static fn( WP_REST_Request $r ) => array( 'ok' => self::revoke( (int) $r['id'] ) ),
+			)
+		);
+	}
+
+	/** Company routes need a key tied to a company. */
+	private static function company_only(): ?WP_Error {
+		return self::pid() > 0 ? null : new WP_Error( 'atc_api_scope', 'This key is not tied to a company.', array( 'status' => 403 ) );
+	}
+}

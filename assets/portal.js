@@ -140,6 +140,7 @@
     ['extras', 'Extras'],
     ['meeting', 'Meeting travelers'],
     ['tickets', 'Tickets'],
+    ['api', 'API access'],
     ['account', 'Account']
   ];
   function stepIndex(key) { for (var i = 0; i < SETUP.length; i++) if (SETUP[i][0] === key) return i; return -1; }
@@ -210,7 +211,7 @@
     if (p.indexOf('bookings/') === 0) return viewTrip(p.split('/')[1]);
     if (p.indexOf('tickets/') === 0) return viewTicket(parseInt(p.split('/')[1], 10));
     var views = { '': viewSetup, company: viewCompany, vehicles: viewVehicles, coverage: viewCoverage, prices: viewPrices, meeting: viewMeeting, bookings: viewTrips, operations: viewOps,
-       documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability, surcharges: viewSurcharges };
+       documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability, surcharges: viewSurcharges, api: viewApi };
     var key = views[p] ? p : '';
     views[key]();
     if (stepIndex(key) >= 0) {
@@ -1014,6 +1015,46 @@
   }
 
   /* ---------- Night & holiday prices: rules on top of the price list ---------- */
+
+  /* API access: keys for the company's own systems (booking software, dispatch, website). */
+  function viewApi() {
+    var list = h('div', { class: 'list' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var shown = h('div');
+    var base = '';
+    function draw(r) {
+      base = r.base || base;
+      clear(list);
+      if (!r.keys.length) { add(list, h('p', { class: 'atc-muted', text: 'No keys yet.' })); return; }
+      r.keys.forEach(function (k) {
+        add(list, h('div', { class: 'row-flat', style: 'padding:10px 0;border-bottom:1px solid var(--line,#E3DFD8)' },
+          h('div', null, h('strong', { text: k.name }), h('div', { class: 'small atc-muted', text: k.hint + ' · made ' + (k.created || '').slice(0, 10) + (k.last_used ? ' · last used ' + k.last_used.slice(0, 16) : ' · never used') })),
+          h('button', { type: 'button', class: 'link danger', text: 'Revoke', onclick: function (e) {
+            if (!confirm('Revoke "' + k.name + '"? Anything using it stops working at once.')) return;
+            e.target.disabled = true;
+            api('DELETE', '/api-keys/' + k.id).then(function () { toast('Revoked.'); load(); }).catch(function (x) { e.target.disabled = false; fail(x); });
+          } })));
+      });
+    }
+    function load() { api('GET', '/api-keys').then(draw).catch(fail); }
+    var name = h('input', { type: 'text', maxlength: 100, placeholder: 'What it is for: dispatch software, our website…' });
+    var btn = h('button', { class: 'btn dark', type: 'submit', text: 'Make a key' });
+    add(app, [
+      head('API access', 'Connect your own software to your bookings: read new bookings, confirm them, assign drivers and vehicles, close rides. Each key works for your company only. Keep it secret, like a password.'),
+      h('form', { class: 'card pad', onsubmit: function (e) {
+        e.preventDefault(); btn.disabled = true;
+        api('POST', '/api-keys', { name: name.value }).then(function (r) {
+          clear(shown);
+          var inp = h('input', { type: 'text', readonly: true, value: r.key, style: 'font-family:monospace;font-size:13px;width:100%', onfocus: function () { inp.select(); } });
+          add(shown, h('div', { class: 'card pad warn', style: 'margin-top:12px' },
+            h('strong', { text: 'Your new key. Copy it now: we only show it once.' }), inp,
+            h('p', { class: 'small', text: 'Send it in every call as: Authorization: Bearer <key>. Address: ' + (base || '/wp-json/atc/api/v1/') + 'bookings' })));
+          name.value = ''; load();
+        }).catch(fail).then(function () { btn.disabled = false; });
+      } }, h('h2', { text: 'New key' }), field('Name', name), h('div', { class: 'atc-actions' }, btn), shown),
+      h('section', { class: 'card pad' }, h('h2', { text: 'Your keys' }), list)
+    ]);
+    load();
+  }
 
   function viewSurcharges() {
     var box = h('div', { class: 'list' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
