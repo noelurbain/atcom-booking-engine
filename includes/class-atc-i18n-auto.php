@@ -195,7 +195,7 @@ final class ATC_I18n_Auto {
 					continue;
 				}
 				update_post_meta( $post, '_atc_i18n_try_' . $l, $tries + 1 );
-				if ( $tries >= 6 ) {
+				if ( $tries >= 10 ) {
 					self::unstage( $l, $post, 'skip' );
 					$o = self::opts();
 					self::log( $o, strtoupper( $l ) . ' gave up on /' . $j['en'] . '/ (' . $miss . ' of ' . $total . ' texts left)' );
@@ -249,7 +249,7 @@ final class ATC_I18n_Auto {
 		$len = 0;
 		foreach ( $keys as $k ) {
 			$n = mb_strlen( (string) $k );
-			if ( $cur && ( count( $cur ) >= 70 || $len + $n > 7000 ) ) {
+			if ( $cur && ( count( $cur ) >= 40 || $len + $n > 5000 ) ) {
 				$out[] = $cur;
 				$cur   = array();
 				$len   = 0;
@@ -489,6 +489,7 @@ final class ATC_I18n_Auto {
 		$cost  = 0.0;
 		$errs  = array();
 		$items = array();
+		$rejected = 0;
 		foreach ( $calls as $i => $c ) {
 			[ $code, $body ] = $res[ $i ] ?? array( 0, '' );
 			$data = json_decode( (string) $body, true );
@@ -498,8 +499,19 @@ final class ATC_I18n_Auto {
 				$errs[] = $code . ' ' . mb_substr( (string) ( $data['error']['message'] ?? '' ), 0, 120 );
 				continue;
 			}
-			$t = (array) ( self::output_json( (array) $data )['t'] ?? array() );
+			$j = self::output_json( (array) $data );
+			$t = $j['t'] ?? null;
+			if ( ! is_array( $t ) ) {
+				foreach ( $j as $v ) { // some models name the list differently
+					if ( is_array( $v ) ) {
+						$t = $v;
+						break;
+					}
+				}
+			}
+			$t = is_array( $t ) ? array_values( $t ) : array();
 			if ( count( $t ) !== count( $c['keys'] ) ) {
+				$errs[] = 'count ' . count( $c['keys'] ) . '→' . count( $t ) . ' (' . $c['model'] . ', ' . mb_substr( wp_json_encode( array_keys( $j ) ), 0, 60 ) . ')';
 				continue;
 			}
 			foreach ( array_values( $c['keys'] ) as $k => $src ) {
@@ -514,6 +526,7 @@ final class ATC_I18n_Auto {
 				sort( $a );
 				sort( $b );
 				if ( $a !== $b || mb_strlen( $dst ) > 3 * mb_strlen( $src ) + 40 ) {
+					++$rejected;
 					continue;
 				}
 				$items[ $c['l'] ][] = array( 'src' => $src, 'dst' => $dst );
@@ -523,10 +536,13 @@ final class ATC_I18n_Auto {
 			$saved += (int) ATC_I18n::save( $l, $list )['saved'];
 		}
 		$o            = self::opts();
+		if ( $rejected > 20 ) {
+			self::log( $o, $rejected . ' translations refused (placeholders changed)' );
+		}
 		$o['spent']   = round( (float) $o['spent'] + $cost, 4 );
 		$o['strings'] = (int) $o['strings'] + $saved;
 		if ( $errs ) {
-			self::log( $o, 'OpenAI: ' . count( $errs ) . ' calls failed (' . $errs[0] . ')' );
+			self::log( $o, 'OpenAI: ' . count( $errs ) . ' of ' . count( $calls ) . ' calls failed (' . $errs[0] . ')' );
 			if ( 0 === strpos( $errs[0], '401' ) ) {
 				$o['on'] = false;
 			}
@@ -656,6 +672,19 @@ final class ATC_I18n_Auto {
 						}
 						if ( isset( $b['types'] ) ) {
 							$o['types'] = array_values( array_intersect( (array) $b['types'], array_merge( self::TYPES, array( 'post' ) ) ) );
+						}
+						if ( ! empty( $b['retry_skipped'] ) ) {
+							$state = self::state();
+							foreach ( $state as $l => $list ) {
+								foreach ( (array) $list as $pid => $st ) {
+									if ( 'skip' === $st ) {
+										unset( $state[ $l ][ $pid ] );
+										delete_post_meta( (int) $pid, '_atc_i18n_try_' . $l );
+									}
+								}
+							}
+							update_option( self::STATE, $state, false );
+							self::log( $o, 'Skipped pages queued again.' );
 						}
 						if ( isset( $b['langs'] ) ) {
 							$o['langs'] = array_values( array_intersect( (array) $b['langs'], array_keys( ATC_I18n::LANGS ) ) );
