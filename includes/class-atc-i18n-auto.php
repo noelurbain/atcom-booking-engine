@@ -474,7 +474,7 @@ final class ATC_I18n_Auto {
 					array(
 						'model'        => $c['model'],
 						'instructions' => self::system_prompt( $c['l'] ),
-						'input'        => wp_json_encode( array( 'page' => $c['title'], 'glossary' => $gl ? $gl : new stdClass(), 'texts' => array_values( $c['keys'] ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
+						'input'        => "Answer in JSON.\n" . wp_json_encode( array( 'page' => $c['title'], 'glossary' => $gl ? $gl : new stdClass(), 'texts' => array_values( $c['keys'] ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
 						'text'         => array( 'format' => array( 'type' => 'json_object' ) ),
 						'temperature'  => 0.2,
 					)
@@ -561,7 +561,7 @@ final class ATC_I18n_Auto {
 					array(
 						'model'        => $model,
 						'instructions' => $system,
-						'input'        => $user,
+						'input'        => "Answer in JSON.\n" . $user,
 						'text'         => array( 'format' => array( 'type' => 'json_object' ) ),
 						'temperature'  => 0.2,
 					)
