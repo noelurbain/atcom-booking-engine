@@ -103,7 +103,16 @@ final class ATC_Chat {
   window.$crisp = window.$crisp || [];
   window.$crisp.push(['do', 'chat:hide']);
   // A visitor with a conversation already: load now, so they see our replies.
-  if (/crisp-client%2Fsession%2F|crisp-client\/session\//.test(document.cookie)) load(false);
+  if (/crisp-client%2Fsession%2F|crisp-client\/session\//.test(document.cookie)) { load(false); return; }
+  // Everyone else: Crisp loads quietly after their first scroll, touch, click or key press, when the browser is idle,
+  // so the team sees live visitors. Speed tests never interact, so page speed is unchanged.
+  var evs = ['scroll', 'pointerdown', 'touchstart', 'keydown', 'mousemove'];
+  function first() {
+    evs.forEach(function (e) { window.removeEventListener(e, first, { passive: true }); });
+    var go = function () { load(false); };
+    if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
+  }
+  evs.forEach(function (e) { window.addEventListener(e, first, { passive: true, once: true }); });
 })();
 </script>
 		<?php
