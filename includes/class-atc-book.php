@@ -917,7 +917,16 @@ final class ATC_Book {
 				<form class="ab-form" id="ab-pay" data-ab-pay novalidate>
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-pay">
 						<div class="ab-cardhead"><h2 id="ab-h-pay">Payment</h2><span class="ab-hold" data-ab-hold role="timer" aria-live="off"></span></div>
-						<p class="ab-muted">Charged in USD now. Free cancellation up to <?php echo (int) ATC_Settings::get( 'free_cancel_hours' ); ?> h before pickup, refunded to the same card.</p>
+						<?php $cash_ok = class_exists( 'ATC_Cash' ) && ATC_Cash::eligible( $b ); $cash = $cash_ok && ATC_Cash::chosen( $b ); ?>
+						<?php if ( $cash_ok ) : ?>
+							<fieldset class="ab-cashpick" data-ab-cash data-api="<?php echo esc_url( rest_url( 'atc/v1/checkout/cash' ) ); ?>" data-number="<?php echo esc_attr( $b['number'] ); ?>" data-key="<?php echo esc_attr( $key ); ?>" style="border:0;padding:0;margin:0 0 12px;display:grid;gap:8px">
+								<legend class="ab-k" style="margin-bottom:6px">How do you want to pay?</legend>
+								<label class="ab-check"><input type="radio" name="ab_paywith" value="card" <?php checked( ! $cash ); ?>> <span><strong>Card now</strong> · <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></span></label>
+								<label class="ab-check"><input type="radio" name="ab_paywith" value="cash" <?php checked( $cash ); ?>> <span><strong>Cash to your driver</strong> · <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?> in US dollars. Your card is only held as a guarantee, not charged; the hold is released after your ride.</span></label>
+							</fieldset>
+							<script>(function () { var f = document.querySelector('[data-ab-cash]'); if (!f) return; f.addEventListener('change', function (e) { var cash = e.target.value === 'cash'; f.style.opacity = '.5'; fetch(f.getAttribute('data-api'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: f.getAttribute('data-number'), key: f.getAttribute('data-key'), cash: cash ? 1 : 0 }) }).then(function () { location.reload(); }).catch(function () { location.reload(); }); }); })();</script>
+						<?php endif; ?>
+						<p class="ab-muted"><?php if ( $cash ) : ?>Your card is held, not charged. You pay the driver <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?> in cash; we release the hold after your ride. If you don’t show up, the card can be charged.<?php else : ?>Charged in USD now. Free cancellation up to <?php echo (int) ATC_Settings::get( 'free_cancel_hours' ); ?> h before pickup, refunded to the same card.<?php endif; ?></p>
 						<div class="ab-stripe" data-ab-element><p class="ab-muted">Loading the secure payment form…</p></div>
 						<p class="ab-secure"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg> Payments are processed by Stripe. Your card details never touch our servers.</p>
 					</section>
@@ -958,7 +967,7 @@ final class ATC_Book {
 							<button type="submit" class="ab-btn is-accent is-block ab-paybtn" data-ab-submit disabled>Book for <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></button>
 							<p class="ab-muted ab-center">Your card is only held, not charged. We confirm your local driver within 24 hours and charge it then. If we can’t, we release the hold and you pay nothing.</p>
 						<?php else : ?>
-						<button type="submit" class="ab-btn is-accent is-block ab-paybtn" data-ab-submit disabled>Pay <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?> and book</button>
+						<button type="submit" class="ab-btn is-accent is-block ab-paybtn" data-ab-submit disabled><?php echo ! empty( $cash ) ? 'Hold my card and book' : 'Pay ' . esc_html( self::money( (int) $b['total_cents'] ) ) . ' and book'; ?></button>
 						<p class="ab-muted ab-center">You get your confirmation by email right away.</p>
 						<?php endif; ?>
 					</section>

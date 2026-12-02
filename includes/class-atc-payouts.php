@@ -93,6 +93,7 @@ final class ATC_Payouts {
 				'payout_id' => $out ? (int) $out['id'] : 0,
 				'reference' => $out ? (string) $out['reference'] : '',
 				'paid_at'   => $out && $out['paid_at'] ? substr( $out['paid_at'], 0, 10 ) : '',
+				'stripe'    => class_exists( 'ATC_Connect' ) && ATC_Connect::on() && '' !== ATC_Connect::account_id( $pid ) ? ATC_Connect::status( $pid )['state'] : '',
 			);
 		}
 		usort( $rows, static fn( $a, $b ) => $b['to_pay'] <=> $a['to_pay'] );

@@ -458,7 +458,7 @@ final class ATC_Mail {
 		}
 
 		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', your private transfer is booked. Keep this email: it has everything you need on the day.' )
-			. self::table( array_merge( self::trip_rows( $b ), array( array( 'Total paid', self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . ( $card ? self::nt( $card ) : '' ), true ) ) ) )
+			. self::table( array_merge( self::trip_rows( $b ), array( 'cash_hold' === ( $s['payment'] ?? '' ) ? array( 'Pay your driver in cash', self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . ' · card held as a guarantee' . ( $card ? self::nt( $card ) : '' ), true ) : array( 'Total paid', self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . ( $card ? self::nt( $card ) : '' ), true ) ) ) )
 			. self::box( '<span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#5A3303">Service code</span><br><span translate="no" style="font-size:28px;font-weight:800;letter-spacing:.08em;font-family:Menlo,Consolas,monospace">' . self::e( $b['service_code'] ) . '</span><br>Show it to your driver when you meet: it confirms your ride.', '#FBA53E', '#FBA53E' )
 			. self::meeting_html( $b )
 			. self::provider_html( $b )

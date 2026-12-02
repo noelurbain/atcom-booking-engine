@@ -662,6 +662,10 @@ final class ATC_Checkout {
 		if ( ATC_Estimates::is_booking( $b ) ) {
 			$body['capture_method']       = 'manual';
 			$body['metadata']['estimate'] = '1';
+		} elseif ( class_exists( 'ATC_Cash' ) && ATC_Cash::chosen( $b ) && ATC_Cash::eligible( $b ) ) {
+			// Cash to the driver: the card is only held as a guarantee.
+			$body['capture_method']   = 'manual';
+			$body['metadata']['cash'] = '1';
 		}
 		$pi = self::stripe( 'POST', 'payment_intents', $body );
 		if ( ! is_wp_error( $pi ) ) {
@@ -708,10 +712,14 @@ final class ATC_Checkout {
 		$snap = $b['snap'];
 		unset( $snap['step'] );
 		$snap['payment'] = 'paid';
+		$cash = false;
 		if ( 'requires_capture' === ( $pi['status'] ?? '' ) ) {
 			// Held, not charged: Stripe says until when we can charge it (about 7 days).
-			$snap['payment']    = 'authorized';
-			$snap['estimate']   = true;
+			$cash               = ! empty( $snap['cash'] ) && '1' === (string) ( $pi['metadata']['cash'] ?? '' );
+			$snap['payment']    = $cash ? 'cash_hold' : 'authorized';
+			if ( ! $cash ) {
+				$snap['estimate'] = true;
+			}
 			$before             = (int) ( $pi['latest_charge']['payment_method_details']['card']['capture_before'] ?? 0 );
 			$snap['hold_until'] = $before ?: time() + 6 * DAY_IN_SECONDS;
 		}
@@ -732,14 +740,15 @@ final class ATC_Checkout {
 		foreach ( $b['legs'] as $leg ) {
 			$month = $leg['pickup_at'] ? substr( $leg['pickup_at'], 0, 7 ) : null;
 			$prov += (int) $leg['provider_cents'];
-			$wpdb->insert( $l, array( 'booking_id' => (int) $b['id'], 'leg_id' => (int) $leg['id'], 'party_id' => (int) $leg['party_id'], 'role' => 'provider', 'amount_cents' => (int) $leg['provider_cents'], 'currency' => 'USD', 'status' => 'pending', 'service_month' => $month, 'created_at' => self::now(), 'updated_at' => self::now() ) );
+			// Cash: the driver collects the whole price, so no payout; the provider owes us our share.
+			$wpdb->insert( $l, array( 'booking_id' => (int) $b['id'], 'leg_id' => (int) $leg['id'], 'party_id' => (int) $leg['party_id'], 'role' => 'provider', 'amount_cents' => (int) $leg['provider_cents'], 'currency' => 'USD', 'status' => $cash ? 'cash' : 'pending', 'note' => $cash ? 'Paid in cash to the driver' : null, 'service_month' => $month, 'created_at' => self::now(), 'updated_at' => self::now() ) );
 		}
 		$b   = self::find( '', (int) $b['id'] );
 		ATC_Coupons::used( $b );
 		$prov += ATC_Extras::on_paid( $b );
 		$aff = ATC_Affiliates::on_paid( $b );
-		$wpdb->insert( $l, array( 'booking_id' => (int) $b['id'], 'party_id' => null, 'role' => 'platform', 'amount_cents' => (int) $b['total_cents'] - $prov - $aff, 'currency' => 'USD', 'status' => 'pending', 'service_month' => $month, 'note' => 'Before Stripe fees', 'created_at' => self::now(), 'updated_at' => self::now() ) );
-		ATC_Install::log( 'booking', (int) $b['id'], 'authorized' === $snap['payment'] ? 'card_held' : 'paid', array( 'amount' => (int) ( $pi['amount_received'] ?: ( $pi['amount_capturable'] ?? 0 ) ), 'payment_intent' => $pi['id'] ) );
+		$wpdb->insert( $l, array( 'booking_id' => (int) $b['id'], 'party_id' => null, 'role' => 'platform', 'amount_cents' => (int) $b['total_cents'] - $prov - $aff, 'currency' => 'USD', 'status' => 'pending', 'service_month' => $month, 'note' => $cash ? 'Cash booking: the provider owes us this' : 'Before Stripe fees', 'created_at' => self::now(), 'updated_at' => self::now() ) );
+		ATC_Install::log( 'booking', (int) $b['id'], 'cash_hold' === $snap['payment'] ? 'cash_hold' : ( 'authorized' === $snap['payment'] ? 'card_held' : 'paid' ), array( 'amount' => (int) ( $pi['amount_received'] ?: ( $pi['amount_capturable'] ?? 0 ) ), 'payment_intent' => $pi['id'] ) );
 		do_action( 'atc_booking_confirmed', (int) $b['id'] );
 	}
 

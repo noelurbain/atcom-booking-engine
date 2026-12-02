@@ -1496,7 +1496,19 @@
       release.disabled = true;
       api('POST', '/bookings/' + number + '/release', { reason: 'No provider found' }).then(function (nb) { toast('Hold released and booking cancelled. The traveler was told.'); draw(nb); }).catch(function (x) { release.disabled = false; fail(x); });
     } }) : null;
-    add(box, [h('div', { class: 'atc-actions' }, resend, refundBtn, release, unlock, code), panel]);
+    // Cash on arrival: the card is only a guarantee. Release it (paid in cash) or charge it (no-show).
+    var cashBtns = b.payment && b.payment.state === 'cash_hold' ? [
+      h('button', { type: 'button', class: 'btn', text: 'Cash paid: release the card', onclick: function (e) {
+        if (!window.confirm('Release the card hold? Do this when the driver collected the cash.')) return;
+        e.target.disabled = true; api('POST', '/bookings/' + number + '/cash-release').then(function () { toast('Card released.'); location.reload(); }).catch(function (x) { e.target.disabled = false; fail(x); });
+      } }),
+      h('button', { type: 'button', class: 'btn danger', text: 'No-show: charge the card', onclick: function (e) {
+        var amt = window.prompt('Charge how much (USD)? Leave empty for the full price.', '');
+        if (amt === null) return;
+        e.target.disabled = true; api('POST', '/bookings/' + number + '/cash-charge', { amount: amt }).then(function (r) { toast('Charged ' + cash(r.charged) + '.'); location.reload(); }).catch(function (x) { e.target.disabled = false; fail(x); });
+      } })
+    ] : null;
+    add(box, [h('div', { class: 'atc-actions' }, resend, refundBtn, release, cashBtns, unlock, code), panel]);
     return box;
   }
 
@@ -1993,7 +2005,12 @@
           h('thead', null, h('tr', null, ['Provider', 'Country', 'Method', 'Rides', 'Held', 'To pay', 'Status', ''].map(function (x) { return h('th', { scope: 'col', text: x }); }))),
           h('tbody', null, d.rows.map(function (r) {
             var ref = h('input', { type: 'text', placeholder: 'Bank reference', style: 'max-width:150px' });
-            var paid = r.payout_id && r.status !== 'Paid' ? h('div', { class: 'atc-actions', style: 'flex-wrap:nowrap' }, ref, h('button', { type: 'button', class: 'btn', text: 'Mark paid', onclick: function (e) {
+            var viaStripe = r.payout_id && r.status !== 'Paid' && r.stripe === 'ready' ? h('button', { type: 'button', class: 'btn dark', text: 'Send with Stripe', onclick: function (e) {
+              if (!window.confirm('Send ' + cash(r.to_pay) + ' to ' + r.name + ' with Stripe now? It leaves our Stripe balance at once.')) return;
+              e.target.disabled = true;
+              api('POST', '/payouts/' + r.payout_id + '/stripe').then(function (nd) { toast('Sent with Stripe and marked paid. Statement emailed.'); draw(nd); }).catch(function (x) { e.target.disabled = false; fail(x); });
+            } }) : null;
+            var paid = r.payout_id && r.status !== 'Paid' ? h('div', { class: 'atc-actions', style: 'flex-wrap:nowrap' }, viaStripe, ref, h('button', { type: 'button', class: 'btn', text: 'Mark paid', onclick: function (e) {
               e.target.disabled = true;
               api('POST', '/payouts/' + r.payout_id + '/paid', { reference: ref.value }).then(function (nd) { toast('Marked paid. Statement emailed.'); draw(nd); }).catch(function (x) { e.target.disabled = false; fail(x); });
             } })) : (r.reference ? h('span', { class: 'small atc-muted', text: r.paid_at + ' · ' + r.reference }) : null);

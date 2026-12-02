@@ -459,6 +459,7 @@ final class ATC_Trips {
 		if ( ! $open ) {
 			$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'bookings' ) . " SET status = 'completed', updated_at = %s WHERE id = %d AND status = 'confirmed'", self::now(), (int) $l['booking_id'] ) ); // phpcs:ignore
 			$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'ledger' ) . " SET status = 'earned', updated_at = %s WHERE booking_id = %d AND role IN ('platform','affiliate','referrer') AND status = 'pending'", self::now(), (int) $l['booking_id'] ) ); // phpcs:ignore
+			do_action( 'atc_booking_completed', (int) $l['booking_id'] );
 		}
 	}
 

@@ -1952,7 +1952,18 @@
     sync();
     var btn = h('button', { class: 'btn dark', type: 'submit', text: 'Save payout details' });
     var savedText = p.set ? (p.method === 'wise' ? 'Wise · ' + p.email : (p.method === 'paypal' ? 'PayPal · ' + p.email : (p.bank ? p.bank + ' · ' : '') + 'ending ' + p.last4)) + ' · ' + p.currency : '';
-    add(app, [head('Payout details', 'We pay you on the 10th of each month for the trips completed the month before.'),
+    // Stripe Connect: shown only once our team opened it.
+    var stripeBox = h('div');
+    api('GET', '/connect').then(function (st) {
+      if (!st.on) return;
+      var go = h('button', { type: 'button', class: 'btn dark', text: st.state === 'none' ? 'Get paid by Stripe' : 'Continue with Stripe', onclick: function () {
+        go.disabled = true;
+        api('POST', '/connect').then(function (r) { window.location.href = r.url; }).catch(function (x) { go.disabled = false; fail(x); });
+      } });
+      var msg = st.state === 'ready' ? 'Your Stripe account is ready: we send your payouts there, in US dollars; Stripe converts to your currency.' : st.state === 'pending' ? 'Stripe still needs some details from you before it can pay you.' : 'Faster payouts: Stripe sends the money to your bank, and you can follow each transfer. It takes about 5 minutes (identity and bank account).';
+      add(stripeBox, h('section', { class: 'card pad' }, h('h2', { text: 'Get paid by Stripe' }), h('p', { class: 'atc-muted', text: msg }), st.state === 'ready' ? h('span', { class: 'chip green', text: 'Ready' }) : h('div', { class: 'atc-actions' }, go)));
+    }).catch(function () {});
+    add(app, [head('Payout details', 'We pay you on the 10th of each month for the trips completed the month before.'), stripeBox,
       p.set ? h('p', { class: 'chip green', text: 'Saved: ' + savedText }) : null,
       h('form', { class: 'card pad', autocomplete: 'off', onsubmit: function (e) {
         e.preventDefault();

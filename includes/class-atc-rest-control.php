@@ -86,6 +86,8 @@ final class ATC_REST_Control {
 		$bk( 'unlock', static fn( $n, $b ) => ATC_Ops::unlock_code( $n ) );
 		$bk( 'refund', static fn( $n, $b ) => ATC_Ops::refund( $n, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ), ! empty( $b['cancel'] ), mb_substr( sanitize_text_field( (string) ( $b['reason'] ?? '' ) ), 0, 200 ) ) );
 		$bk( 'resend', static fn( $n, $b ) => ATC_Ops::resend( $n ) );
+		$bk( 'cash-release', static fn( $n, $b ) => ( $bb = ATC_Checkout::find( $n ) ) ? ATC_Cash::release( $bb, 'Released by our team' ) : new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) ) );
+		$bk( 'cash-charge', static fn( $n, $b ) => ( $bb = ATC_Checkout::find( $n ) ) ? ATC_Cash::charge( $bb, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ) ) : new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) ) );
 
 		// Sample emails in the current design, sent to our own inbox.
 		self::route( '/mail/samples', array( 'POST' => static fn() => rest_ensure_response( ATC_Mail::samples() ) ) );
@@ -251,6 +253,7 @@ final class ATC_REST_Control {
 		// Payouts.
 		self::route( '/payouts', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Payouts::run( (string) $r['period'] ) ), 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::approve( (string) ( self::body( $r )['period'] ?? '' ) ) ) ) );
 		self::route( '/payouts/(?P<id>\\d+)/paid', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::mark_paid( (int) $r['id'], (string) ( self::body( $r )['reference'] ?? '' ) ) ) ) );
+		self::route( '/payouts/(?P<id>\\d+)/stripe', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_payouts' ) ? self::out( ATC_Connect::send( (int) $r['id'] ) ) : new WP_Error( 'atc_forbidden', 'Only finance can send payouts.', array( 'status' => 403 ) ) ) );
 		self::route( '/payouts/(?P<id>\\d+)/lines', array( 'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::lines( (int) $r['id'] ) ) ) );
 		self::route(
 			'/payouts/list',

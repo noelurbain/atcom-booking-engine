@@ -446,6 +446,16 @@ final class ATC_REST_Portal {
 			)
 		);
 		self::route(
+			'/connect',
+			array(
+				'GET'  => static fn() => rest_ensure_response( ATC_Connect::status( self::pid(), true ) ),
+				'POST' => static function () {
+					$r = ATC_Connect::onboarding_url( self::pid(), home_url( '/portal/payout/' ) );
+					return is_wp_error( $r ) ? $r : rest_ensure_response( $r );
+				},
+			)
+		);
+		self::route(
 			'/surcharges',
 			array(
 				'GET'  => static fn() => rest_ensure_response( array( 'rules' => ATC_Surcharges::list( self::pid() ), 'timezone' => ATC_Blocks::tz( self::pid() ) ) ),
