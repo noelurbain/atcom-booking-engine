@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class ATC_I18n {
 
-	const LANGS   = array( 'es' => 'Español' );
+	const LANGS   = array( 'es' => 'Español', 'de' => 'Deutsch', 'fr' => 'Français' );
 	const SLUGS   = 'atc_i18n_slugs';   // lang => [ localized path => English path ]
 	const PREFIX  = 'atc_i18n_prefix';  // lang => [ English first segment, … ] engine pages served under /es/ with their English path
 	const CACHE   = 'atc_i18n_mem_';
@@ -30,7 +30,20 @@ final class ATC_I18n {
 			'/^by (.+)$/u'   => 'por $1',
 			'/^Zone: (.+)$/u' => 'Zona: $1',
 		),
+		'de' => array(
+			'/^by (.+)$/u'   => 'von $1',
+			'/^Zone: (.+)$/u' => 'Zone: $1',
+		),
+		'fr' => array(
+			'/^by (.+)$/u'   => 'par $1',
+			'/^Zone: (.+)$/u' => 'Zone : $1',
+		),
 	);
+
+	/** Is this language open to Google (Settings → "… pages in Google")? */
+	public static function indexed( string $l ): bool {
+		return '' !== $l && (bool) ATC_Settings::get( $l . '_index' );
+	}
 	const ENGINE  = array( 'search', 'checkout', 'manage-booking', 'reservation', 'quote', 'widget' );
 
 	/** '' for English. */
@@ -199,7 +212,7 @@ final class ATC_I18n {
 		if ( '' === self::$lang ) {
 			return $r;
 		}
-		if ( ! ATC_Settings::get( 'es_index' ) || ! self::page_on() ) {
+		if ( ! self::indexed( self::$lang ) || ! self::page_on() ) {
 			$r['noindex'] = true;
 			unset( $r['max-image-preview'] );
 		}
@@ -223,11 +236,11 @@ final class ATC_I18n {
 		$alt = array( 'en' => self::url_in( $en, '' ) );
 		foreach ( array_keys( self::LANGS ) as $l ) {
 			$path = trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' );
-			if ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) {
+			if ( ( self::indexed( $l ) || $l === self::$lang ) && ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) ) {
 				$alt[ $l ] = self::url_in( $en, $l );
 			}
 		}
-		if ( count( $alt ) > 1 && ( '' === self::$lang || ATC_Settings::get( 'es_index' ) ) ) {
+		if ( count( $alt ) > 1 && ( '' === self::$lang || self::indexed( self::$lang ) ) ) {
 			foreach ( $alt as $l => $u ) {
 				echo '<link rel="alternate" hreflang="' . esc_attr( $l ) . '" href="' . esc_url( $u ) . "\">\n";
 			}
@@ -246,17 +259,17 @@ final class ATC_I18n {
 		}
 		if ( '' !== self::$lang ) {
 			echo '<script src="' . esc_url( ATC_URL . 'assets/i18n.js?ver=' . ATC_VERSION ) . '" defer></script>' . "\n";
-			return;
 		}
-		// English page: the "ES" link goes to this page's Spanish version when there is one.
-		$es = null;
-		$path = trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' );
-		if ( '' === $path || in_array( $path, self::slugs( 'es' ), true ) ) {
-			$es = self::url_in( self::current_en(), 'es' );
+		// Language switch in the top bar: EN · ES · DE · FR, each to this page in that language (or that language's home).
+		$cur   = '' === self::$lang ? 'en' : self::$lang;
+		$links = array( 'en' => self::url_in( self::current_en(), '' ) );
+		foreach ( array_keys( self::LANGS ) as $l ) {
+			if ( ! self::slugs( $l ) && $l !== self::$lang ) {
+				continue; // Not switched on yet (no translated pages registered).
+			}
+			$links[ $l ] = self::url_in( self::current_en(), $l ) ?: untrailingslashit( get_option( 'home' ) ) . '/' . $l . '/';
 		}
-		if ( $es ) {
-			echo '<script>document.querySelectorAll(\'.atc-topbar a[href$="/es/"]\').forEach(function(a){a.href=' . wp_json_encode( $es ) . ';});</script>' . "\n";
-		}
+		echo '<script>(function(){var L=' . wp_json_encode( $links ) . ',c=' . wp_json_encode( $cur ) . ';document.querySelectorAll(".atc-topbar span").forEach(function(s){if(!/^\\s*EN\\b/.test(s.textContent))return;s.innerHTML=Object.keys(L).map(function(k){return k===c?"<b>"+k.toUpperCase()+"</b>":"<a href=\\""+L[k]+"\\" hreflang=\\""+k+"\\">"+k.toUpperCase()+"</a>";}).join(" · ");});})();</script>' . "\n";
 	}
 
 	/* ---------- Translation memory ---------- */
@@ -383,9 +396,6 @@ final class ATC_I18n {
 			$out = preg_replace( '/(<link rel=["\']canonical["\'] href=["\'])[^"\']*/i', '$1' . esc_url( $here ), $out, 1 );
 			$out = preg_replace( '/(<meta property=["\']og:url["\'] content=["\'])[^"\']*/i', '$1' . esc_url( $here ), $out, 1 );
 		}
-		// Language switch in the top bar: English link, Spanish shown as current.
-		$en  = self::url_in( self::current_en(), '' );
-		$out = preg_replace( '#<span>EN · <a href="[^"]*/es/">ES</a></span>#', '<span><a href="' . esc_url( $en ) . '">EN</a> · ES</span>', $out, 1 );
 		self::log_missing();
 		return $out;
 	}

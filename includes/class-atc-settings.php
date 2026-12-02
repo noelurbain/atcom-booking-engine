@@ -41,6 +41,8 @@ final class ATC_Settings {
 			'posthog_key'            => '',
 			'posthog_region'         => 'us',     // us | eu
 			'es_index'               => 0,   // Spanish pages (/es/) open to Google; off until Noel has checked them
+			'de_index'               => 0,   // German pages (/de/)
+			'fr_index'               => 0,   // French pages (/fr/)
 			'ahrefs_key'             => 'hNlTkaK7pyakF9Pui+UzTg', // Ahrefs Web Analytics data-key (project Airporttransportation)
 			'crisp_id'               => '',       // Crisp website ID: the chat button shows when set
 			'crisp_plugin_id'        => '',       // Crisp plugin token (Marketplace): identifier
@@ -122,6 +124,8 @@ final class ATC_Settings {
 
 		$out['posthog_key']    = isset( $in['posthog_key'] ) && preg_match( '/^phc_[A-Za-z0-9]{20,}$/', trim( (string) $in['posthog_key'] ) ) ? trim( (string) $in['posthog_key'] ) : '';
 		$out['es_index']       = empty( $in['es_index'] ) ? 0 : 1;
+		$out['de_index']       = empty( $in['de_index'] ) ? 0 : 1;
+		$out['fr_index']       = empty( $in['fr_index'] ) ? 0 : 1;
 		$out['ahrefs_key']     = isset( $in['ahrefs_key'] ) && preg_match( '#^[A-Za-z0-9+/=]{10,40}$#', trim( (string) $in['ahrefs_key'] ) ) ? trim( (string) $in['ahrefs_key'] ) : '';
 		$out['posthog_region'] = isset( $in['posthog_region'] ) && 'eu' === $in['posthog_region'] ? 'eu' : 'us';
 		// Secrets: an empty field keeps what is saved.
