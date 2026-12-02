@@ -7,6 +7,8 @@
   if (!I || !I.mem) return;
   var mem = I.mem, missing = {}, queue = [], timer = null, ready = false;
   var SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1 };
+  // The WordPress toolbar, Google's map widget and anything marked data-no-i18n stay as they are.
+  function off(e) { return e.nodeType === 1 && (SKIP[e.nodeName] || e.id === 'wpadminbar' || (e.classList && e.classList.contains('gm-style')) || (e.hasAttribute && e.hasAttribute('data-no-i18n'))); }
 
   function norm(s) { return s.replace(/\s+/g, ' ').trim(); }
   function shape(s) { return s.replace(/\d+(?:[.,:]\d+)*/g, '#'); }
@@ -58,13 +60,14 @@
       var r2 = tr(e.value); if (r2 !== null) e.value = r2;
     }
   }
+  function inside(e) { for (; e && e.nodeType === 1; e = e.parentNode) { if (off(e)) return true; } return false; }
   function walk(root) {
     if (!root) return;
-    if (root.nodeType === 3) { if (!root.parentNode || !SKIP[root.parentNode.nodeName]) textNode(root); return; }
-    if (root.nodeType !== 1 || SKIP[root.nodeName]) return;
+    if (root.nodeType === 3) { if (!root.parentNode || !inside(root.parentNode)) textNode(root); return; }
+    if (root.nodeType !== 1 || inside(root)) return;
     el(root);
     var w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: function (n) { return n.nodeType === 1 && SKIP[n.nodeName] ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
+      acceptNode: function (n) { return off(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
     });
     var n;
     while ((n = w.nextNode())) { if (n.nodeType === 3) textNode(n); else el(n); }
@@ -75,8 +78,8 @@
     busy = true;
     try {
       list.forEach(function (m) {
-        if (m.type === 'characterData') textNode(m.target);
-        else if (m.type === 'attributes') el(m.target);
+        if (m.type === 'characterData') { if (!inside(m.target.parentNode)) textNode(m.target); }
+        else if (m.type === 'attributes') { if (!inside(m.target)) el(m.target); }
         else m.addedNodes.forEach(walk);
       });
     } finally { busy = false; }

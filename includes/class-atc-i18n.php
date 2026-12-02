@@ -175,6 +175,15 @@ final class ATC_I18n {
 			return;
 		}
 		if ( '' !== self::$lang ) {
+			// Pages not switched on in this language yet go to their English address.
+			$uri  = (string) ( $_SERVER['REQUEST_URI'] ?? '/' );
+			$path = trim( (string) wp_parse_url( $uri, PHP_URL_PATH ), '/' );
+			if ( null === self::local_path( $path, self::$lang ) ) {
+				$q = (string) wp_parse_url( $uri, PHP_URL_QUERY );
+				$q = trim( preg_replace( '/(^|&)lang=[^&]*/', '', $q ), '&' );
+				wp_safe_redirect( untrailingslashit( get_option( 'home' ) ) . '/' . ( '' !== $path ? trailingslashit( $path ) : '' ) . ( '' !== $q ? '?' . $q : '' ), 302 );
+				exit;
+			}
 			ob_start( array( __CLASS__, 'translate_html' ) );
 		}
 	}
