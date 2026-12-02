@@ -29,14 +29,20 @@ final class ATC_I18n {
 		'es' => array(
 			'/^by (.+)$/u'   => 'por $1',
 			'/^Zone: (.+)$/u' => 'Zona: $1',
+			'/^Popular routes from ([A-Z]{3})$/u' => 'Rutas populares desde $1',
+			'/^(.+) · ([A-Z]{3}) · book online$/u' => '$1 · $2 · reserva en línea',
 		),
 		'de' => array(
 			'/^by (.+)$/u'   => 'von $1',
 			'/^Zone: (.+)$/u' => 'Zone: $1',
+			'/^Popular routes from ([A-Z]{3})$/u' => 'Beliebte Strecken ab $1',
+			'/^(.+) · ([A-Z]{3}) · book online$/u' => '$1 · $2 · online buchen',
 		),
 		'fr' => array(
 			'/^by (.+)$/u'   => 'par $1',
 			'/^Zone: (.+)$/u' => 'Zone : $1',
+			'/^Popular routes from ([A-Z]{3})$/u' => 'Trajets populaires depuis $1',
+			'/^(.+) · ([A-Z]{3}) · book online$/u' => '$1 · $2 · réservation en ligne',
 		),
 	);
 
