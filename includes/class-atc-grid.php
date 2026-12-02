@@ -243,11 +243,11 @@ final class ATC_Grid {
 			$terms  = get_the_terms( $parent ? $parent->ID : $c->ID, 'atc_country' );
 			$v      = $vol_of( $c );
 			$sub    = 'atc_route' === $c->post_type
-				? ( $parent ? $parent->post_title : 'No booking page' )
+				? ( $parent ? html_entity_decode( $parent->post_title, ENT_QUOTES, 'UTF-8' ) : 'No booking page' )
 				: ( ( $terms && ! is_wp_error( $terms ) ? $terms[0]->name : '' ) . ( ! empty( $m['from'] ) && function_exists( 'atc_price' ) ? ' · from ' . atc_price( $m['from'] ) : '' ) );
 			$items[] = array(
 				'id'    => $c->ID,
-				'title' => get_the_title( $c ),
+				'title' => html_entity_decode( get_the_title( $c ), ENT_QUOTES, 'UTF-8' ),
 				'url'   => get_permalink( $c ),
 				'card'  => 'atc_booking' === $c->post_type ? (string) atc_featured_url( $c->ID ) : self::img( $c, 'large' ),
 				'full'  => self::img( $c, 'full' ),
