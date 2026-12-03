@@ -77,6 +77,12 @@ final class ATC_Install {
 				$wpdb->query( 'UPDATE ' . ATC_Schema::table( 'searches' ) . ' SET stage = 5 WHERE stage = 3' ); // phpcs:ignore
 				update_option( 'atc_country_since', gmdate( 'Y-m-d' ), false );
 			}
+			if ( version_compare( $from, '40', '<' ) ) {
+				// Robots opening checkout links were counted as people who chose a vehicle (about 6,000 in 30 days).
+				// Searches that never went past that step are no longer counted as people.
+				global $wpdb;
+				$wpdb->query( 'UPDATE ' . ATC_Schema::table( 'searches' ) . ' SET human = 0 WHERE stage = 1' ); // phpcs:ignore
+			}
 			update_option( 'atc_db_version', ATC_DB_VERSION, false );
 			update_option( 'atc_flush_rewrite', 1, false );
 		}

@@ -95,13 +95,15 @@ final class ATC_Insights {
 		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'searches' ) . ' SET human = 1 WHERE id = %d AND created_at >= %s', $sid, gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ) ) ); // phpcs:ignore
 	}
 
-	/** A search moved on: reaching checkout also proves a person. */
+	/** A search moved on: filling in the checkout also proves a person. */
 	public static function stage( int $sid, int $stage ): void {
 		global $wpdb;
 		if ( $sid < 1 || ! isset( self::STAGES[ $stage ] ) ) {
 			return;
 		}
-		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'searches' ) . ' SET stage = GREATEST(stage, %d), human = 1 WHERE id = %d', $stage, $sid ) ); // phpcs:ignore
+		// Opening the checkout link (step 1) is something robots do too, so only steps 2 and up prove a person.
+		$human = $stage >= 2 ? ', human = 1' : '';
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'searches' ) . " SET stage = GREATEST(stage, %d){$human} WHERE id = %d", $stage, $sid ) ); // phpcs:ignore
 	}
 
 	public static function paid( int $booking_id ): void {
