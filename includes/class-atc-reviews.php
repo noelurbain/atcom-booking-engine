@@ -12,10 +12,32 @@ defined( 'ABSPATH' ) || exit;
 
 final class ATC_Reviews {
 
-	const OPT = 'atc_public_reviews';
+	const OPT     = 'atc_public_reviews';
+	const OPT_CAT = 'atc_public_reviews_cat'; // Tripadvisor reviews of our Cancún service (Noel, 3 Dec 2026)
 
 	public static function init(): void {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_shortcode( 'atc_reviews_page', array( __CLASS__, 'page' ) );
+	}
+
+	/** Clean one platform review; null when incomplete. */
+	private static function clean( array $x ): ?array {
+		$text = trim( sanitize_textarea_field( (string) ( $x['text'] ?? '' ) ) );
+		$name = trim( sanitize_text_field( (string) ( $x['name'] ?? '' ) ) );
+		$date = preg_match( '/^\d{4}-\d{2}$/', (string) ( $x['date'] ?? '' ) ) ? (string) $x['date'] : '';
+		if ( '' === $text || '' === $date ) {
+			return null;
+		}
+		return array(
+			'name'   => mb_substr( '' !== $name ? $name : 'Tripadvisor traveler', 0, 60 ),
+			'date'   => $date,
+			'rating' => max( 1, min( 5, (int) ( $x['rating'] ?? 5 ) ) ),
+			'title'  => mb_substr( trim( sanitize_text_field( (string) ( $x['title'] ?? '' ) ) ), 0, 120 ),
+			'text'   => mb_substr( $text, 0, 900 ),
+			'source' => mb_substr( trim( sanitize_text_field( (string) ( $x['source'] ?? 'Tripadvisor' ) ) ), 0, 40 ) ?: 'Tripadvisor',
+			'url'    => esc_url_raw( (string) ( $x['url'] ?? '' ) ),
+			'place'  => mb_substr( trim( sanitize_text_field( (string) ( $x['place'] ?? '' ) ) ), 0, 60 ),
+		);
 	}
 
 	public static function routes(): void {
@@ -33,88 +55,127 @@ final class ATC_Reviews {
 					'permission_callback' => static fn() => current_user_can( 'manage_options' ),
 					// {reviews:[{name, date:"YYYY-MM", rating, title, text, source, url, place}]} replaces the list.
 					'callback'            => static function ( WP_REST_Request $r ) {
+						$b   = (array) $r->get_json_params();
 						$out = array();
-						foreach ( (array) ( $r->get_json_params()['reviews'] ?? array() ) as $x ) {
-							$x    = (array) $x;
-							$text = trim( sanitize_textarea_field( (string) ( $x['text'] ?? '' ) ) );
-							$name = trim( sanitize_text_field( (string) ( $x['name'] ?? '' ) ) );
-							$date = preg_match( '/^\d{4}-\d{2}$/', (string) ( $x['date'] ?? '' ) ) ? (string) $x['date'] : '';
-							if ( '' === $text || '' === $name || '' === $date ) {
-								continue;
+						foreach ( (array) ( $b['reviews'] ?? array() ) as $x ) {
+							$c = self::clean( (array) $x );
+							if ( $c ) {
+								$out[] = $c;
 							}
-							$out[] = array(
-								'name'   => mb_substr( $name, 0, 60 ),
-								'date'   => $date,
-								'rating' => max( 1, min( 5, (int) ( $x['rating'] ?? 5 ) ) ),
-								'title'  => mb_substr( trim( sanitize_text_field( (string) ( $x['title'] ?? '' ) ) ), 0, 120 ),
-								'text'   => mb_substr( $text, 0, 600 ),
-								'source' => mb_substr( trim( sanitize_text_field( (string) ( $x['source'] ?? '' ) ) ), 0, 40 ),
-								'url'    => esc_url_raw( (string) ( $x['url'] ?? '' ) ),
-								'place'  => mb_substr( trim( sanitize_text_field( (string) ( $x['place'] ?? '' ) ) ), 0, 60 ),
-							);
 						}
-						update_option( self::OPT, $out, false );
-						return rest_ensure_response( array( 'saved' => count( $out ), 'shown' => self::latest( 8 ) ) );
+						$opt = 'cat' === ( $b['set'] ?? '' ) ? self::OPT_CAT : self::OPT;
+						update_option( $opt, $out, false );
+						return rest_ensure_response( array( 'saved' => count( $out ), 'set' => $opt, 'shown' => self::latest( 8 ) ) );
 					},
 				),
 			)
 		);
 	}
 
-	public static function curated(): array {
-		$v = get_option( self::OPT, array() );
+	public static function curated( string $opt = self::OPT ): array {
+		$v = get_option( $opt, array() );
 		return is_array( $v ) ? $v : array();
 	}
 
+	/** Lowest rating shown to visitors (Noel decides between 4 and 3; default 4). */
+	public static function min_rating(): int {
+		return max( 3, min( 5, (int) get_option( 'atc_reviews_min', 4 ) ) );
+	}
+
 	/**
-	 * Newest real reviews, mixed: our riders' ratings (4–5 stars, with a comment) and the platform reviews.
-	 * Each: text, name, when ("March 2026"), rating, source ("Verified ride" or the platform), url, place, ym.
+	 * Every real review, newest first. Each: text ('' = stars only), name, ym, when, rating, source, url, place.
+	 * $min: lowest rating; $text: only reviews with words.
 	 */
-	public static function latest( int $n = 4 ): array {
+	public static function all( int $min = 4, bool $text = false ): array {
 		global $wpdb;
 		$all  = array();
 		$rows = $wpdb->get_results(
 			'SELECT r.rating, r.comment, r.created_at, b.first_name, b.last_name, b.snapshot FROM ' . ATC_Schema::table( 'reviews' ) . ' r
 			JOIN ' . ATC_Schema::table( 'bookings' ) . " b ON b.id = r.booking_id
-			WHERE r.status = 'published' AND r.rating >= 4 AND r.comment IS NOT NULL AND CHAR_LENGTH(TRIM(r.comment)) >= 15
-			ORDER BY r.created_at DESC LIMIT 20",
+			WHERE r.status = 'published' ORDER BY r.created_at DESC LIMIT 500",
 			ARRAY_A
 		); // phpcs:ignore
 		foreach ( (array) $rows as $r ) {
 			$s     = json_decode( (string) $r['snapshot'], true );
 			$s     = is_array( $s ) ? $s : array();
 			$air   = ! empty( $s['airport_id'] ) ? ATC_Catalog::airport( (int) $s['airport_id'] ) : null;
-			$place = $air ? (string) ( $air['city'] ?: $air['name'] ) : '';
 			$last  = trim( (string) $r['last_name'] );
 			$all[] = array(
 				'text'   => trim( (string) $r['comment'] ),
-				'name'   => trim( ucfirst( (string) $r['first_name'] ) . ( '' !== $last ? ' ' . mb_strtoupper( mb_substr( $last, 0, 1 ) ) . '.' : '' ) ),
+				'name'   => trim( ucfirst( trim( (string) $r['first_name'] ) ) . ( '' !== $last ? ' ' . mb_strtoupper( mb_substr( $last, 0, 1 ) ) . '.' : '' ) ),
 				'ym'     => substr( (string) $r['created_at'], 0, 7 ),
 				'rating' => (int) $r['rating'],
 				'source' => 'Verified ride',
 				'url'    => '',
-				'place'  => $place,
+				'place'  => $air ? (string) ( $air['city'] ?: $air['name'] ) : '',
 			);
 		}
-		foreach ( self::curated() as $c ) {
-			if ( (int) $c['rating'] < 4 ) {
-				continue;
+		foreach ( array( self::OPT, self::OPT_CAT ) as $opt ) {
+			foreach ( self::curated( $opt ) as $c ) {
+				$all[] = array(
+					'text'   => $c['text'],
+					'name'   => $c['name'],
+					'ym'     => $c['date'],
+					'rating' => (int) $c['rating'],
+					'source' => $c['source'],
+					'url'    => $c['url'],
+					'place'  => $c['place'],
+				);
 			}
-			$all[] = array(
-				'text'   => $c['text'],
-				'name'   => $c['name'],
-				'ym'     => $c['date'],
-				'rating' => (int) $c['rating'],
-				'source' => $c['source'],
-				'url'    => $c['url'],
-				'place'  => $c['place'],
-			);
 		}
+		$all = array_values( array_filter( $all, static fn( $a ) => $a['rating'] >= $min && ( ! $text || mb_strlen( $a['text'] ) >= 15 ) ) );
 		usort( $all, static fn( $a, $b ) => strcmp( $b['ym'], $a['ym'] ) );
 		foreach ( $all as &$a ) {
 			$a['when'] = date_i18n( 'F Y', strtotime( $a['ym'] . '-01' ) );
 		}
 		unset( $a );
-		return array_slice( $all, 0, max( 1, $n ) );
+		return $all;
+	}
+
+	/** The newest reviews with words, for the block on the home, booking, route and Destinations pages. */
+	public static function latest( int $n = 4 ): array {
+		return array_slice( self::all( max( 4, self::min_rating() ), true ), 0, max( 1, $n ) );
+	}
+
+	/** One review card (same look as the block in the theme). */
+	public static function card( array $r ): string {
+		$stars = str_repeat( '★', $r['rating'] ) . str_repeat( '☆', 5 - $r['rating'] );
+		$src   = $r['url'] ? '<a class="atc-review-src" href="' . esc_url( $r['url'] ) . '" rel="nofollow noopener" target="_blank">' . esc_html( $r['source'] ) . '</a>' : '<span class="atc-review-src">' . esc_html( $r['source'] ) . '</span>';
+		$quote = '' !== $r['text'] ? '<blockquote>“' . esc_html( $r['text'] ) . '”</blockquote>' : '<p class="atc-muted" style="margin:0">Rated their ride ' . (int) $r['rating'] . ' out of 5.</p>';
+		return '<figure class="atc-review"><div class="atc-review-top"><span class="atc-stars" aria-label="' . (int) $r['rating'] . ' out of 5 stars">' . esc_html( $stars ) . '</span>' . $src . '</div>' . $quote
+			. '<figcaption><span class="atc-avatar" role="img" aria-label="' . esc_attr( $r['name'] ) . '"></span><span><strong>' . esc_html( $r['name'] ) . '</strong><small>' . esc_html( $r['when'] . ( $r['place'] ? ' · ' . $r['place'] : '' ) ) . '</small></span></figcaption></figure>';
+	}
+
+	/**
+	 * [atc_reviews_page]: /reviews, every review from the lowest rating set (default 4 stars).
+	 * Our team can preview other floors with ?min=3 (or 4, 5).
+	 */
+	public static function page(): string {
+		$min = self::min_rating();
+		if ( isset( $_GET['min'] ) && current_user_can( 'edit_posts' ) ) { // phpcs:ignore
+			$min = max( 1, min( 5, (int) $_GET['min'] ) ); // phpcs:ignore
+		}
+		$list = self::all( $min );
+		if ( ! $list ) {
+			return '<p class="atc-muted">No reviews yet.</p>';
+		}
+		$count = array( 5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0 );
+		$sum   = 0;
+		foreach ( $list as $r ) {
+			++$count[ $r['rating'] ];
+			$sum += $r['rating'];
+		}
+		$avg  = round( $sum / count( $list ), 1 );
+		$head = '<p class="atc-muted" style="margin:0 0 24px">' . esc_html( number_format_i18n( count( $list ) ) ) . ' reviews shown here · average ' . esc_html( number_format_i18n( $avg, 1 ) ) . ' out of 5';
+		foreach ( $count as $k => $v ) {
+			if ( $v ) {
+				$head .= ' · ' . $k . '★ ' . $v;
+			}
+		}
+		$head .= '. Reviews left after a ride on our site are marked “Verified ride”; the others link to the original review on Tripadvisor.</p>';
+		if ( $min < self::min_rating() || $min !== self::min_rating() ) {
+			$head = '<p class="atc-alert" style="background:#FFF4E5;padding:10px 14px;border-radius:12px">Team preview: reviews from ' . (int) $min . ' stars (visitors see from ' . self::min_rating() . ' stars).</p>' . $head;
+		}
+		return '<div class="atc-reviews-page">' . $head . '<div class="atc-grid is-3">' . implode( '', array_map( array( __CLASS__, 'card' ), $list ) ) . '</div></div>';
 	}
 }
