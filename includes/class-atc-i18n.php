@@ -294,7 +294,8 @@ final class ATC_I18n {
 
 	/**
 	 * Is the translated version of this English page worth showing to Google (Noel, 3 Dec 2026)?
-	 * Yes: home and site pages, booking pages and airport pages whose airport has a live price.
+	 * Yes: home and site pages, city hub pages, booking pages and airport pages whose airport has a bookable
+	 * price (a provider's or an estimated one).
 	 * No: route and airline pages, and booking or airport pages with nothing bookable yet. They stay
 	 * open to travelers, only noindex, out of hreflang and out of the language sitemaps. A page turns
 	 * on by itself once a provider sells at its airport. The English pages are not affected.
@@ -322,10 +323,10 @@ final class ATC_I18n {
 		$live = array_flip( array_map( 'strtoupper', (array) $wpdb->get_col(
 			'SELECT DISTINCT a.iata FROM ' . ATC_Schema::table( 'services' ) . ' s
 			JOIN ' . ATC_Schema::table( 'airports' ) . ' a ON a.id = s.airport_id AND a.iata IS NOT NULL
-			JOIN ' . ATC_Schema::table( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live'
-			JOIN " . ATC_Schema::table( 'prices' ) . " x ON x.service_id = s.id AND x.valid_from IS NULL AND x.retail_cents > 0
-			WHERE s.status = 'live' AND s.party_id <> " . (int) ATC_Estimates::party_id()
-		) ) ); // phpcs:ignore
+			JOIN ' . ATC_Schema::table( 'parties' ) . ' p ON p.id = s.party_id
+			JOIN ' . ATC_Schema::table( 'prices' ) . " x ON x.service_id = s.id AND x.valid_from IS NULL AND x.retail_cents > 0
+			WHERE s.status = 'live' AND ( p.status = 'live' OR s.party_id = " . (int) ATC_Estimates::party_id() . ' )'
+		) ) ); // phpcs:ignore — estimated prices count: the page shows a bookable price
 		$paths = array();
 		foreach ( array_keys( self::LANGS ) as $l ) {
 			foreach ( self::slugs( $l ) as $en ) {
@@ -349,7 +350,9 @@ final class ATC_I18n {
 			if ( 'atc_airport' === $type && ! preg_match( '/^[A-Z]{3}$/', $iata ) ) {
 				$iata = strtoupper( (string) get_post_field( 'post_name', $id ) );
 			}
-			if ( 'atc_booking' === $type || 'atc_airport' === $type ) {
+			if ( 'atc_booking' === $type && ! preg_match( '/^[A-Z]{3}$/', $iata ) ) {
+				$out[ $path ] = true; // hub page of a city with several airports (London, Paris…)
+			} elseif ( 'atc_booking' === $type || 'atc_airport' === $type ) {
 				$out[ $path ] = isset( $live[ $iata ] );
 			} elseif ( 'atc_route' === $type || 'atc_airline' === $type || 'post' === $type ) {
 				$out[ $path ] = false;
