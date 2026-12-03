@@ -336,7 +336,7 @@ final class ATC_I18n_Auto {
 			}
 			foreach ( $group as $i => $r ) {
 				$x         = $res[ $i ] ?? null;
-				$out[ $i ] = ( is_object( $x ) && isset( $x->status_code ) ) ? array( (int) $x->status_code, (string) $x->body ) : array( 0, '' );
+				$out[ $i ] = ( is_object( $x ) && isset( $x->status_code ) ) ? array( (int) $x->status_code, (string) $x->body ) : array( 0, $x instanceof \Throwable ? '{"error":{"message":' . wp_json_encode( $x->getMessage() ) . '}}' : '' );
 			}
 		}
 		return $out;
