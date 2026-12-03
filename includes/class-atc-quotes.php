@@ -545,14 +545,28 @@ class ATC_Quotes {
 		if ( ! $q ) {
 			return self::err( 'Request not found.', 404 );
 		}
+		$in = self::body( $r );
 		if ( ! empty( $q['snap']['booking'] ) ) {
-			return self::err( 'This request already has booking ' . $q['snap']['booking'] . '.', 409 );
+			// Already booked: give the same payment link again, and email it only when asked ("send": true).
+			$num = (string) $q['snap']['booking'];
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . ATC_Schema::table( 'bookings' ) . ' WHERE number = %s', $num ), ARRAY_A ); // phpcs:ignore
+			if ( ! $row ) {
+				return self::err( 'Booking ' . $num . ' is gone.', 404 );
+			}
+			$row['snap'] = json_decode( (string) $row['snapshot'], true ) ?: array();
+			$link        = add_query_arg( array( 'b' => $num, 'k' => ATC_Checkout::key_of( $row ) ), home_url( '/checkout/' ) );
+			$price       = round( (int) $row['total_cents'] / 100, 2 );
+			$vname       = (string) ( $row['snap']['vehicle'] ?? '' );
+			$sent        = false;
+			if ( ! empty( $in['send'] ) && 'held' === $row['status'] ) {
+				$sent = self::mail_book_link( $q, $num, $vname, $price, $link );
+			}
+			return rest_ensure_response( array( 'booking' => $num, 'status' => $row['status'], 'link' => $link, 'emailed' => $sent, 'price' => $price, 'company_gets' => (float) ( $q['snap']['booked']['amount'] ?? 0 ), 'vehicle' => $vname, 'existing' => true ) );
 		}
 		$airport = $q['airport_id'] ? ATC_Catalog::airport( (int) $q['airport_id'] ) : null;
 		if ( ! $airport || empty( $airport['iata'] ) ) {
 			return self::err( 'This request has no airport in our list: add the airport first (Coverage).' );
 		}
-		$in    = self::body( $r );
 		$offer = null;
 		if ( ! empty( $in['offer'] ) ) {
 			$offer = $q['snap']['offers'][ strtolower( (string) $in['offer'] ) ] ?? null;
@@ -573,7 +587,7 @@ class ATC_Quotes {
 		$types = ATC_Catalog::vehicle_types();
 		$vt    = 0;
 		foreach ( $types as $t ) {
-			if ( '' !== $vehicle && ( false !== stripos( $vehicle, (string) $t['name'] ) || false !== stripos( (string) $t['name'], $vehicle ) ) ) {
+			if ( '' !== $vehicle && (int) $t['max_passengers'] >= $pax && ( false !== stripos( $vehicle, (string) $t['name'] ) || false !== stripos( (string) $t['name'], $vehicle ) ) ) {
 				$vt = (int) $t['id'];
 				break;
 			}
@@ -706,14 +720,21 @@ class ATC_Quotes {
 
 		$sent = false;
 		if ( ! isset( $in['send'] ) || ! empty( $in['send'] ) ) {
-			$body = ATC_Mail::p( 'Hi ' . self::nt( $parts[0] ?? $q['name'] ) . ', your private transfer is ready to book.' )
-				. ATC_Mail::table( array_merge( self::trip_rows( $q, true ), array( array( 'Vehicle', self::nt( $fixed_offer['name'] ) ), array( 'Price', 'USD ' . number_format( $price, 2 ) . ' in total, for the vehicle' . ( $q['return_date'] ? ', both ways' : '' ) ) ) ) )
-				. ATC_Mail::p( 'Check your flight details, then pay securely by card. Your booking is confirmed as soon as the payment goes through, and you get your driver’s meeting point by email.' )
-				. ATC_Mail::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
-			$sent = ATC_Mail::send( (string) $q['email'], 'Book your transfer: ' . $q['airport_label'] . ' (' . $num . ')', ATC_Mail::wrap( 'Your transfer is ready to book', $body, 'Check details and pay', $link ), array( 'kind' => 'quote_book', 'lang' => (string) ( $q['snap']['lang'] ?? '' ), 'keep' => array( $q['number'], $num, $q['airport_label'] ) ) );
-			ATC_Bookings::add_note( $num, $sent ? 'Payment link emailed to ' . $q['email'] . '.' : 'The payment link email could not be sent.' );
+			$sent = self::mail_book_link( $q, $num, $fixed_offer['name'], $price, $link );
 		}
 		return rest_ensure_response( array( 'booking' => $num, 'link' => $link, 'emailed' => $sent, 'price' => $price, 'company_gets' => $amount, 'vehicle' => $fixed_offer['name'] ) );
+	}
+
+	/** Emails the traveler the payment link of a booking made from their request (signed Cristian Flores). */
+	private static function mail_book_link( array $q, string $num, string $vehicle, float $price, string $link ): bool {
+		$parts = preg_split( '/\s+/', trim( (string) $q['name'] ), 2 );
+		$body  = ATC_Mail::p( 'Hi ' . self::nt( $parts[0] ?? $q['name'] ) . ', your private transfer is ready to book.' )
+			. ATC_Mail::table( array_merge( self::trip_rows( $q, true ), array( array( 'Vehicle', self::nt( $vehicle ) ), array( 'Price', 'USD ' . number_format( $price, 2 ) . ' in total, for the vehicle' . ( $q['return_date'] ? ', both ways' : '' ) ) ) ) )
+			. ATC_Mail::p( 'Check your flight details, then pay securely by card. Your booking is confirmed as soon as the payment goes through, and you get your driver’s meeting point by email.' )
+			. ATC_Mail::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
+		$sent  = ATC_Mail::send( (string) $q['email'], 'Book your transfer: ' . $q['airport_label'] . ' (' . $num . ')', ATC_Mail::wrap( 'Your transfer is ready to book', $body, 'Check details and pay', $link ), array( 'kind' => 'quote_book', 'lang' => (string) ( $q['snap']['lang'] ?? '' ), 'keep' => array( $q['number'], $num, $q['airport_label'] ) ) );
+		ATC_Bookings::add_note( $num, $sent ? 'Payment link emailed to ' . $q['email'] . '.' : 'The payment link email could not be sent.' );
+		return (bool) $sent;
 	}
 
 	public static function rest_status( WP_REST_Request $r ) {
