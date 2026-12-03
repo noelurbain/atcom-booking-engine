@@ -108,12 +108,12 @@ final class ATC_Mail {
 	public static function provider_live( array $p ): void {
 		$pay  = empty( ATC_Partner::payout_summary( (int) $p['id'] )['set'] );
 		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : '' ) . $p['name'] . ' is now live: travelers can find and book you.' ) )
-			. self::p( '<strong>Please check the table below carefully.</strong> These are the prices, vehicles and waiting times travelers book you at, and what you get paid for each trip. Every booking made at these prices is a firm booking that you must honor. If anything is wrong, change it in the portal (Prices and Vehicles) before you get bookings, or reply to this email.', true )
+			. self::p( 'The table below shows the prices, vehicles and waiting times travelers book you at, and what you get paid for each trip. Bookings at these prices are firm. To change anything, use Prices and Vehicles in your portal before your first booking, or simply reply to this email.', true )
 			. self::price_sheet( (int) $p['id'] )
 			. self::p( 'Confirm each booking in the portal as soon as it arrives.' )
 			. ( $pay ? self::p( 'Add your payout details: we hold your payments until you do.' ) : '' )
 			. self::p( 'Upload your documents (permit and insurance) if you have not yet.' );
-		self::send( self::provider_to( $p ), 'You are live on Airport Transportation: your prices', self::wrap( 'You are live', $body, 'Check my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_live' ) );
+		self::send( self::provider_to( $p ), 'You are live on Airport Transportation: your prices', self::wrap( 'You are live', $body, 'Open my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_live' ) );
 	}
 
 	/** The same table sent on its own (from Control, or after big price changes): "this is what travelers book you at". */
@@ -126,10 +126,10 @@ final class ATC_Mail {
 		if ( '' === $sheet ) {
 			return new WP_Error( 'atc_empty', 'This provider has no live prices.', array( 'status' => 409 ) );
 		}
-		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : 'Hello, ' ) . 'this is what travelers can book ' . $p['name'] . ' for on Airport Transportation today.' ) )
-			. self::p( '<strong>Please check it carefully.</strong> Every booking made at these prices is a firm booking that you must honor, so each price must be one you are happy to drive for. "You get" is what we pay you for the whole trip; the traveler pays the price on the left. If anything is wrong or out of date, change it in the portal now, or reply to this email and we will help.', true )
+		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : 'Hello, ' ) . 'here are the prices and vehicles travelers can book ' . $p['name'] . ' at on Airport Transportation today.' ) )
+			. self::p( 'Bookings at these prices are firm, so each one should be a price you are happy to drive for. "You get" is what we pay you for the whole trip; the traveler pays the price on the left. To change anything, open your portal or simply reply to this email and we will do it for you.', true )
 			. $sheet;
-		$sent = self::send( self::provider_to( $p ), 'Please check your prices: ' . $p['name'], self::wrap( 'Your prices and vehicles', $body, 'Check my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_price_sheet' ) );
+		$sent = self::send( self::provider_to( $p ), 'Your live prices on Airport Transportation', self::wrap( 'Your prices and vehicles', $body, 'Open my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_price_sheet' ) );
 		ATC_Install::log( 'party', $party_id, 'price_sheet_sent', array( 'sent' => (bool) $sent ) );
 		return array( 'sent' => (bool) $sent, 'to' => self::provider_to( $p ) );
 	}
@@ -227,7 +227,7 @@ final class ATC_Mail {
 			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EEEBE5"><tr><td align="center" style="padding:24px 12px">'
 			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:16px;overflow:hidden">'
 			. '<tr><td style="background:#15171C;padding:22px 28px;border-bottom:4px solid #FBA53E"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-			. '<td style="vertical-align:middle"><a href="' . esc_url( home_url( '/' ) ) . '" style="text-decoration:none"><img src="' . esc_url( $logo ) . '" width="160" height="53" alt="Airport Transportation" style="display:block;border:0;color:#FFFFFF;font-size:20px;font-weight:800"></a></td>'
+			. '<td style="vertical-align:middle"><img src="' . esc_url( $logo ) . '" width="160" height="53" alt="Airport Transportation" style="display:block;border:0;color:#FFFFFF;font-size:20px;font-weight:800"></td>'
 			. '<td align="right" style="vertical-align:middle;color:#B9B6AF;font-size:12px;line-height:1.5;letter-spacing:.03em">We take you to<br>your destination</td>'
 			. '</tr></table></td></tr>'
 			. '<tr><td style="padding:30px 28px">'
@@ -235,7 +235,7 @@ final class ATC_Mail {
 			. $body . $btn
 			. '</td></tr>'
 			. '<tr><td style="background:#15171C;padding:20px 28px">'
-			. '<p style="margin:0 0 6px;font-size:13px;font-weight:700;color:#E6E4DF">Airport Transportation · <a href="' . esc_url( home_url( '/' ) ) . '" style="color:#E6E4DF;text-decoration:none">' . $site . '</a></p>'
+			. '<p style="margin:0 0 6px;font-size:13px;font-weight:700;color:#E6E4DF">Airport Transportation · ' . $site . '</p>'
 			. '<p style="margin:0;font-size:12px;line-height:1.6;color:#8E8B85">We take you to your destination. Questions? Just reply to this email.</p>'
 			. '</td></tr>'
 			. '</table></td></tr></table></body></html>';

@@ -135,7 +135,7 @@ final class ATC_Quiet {
 		$body .= ATC_Mail::p( esc_html( $row['name'] ) . ' is live on Airport Transportation' . ( $where ? ' at ' . esc_html( $where ) : '' ) . ': travelers can book your prices on our site and through our affiliates.' );
 		$body .= ATC_Mail::p(
 			$row['signed_up']
-				? 'We haven’t seen you in your portal ' . ( $row['days'] ? 'for ' . (int) $row['days'] . ' days' : 'for a while' ) . '. Please sign in and check that your prices, zones and vehicles are still right, so every booking you get is one you want.'
+				? 'We haven’t seen you in your portal ' . ( $row['days'] ? 'for ' . (int) $row['days'] . ' days' : 'for a while' ) . '. When you have a minute, open your portal and make sure your prices, zones and vehicles are still right, so every booking you get is one you want.'
 				: 'You haven’t set up your portal password yet. Please do it now: in the portal you check your prices, zones and vehicles, confirm bookings and see your payouts.'
 		);
 		if ( '' !== $row['sole'] ) {
@@ -148,7 +148,7 @@ final class ATC_Quiet {
 		$body .= ATC_Mail::p( 'Noel<br>Airport Transportation' );
 		return array(
 			'to'      => (string) $row['email'],
-			'subject' => $row['rides'] ? 'Please confirm your upcoming rides · Airport Transportation' : 'Please check your prices on Airport Transportation',
+			'subject' => $row['rides'] ? 'Your upcoming rides on Airport Transportation' : 'Your portal on Airport Transportation',
 			'html'    => ATC_Mail::wrap( $row['rides'] ? 'Your upcoming rides' : 'Is everything still right?', $body, 'Open my portal', home_url( '/portal/' ) ),
 		);
 	}
