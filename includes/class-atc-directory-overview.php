@@ -35,7 +35,7 @@ final class ATC_Directory_Overview {
 		}
 		// Bookings per provider: confirmed or completed bookings with at least one leg of theirs.
 		$books = array();
-		foreach ( (array) $wpdb->get_results( 'SELECT l.party_id, COUNT(DISTINCT b.id) n, SUM(b.status = \'completed\') done, MAX(b.created_at) last FROM ' . self::t( 'booking_legs' ) . ' l JOIN ' . self::t( 'bookings' ) . " b ON b.id = l.booking_id WHERE b.status IN ('confirmed','completed') AND l.party_id IS NOT NULL GROUP BY l.party_id", ARRAY_A ) as $r ) { // phpcs:ignore
+		foreach ( (array) $wpdb->get_results( 'SELECT l.party_id, COUNT(DISTINCT b.id) n, COUNT(DISTINCT CASE WHEN b.status = \'completed\' THEN b.id END) done, MAX(b.created_at) last FROM ' . self::t( 'booking_legs' ) . ' l JOIN ' . self::t( 'bookings' ) . " b ON b.id = l.booking_id WHERE b.status IN ('confirmed','completed') AND l.party_id IS NOT NULL GROUP BY l.party_id", ARRAY_A ) as $r ) { // phpcs:ignore
 			$books[ (int) $r['party_id'] ] = array( 'n' => (int) $r['n'], 'done' => (int) $r['done'], 'last' => substr( (string) $r['last'], 0, 10 ) );
 		}
 		// Airport labels.
@@ -74,7 +74,6 @@ final class ATC_Directory_Overview {
 					'online'   => 'publish' === $p['post_status'] && ! get_post_meta( $pid, ATC_Directory::HIDDEN, true ),
 					'location' => (string) ( $m['location'] ?? '' ),
 					'added'    => substr( (string) $p['post_date'], 0, 10 ),
-					'source'   => (string) get_post_meta( $pid, '_atc_src', true ),
 					'email'    => (string) ( $pr['email'] ?? ( $contact['email'] ?? '' ) ),
 					'phone'    => (string) ( $contact['phone'] ?? ( $m['phone'] ?? '' ) ),
 					'invited'  => substr( (string) get_post_meta( $pid, ATC_Directory::CLAIM_INVITED, true ), 0, 10 ),
@@ -106,7 +105,6 @@ final class ATC_Directory_Overview {
 					'online'   => false,
 					'location' => '',
 					'added'    => substr( (string) $pr['created_at'], 0, 10 ),
-					'source'   => 'signup',
 					'email'    => (string) $pr['email'],
 					'phone'    => '',
 					'invited'  => '',
