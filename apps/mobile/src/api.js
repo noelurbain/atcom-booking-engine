@@ -8,12 +8,20 @@ export const BASE =
 
 const KEY = 'atc_api_key';
 const LINK = 'atc_traveler_token';
+const ROLE = 'atc_role';
 
 export async function getKey() {
   try { return await SecureStore.getItemAsync(KEY); } catch (e) { return null; }
 }
 export async function setKey(k) {
   try { k ? await SecureStore.setItemAsync(KEY, k) : await SecureStore.deleteItemAsync(KEY); } catch (e) {}
+}
+// company | driver: who the saved key belongs to (also checked with GET /me at start).
+export async function getRole() {
+  try { return await SecureStore.getItemAsync(ROLE); } catch (e) { return null; }
+}
+export async function setRole(r) {
+  try { r ? await SecureStore.setItemAsync(ROLE, r) : await SecureStore.deleteItemAsync(ROLE); } catch (e) {}
 }
 export async function getTravelerToken() {
   try { return await SecureStore.getItemAsync(LINK); } catch (e) { return null; }
@@ -44,4 +52,13 @@ export async function call(method, path, body, opts = {}) {
 export function tokenFromLink(text) {
   const m = String(text || '').match(/[?&]t=([A-Za-z0-9_-]+)/);
   return m ? m[1] : '';
+}
+
+// Driver invitation: "https://airporttransportation.com/driver-app/?c=…", "airporttransportation://driver?c=…"
+// or the 32-character code itself → the code.
+export function driverCodeFromLink(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/[?&]c=([A-Za-z0-9]{32})\b/);
+  if (m) return m[1];
+  return /^[A-Za-z0-9]{32}$/.test(t) ? t : '';
 }

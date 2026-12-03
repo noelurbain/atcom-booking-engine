@@ -6,7 +6,8 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as ExpoLinking from 'expo-linking';
-import { call, getKey, setKey, getTravelerToken, setTravelerToken, tokenFromLink } from './api';
+import { call, getKey, setKey, getRole, setRole, getTravelerToken, setTravelerToken, tokenFromLink, driverCodeFromLink } from './api';
+import { registerForPush, unregisterPush, listenForTaps } from './push';
 
 const LIGHT = { bg: '#F6F4F0', card: '#FFFFFF', ink: '#15171C', muted: '#6D6D71', line: '#E3DFD8', accent: '#FBA53E', good: '#1E6B3A', warn: '#9A5605', bad: '#B3261E' };
 const DARK = { bg: '#121316', card: '#1C1E22', ink: '#F2F0EC', muted: '#A3A19C', line: '#2C2F35', accent: '#FBA53E', good: '#7BD39A', warn: '#F2B36B', bad: '#F2867E' };
@@ -47,13 +48,18 @@ function Start({ go }) {
         <Text style={[s.p, { color: c.muted }]}>Confirm rides, assign drivers and close rides from your phone.</Text>
         <Button title="Sign in" kind="plain" onPress={() => go('login')} />
       </View>
+      <View style={[s.card, { backgroundColor: c.card, borderColor: c.line }]}>
+        <Text style={[s.h2, { color: c.ink }]}>I'm a driver</Text>
+        <Text style={[s.p, { color: c.muted }]}>Your company invites you by email. Open the link on this phone, or paste it here.</Text>
+        <Button title="Driver sign-in" kind="plain" onPress={() => go('driverlink')} />
+      </View>
     </ScrollView>
   );
 }
 
 /* ---------- Traveler ---------- */
 
-function Traveler({ back, initialToken }) {
+function Traveler({ back, initialToken, focus }) {
   const c = useTheme();
   const [email, setEmail] = useState('');
   const [link, setLink] = useState('');
@@ -68,6 +74,7 @@ function Traveler({ back, initialToken }) {
     try {
       const d = await call('GET', '/traveler/bookings?t=' + encodeURIComponent(t), undefined, { anonymous: true });
       setData(d); setToken(t); await setTravelerToken(t);
+      registerForPush({ t });
     } catch (e) {
       setErr(e.message); setData(null); await setTravelerToken(null); setToken(null);
     }
@@ -85,7 +92,7 @@ function Traveler({ back, initialToken }) {
     return (
       <FlatList
         contentContainerStyle={s.pad}
-        data={data.bookings}
+        data={focus ? [...data.bookings].sort((a, b) => (b.number === focus) - (a.number === focus)) : data.bookings}
         keyExtractor={(b) => b.number}
         refreshControl={<RefreshControl refreshing={busy} onRefresh={() => load(token)} />}
         ListHeaderComponent={
@@ -96,7 +103,7 @@ function Traveler({ back, initialToken }) {
         }
         ListEmptyComponent={<Text style={[s.p, { color: c.muted }]}>No bookings with this email yet.</Text>}
         renderItem={({ item: b }) => (
-          <Pressable onPress={() => Linking.openURL(b.url)} style={[s.card, { backgroundColor: c.card, borderColor: c.line }]}>
+          <Pressable onPress={() => Linking.openURL(b.url)} style={[s.card, { backgroundColor: c.card, borderColor: b.number === focus ? c.accent : c.line }]}>
             <Text style={[s.h2, { color: c.ink }]}>{b.route}</Text>
             <Text style={[s.p, { color: c.muted }]}>{b.when} · {b.vehicle}</Text>
             <View style={s.row}>
@@ -106,7 +113,7 @@ function Traveler({ back, initialToken }) {
             <Text style={[s.link, { color: c.accent }]}>Open booking ›</Text>
           </Pressable>
         )}
-        ListFooterComponent={<View style={{ marginTop: 16 }}><Button title="Sign out" kind="plain" onPress={async () => { await setTravelerToken(null); setData(null); setToken(null); back(); }} /></View>}
+        ListFooterComponent={<View style={{ marginTop: 16 }}><Button title="Sign out" kind="plain" onPress={async () => { await unregisterPush(); await setTravelerToken(null); setData(null); setToken(null); back(); }} /></View>}
       />
     );
   }
@@ -151,7 +158,8 @@ function Login({ back, done }) {
         setBusy(true); setErr('');
         try {
           const r = await call('POST', '/auth/login', { email, password: pw, device: Platform.OS }, { anonymous: true });
-          await setKey(r.key);
+          await setKey(r.key); await setRole('company');
+          registerForPush();
           done();
         } catch (e) { setErr(e.message); }
         setBusy(false);
@@ -165,7 +173,13 @@ function Login({ back, done }) {
 
 const FILTERS = [['action', 'To confirm'], ['next', 'Next 24 h'], ['upcoming', 'Upcoming'], ['past', 'Past']];
 
-function Company({ signOut }) {
+async function signOutKey() {
+  await unregisterPush();
+  try { await call('POST', '/auth/logout'); } catch (e) {}
+  await setKey(null); await setRole(null);
+}
+
+function Company({ signOut, target, clearTarget }) {
   const c = useTheme();
   const [me, setMe] = useState(null);
   const [filter, setFilter] = useState('next');
@@ -183,7 +197,7 @@ function Company({ signOut }) {
       setList(r.rows);
       const n = {}; (r.filters || []).forEach((x) => { n[x.key] = x.count; }); setCounts(n);
     } catch (e) {
-      if (e.status === 401 || e.status === 403) { await setKey(null); signOut(); return; }
+      if (e.status === 401 || e.status === 403) { await unregisterPush(); await setKey(null); await setRole(null); signOut(); return; }
       Alert.alert('Could not load rides', e.message);
     }
     setBusy(false);
@@ -200,6 +214,15 @@ function Company({ signOut }) {
   }, []);
   useEffect(() => { load(filter); }, [filter, load]);
 
+  // A tapped notification about a booking: open its ride.
+  useEffect(() => {
+    if (!target || target.kind !== 'company' || !target.number) return;
+    clearTarget();
+    call('GET', '/bookings/' + encodeURIComponent(target.number))
+      .then((d) => { const rides = d.rides || []; const r = rides.find((x) => x.leg === Number(target.leg)) || rides[0]; if (r) setOpen(r); })
+      .catch(() => {});
+  }, [target, clearTarget]);
+
   async function act(ride, action, body, ok) {
     try { await call('POST', '/rides/' + ride.leg + '/' + action, body || {}); setOpen(null); load(filter); if (ok) Alert.alert(ok); }
     catch (e) { Alert.alert('Not done', e.message); }
@@ -209,7 +232,7 @@ function Company({ signOut }) {
     <View style={{ flex: 1 }}>
       <View style={[s.top, { borderColor: c.line }]}>
         <Text style={[s.h2, { color: c.ink, flex: 1 }]} numberOfLines={1}>{me && me.company ? me.company.name : 'Your rides'}</Text>
-        <Pressable onPress={async () => { try { await call('POST', '/auth/logout'); } catch (e) {} await setKey(null); signOut(); }}><Text style={[s.link, { color: c.muted }]}>Sign out</Text></Pressable>
+        <Pressable onPress={async () => { await signOutKey(); signOut(); }}><Text style={[s.link, { color: c.muted }]}>Sign out</Text></Pressable>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}>
         {FILTERS.map(([k, label]) => (
@@ -276,28 +299,236 @@ function CodeBox({ onDone }) {
   );
 }
 
+/* ---------- Driver sign-in (the link from the invitation email) ---------- */
+
+function DriverLink({ back, done, initialCode }) {
+  const c = useTheme();
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const signIn = useCallback(async (code) => {
+    setBusy(true); setErr('');
+    try {
+      const r = await call('POST', '/auth/driver-link', { code, device: Platform.OS }, { anonymous: true });
+      await setKey(r.key); await setRole('driver');
+      registerForPush();
+      done();
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }, [done]);
+
+  useEffect(() => { if (initialCode) signIn(initialCode); }, [initialCode, signIn]);
+
+  return (
+    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+      <Pressable onPress={back}><Text style={[s.link, { color: c.muted }]}>‹ Back</Text></Pressable>
+      <Text style={[s.h1, { color: c.ink }]}>Driver sign-in</Text>
+      <Text style={[s.p, { color: c.muted }]}>Your company sends you an email with a sign-in link. Open it on this phone, or paste the link or the code here. Each link works once.</Text>
+      <Field value={link} onChangeText={setLink} placeholder="https://airporttransportation.com/driver-app/?c=…" autoCapitalize="none" autoCorrect={false} />
+      <Button title={busy ? 'Signing in…' : 'Sign in'} disabled={busy || !driverCodeFromLink(link)} onPress={() => signIn(driverCodeFromLink(link))} />
+      {busy ? <ActivityIndicator style={{ marginTop: 16 }} /> : null}
+      {err ? <Text style={[s.p, { color: c.bad }]}>{err}</Text> : null}
+    </ScrollView>
+  );
+}
+
+/* ---------- Driver home: my rides ---------- */
+
+const DRIVER_FILTERS = [['today', 'Today'], ['upcoming', 'Upcoming'], ['past', 'Past']];
+
+function Driver({ signOut, target, clearTarget }) {
+  const c = useTheme();
+  const [me, setMe] = useState(null);
+  const [filter, setFilter] = useState('today');
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(null);
+
+  const load = useCallback(async (f) => {
+    setBusy(true);
+    try {
+      const r = await call('GET', '/driver/rides?filter=' + f);
+      setList(r.rows);
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { await unregisterPush(); await setKey(null); await setRole(null); signOut(); return; }
+      Alert.alert('Could not load rides', e.message);
+    }
+    setBusy(false);
+  }, [signOut]);
+
+  const openRide = useCallback(async (leg) => {
+    try { setOpen(await call('GET', '/driver/rides/' + leg)); } catch (e) { Alert.alert('Ride', e.message); }
+  }, []);
+
+  useEffect(() => { call('GET', '/me').then(setMe).catch(() => {}); }, []);
+  useEffect(() => { load(filter); }, [filter, load]);
+  useEffect(() => {
+    if (!target || target.kind !== 'driver_ride' || !target.leg) return;
+    clearTarget();
+    openRide(target.leg);
+  }, [target, clearTarget, openRide]);
+
+  async function act(action, body, ok) {
+    try {
+      const r = await call('POST', '/driver/rides/' + open.leg + '/' + action, body || {});
+      setOpen(r); load(filter);
+      if (ok) Alert.alert(ok);
+    } catch (e) { Alert.alert('Not done', e.message); }
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={[s.top, { borderColor: c.line }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.h2, { color: c.ink }]} numberOfLines={1}>{me && me.driver ? me.driver.name : 'My rides'}</Text>
+          {me && me.company ? <Text style={[s.small, { color: c.muted, marginTop: 0 }]} numberOfLines={1}>{me.company.name}</Text> : null}
+        </View>
+        <Pressable onPress={async () => { await signOutKey(); signOut(); }}><Text style={[s.link, { color: c.muted }]}>Sign out</Text></Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}>
+        {DRIVER_FILTERS.map(([k, label]) => (
+          <Pressable key={k} onPress={() => setFilter(k)} style={[s.chip, { borderColor: filter === k ? c.accent : c.line, backgroundColor: filter === k ? c.accent : c.card }]}>
+            <Text style={{ color: filter === k ? '#15171C' : c.ink, fontWeight: '700' }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <FlatList
+        data={list || []}
+        keyExtractor={(r) => String(r.leg)}
+        contentContainerStyle={{ padding: 16, paddingTop: 4 }}
+        refreshControl={<RefreshControl refreshing={busy} onRefresh={() => load(filter)} />}
+        ListEmptyComponent={list ? <Text style={[s.p, { color: c.muted }]}>No rides here.</Text> : <ActivityIndicator />}
+        renderItem={({ item: r }) => (
+          <Pressable onPress={() => openRide(r.leg)} style={[s.card, { backgroundColor: c.card, borderColor: r.state ? c.accent : c.line }]}>
+            <View style={s.row}>
+              <Text style={[s.time, { color: c.ink }]}>{r.day} · {r.time}</Text>
+              <Text style={[s.tag, { color: r.open ? c.warn : c.good }]}>{r.status}</Text>
+            </View>
+            <Text style={[s.p, { color: c.ink }]}>{r.from} → {r.to}</Text>
+            <Text style={[s.small, { color: c.muted }]}>{r.direction}{r.flight ? ' · ' + r.flight : ''} · {r.traveler} · {r.pax} pax · {r.bags} bags</Text>
+          </Pressable>
+        )}
+      />
+      <Modal visible={!!open} animationType="slide" onRequestClose={() => setOpen(null)} presentationStyle="pageSheet">
+        {open ? <DriverRide ride={open} close={() => setOpen(null)} act={act} /> : null}
+      </Modal>
+    </View>
+  );
+}
+
+function Fact({ label, value }) {
+  const c = useTheme();
+  if (!value) return null;
+  return (
+    <View style={{ marginTop: 10 }}>
+      <Text style={[s.label, { color: c.muted, marginTop: 0, marginBottom: 2 }]}>{label}</Text>
+      <Text style={[s.p, { color: c.ink, marginVertical: 0 }]}>{value}</Text>
+    </View>
+  );
+}
+
+function DriverRide({ ride: r, close, act }) {
+  const c = useTheme();
+  const [note, setNote] = useState('');
+  const digits = String(r.phone || '').replace(/[^0-9]/g, '');
+  const pax = r.adults + (r.adults === 1 ? ' adult' : ' adults') + (r.children ? ', ' + r.children + (r.children === 1 ? ' child' : ' children') : '');
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
+      <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+        <Pressable onPress={close}><Text style={[s.link, { color: c.muted }]}>Close</Text></Pressable>
+        <Text style={[s.h1, { color: c.ink }]}>{r.day} · {r.time}</Text>
+        <Text style={[s.tag, { color: r.open ? c.warn : c.good }]}>{r.status} · {r.number}</Text>
+        <Fact label={r.direction === 'Arrival' ? 'Flight (lands)' : 'Flight (departs)'} value={[r.flight, r.flight_time].filter(Boolean).join(' · ')} />
+        <Fact label="Pickup" value={r.from} />
+        <Fact label="Drop-off" value={r.to} />
+        <Fact label="Passengers" value={pax} />
+        <Fact label="Luggage" value={r.bags + ' suitcases, ' + r.carry_ons + ' carry-ons'} />
+        <Fact label="Vehicle" value={[r.vehicle, r.unit].filter(Boolean).join(' · ')} />
+        <Fact label="Traveler" value={r.traveler + (r.phone ? ' · ' + r.phone : '')} />
+        {digits ? (
+          <View style={s.wrap}>
+            <Button kind="plain" title="Call" onPress={() => Linking.openURL('tel:+' + digits)} />
+            {r.whatsapp ? <Button kind="plain" title="WhatsApp" onPress={() => Linking.openURL('https://wa.me/' + digits)} /> : null}
+          </View>
+        ) : null}
+        <Fact label="Hotel booking under" value={r.hotel} />
+        <Fact label="Note from the traveler" value={r.notes} />
+        <Fact label="Extras to bring" value={(r.extras || []).join(', ')} />
+        {(r.meeting || []).length ? <Text style={[s.label, { color: c.muted }]}>Meeting point</Text> : null}
+        {(r.meeting || []).map((set, i) => (
+          <View key={i} style={[s.card, { backgroundColor: c.card, borderColor: c.line, marginTop: 6 }]}>
+            {set.terminal ? <Text style={[s.h2, { color: c.warn }]}>{set.terminal}</Text> : null}
+            {set.steps.map((st, j) => (
+              <Text key={j} style={[s.small, { color: c.ink }]}>{j + 1}. <Text style={{ fontWeight: '800' }}>{st.title}</Text>{st.text ? ' · ' + st.text : ''}</Text>
+            ))}
+          </View>
+        ))}
+        {r.open && r.can_move ? (
+          <View style={s.wrap}>
+            {r.state !== 'on_way' && r.state !== 'arrived' ? <Button title="On my way" onPress={() => act('on-my-way', {}, 'The traveler is told you are on the way.')} /> : null}
+            {r.state !== 'arrived' ? <Button title="I'm here" kind="plain" onPress={() => act('arrived', {}, 'The traveler is told you are here.')} /> : null}
+          </View>
+        ) : null}
+        {r.open && !r.can_move ? <Text style={[s.small, { color: c.muted }]}>“On my way” and the service code open 12 hours before pickup.</Text> : null}
+        {r.can_code ? <CodeBox onDone={(code) => act('complete', { code }, 'Ride completed.')} /> : null}
+        {r.can_code ? <Text style={[s.small, { color: c.muted }]}>{r.tries} tries left.</Text> : null}
+        {r.can_noshow ? (
+          <View style={{ marginTop: 16 }}>
+            <Text style={[s.label, { color: c.muted }]}>Traveler didn't show up</Text>
+            <Field value={note} onChangeText={setNote} placeholder="How long you waited, where, and whether you reached the traveler" multiline style={{ minHeight: 80, textAlignVertical: 'top' }} />
+            <Button title="Report no-show" kind="danger" disabled={note.trim().length < 10} onPress={() => Alert.alert('No-show', 'Report that the traveler did not show up?', [{ text: 'Cancel' }, { text: 'Report', style: 'destructive', onPress: () => act('no-show', { note: note.trim() }, 'Reported. Our team checks it with the traveler.') }])} />
+          </View>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
 /* ---------- App ---------- */
 
 export default function App() {
   const c = useTheme();
   const [screen, setScreen] = useState('loading');
   const [linkToken, setLinkToken] = useState(null);
+  const [driverCode, setDriverCode] = useState(null);
+  const [target, setTarget] = useState(null); // what a tapped notification is about
+  const clearTarget = useCallback(() => setTarget(null), []);
+
+  // Signed in with a key: GET /me says whether it is a company or a driver.
+  const routeKey = useCallback(async () => {
+    try {
+      const me = await call('GET', '/me');
+      const role = me.role === 'driver' ? 'driver' : 'company';
+      await setRole(role);
+      setScreen(role);
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { await setKey(null); await setRole(null); setScreen('start'); return; }
+      setScreen((await getRole()) === 'driver' ? 'driver' : 'company'); // offline: last known role
+    }
+  }, []);
 
   useEffect(() => {
-    (async () => {
-      const url = await ExpoLinking.getInitialURL();
+    function fromUrl(url) {
+      const code = /driver/.test(String(url || '')) ? driverCodeFromLink(url) : '';
+      if (code) { setDriverCode(code); setScreen('driverlink'); return true; }
       const t = tokenFromLink(url);
-      if (t) { setLinkToken(t); setScreen('traveler'); return; }
-      if (await getKey()) { setScreen('company'); return; }
+      if (t) { setLinkToken(t); setScreen('traveler'); return true; }
+      return false;
+    }
+    (async () => {
+      if (fromUrl(await ExpoLinking.getInitialURL())) return;
+      if (await getKey()) { routeKey(); return; }
       if (await getTravelerToken()) { setScreen('traveler'); return; }
       setScreen('start');
     })();
-    const sub = ExpoLinking.addEventListener('url', ({ url }) => {
-      const t = tokenFromLink(url);
-      if (t) { setLinkToken(t); setScreen('traveler'); }
+    const sub = ExpoLinking.addEventListener('url', ({ url }) => fromUrl(url));
+    const stop = listenForTaps((d) => {
+      setTarget(d);
+      if (d.kind === 'booking') setScreen('traveler');
     });
-    return () => sub.remove();
-  }, []);
+    return () => { sub.remove(); stop(); };
+  }, [routeKey]);
 
   return (
     <SafeAreaProvider>
@@ -305,9 +536,11 @@ export default function App() {
         <StatusBar style="auto" />
         {screen === 'loading' ? <ActivityIndicator style={{ marginTop: 80 }} /> : null}
         {screen === 'start' ? <Start go={setScreen} /> : null}
-        {screen === 'traveler' ? <Traveler back={() => setScreen('start')} initialToken={linkToken} /> : null}
+        {screen === 'traveler' ? <Traveler back={() => setScreen('start')} initialToken={linkToken} focus={target && target.kind === 'booking' ? target.number : null} /> : null}
         {screen === 'login' ? <Login back={() => setScreen('start')} done={() => setScreen('company')} /> : null}
-        {screen === 'company' ? <Company signOut={() => setScreen('start')} /> : null}
+        {screen === 'driverlink' ? <DriverLink back={() => { setDriverCode(null); setScreen('start'); }} done={() => { setDriverCode(null); setScreen('driver'); }} initialCode={driverCode} /> : null}
+        {screen === 'company' ? <Company signOut={() => setScreen('start')} target={target} clearTarget={clearTarget} /> : null}
+        {screen === 'driver' ? <Driver signOut={() => setScreen('start')} target={target} clearTarget={clearTarget} /> : null}
       </SafeAreaView>
     </SafeAreaProvider>
   );
