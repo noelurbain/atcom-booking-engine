@@ -923,6 +923,32 @@ final class ATC_I18n_Auto {
 		);
 		register_rest_route(
 			'atc/v1',
+			'/control/i18n/worth',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				// Which translated pages Google may index (ATC_I18n::worth). ?fresh=1 rebuilds the list.
+				'callback'            => static function ( WP_REST_Request $r ) {
+					if ( ! empty( $r['fresh'] ) ) {
+						delete_transient( 'atc_i18n_worth' );
+					}
+					$map = ATC_I18n::worth_map();
+					$yes = array_keys( array_filter( $map ) );
+					$no  = array_keys( array_filter( $map, static fn( $v ) => ! $v ) );
+					$out = array( 'indexed' => count( $yes ), 'noindex' => count( $no ), 'sample_indexed' => array_slice( $yes, 0, 25 ), 'sample_noindex' => array_slice( $no, 0, 25 ), 'by_lang' => array() );
+					foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
+						$n = 0;
+						foreach ( ATC_I18n::slugs( $l ) as $en ) {
+							$n += ATC_I18n::worth( (string) $en ) ? 1 : 0;
+						}
+						$out['by_lang'][ $l ] = array( 'live' => count( ATC_I18n::slugs( $l ) ), 'in_google' => $n );
+					}
+					return $out;
+				},
+			)
+		);
+		register_rest_route(
+			'atc/v1',
 			'/control/i18n/auto/reslug',
 			array(
 				'methods'             => 'POST',

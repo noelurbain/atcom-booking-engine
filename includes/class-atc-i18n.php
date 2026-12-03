@@ -177,6 +177,9 @@ final class ATC_I18n {
 			if ( in_array( explode( '/', (string) $en )[0], self::ENGINE, true ) ) {
 				continue; // search, checkout, manage booking: not for Google
 			}
+			if ( ! self::worth( (string) $en ) ) {
+				continue; // thin in translation (routes, airlines, no live price): not for Google
+			}
 			$out[] = array( 'loc' => $base . '/' . $l . '/' . trailingslashit( $loc ) );
 		}
 		return $out;
@@ -289,11 +292,80 @@ final class ATC_I18n {
 		}
 	}
 
+	/**
+	 * Is the translated version of this English page worth showing to Google (Noel, 3 Dec 2026)?
+	 * Yes: home and site pages, booking pages and airport pages whose airport has a live price.
+	 * No: route and airline pages, and booking or airport pages with nothing bookable yet. They stay
+	 * open to travelers, only noindex, out of hreflang and out of the language sitemaps. A page turns
+	 * on by itself once a provider sells at its airport. The English pages are not affected.
+	 */
+	public static function worth( string $en_path ): bool {
+		$en_path = trim( $en_path, '/' );
+		if ( '' === $en_path ) {
+			return true;
+		}
+		$map = self::worth_map();
+		return $map[ $en_path ] ?? true; // pages that are not posts (hubs, lists): keep
+	}
+
+	/** English path => worth, for every page switched on in any language. Cached 30 minutes. */
+	public static function worth_map(): array {
+		static $memo = null;
+		if ( null !== $memo ) {
+			return $memo;
+		}
+		$hit = get_transient( 'atc_i18n_worth' );
+		if ( is_array( $hit ) ) {
+			return $memo = $hit;
+		}
+		global $wpdb;
+		$live = array_flip( array_map( 'strtoupper', (array) $wpdb->get_col(
+			'SELECT DISTINCT a.iata FROM ' . ATC_Schema::table( 'services' ) . ' s
+			JOIN ' . ATC_Schema::table( 'airports' ) . ' a ON a.id = s.airport_id AND a.iata IS NOT NULL
+			JOIN ' . ATC_Schema::table( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live'
+			JOIN " . ATC_Schema::table( 'prices' ) . " x ON x.service_id = s.id AND x.valid_from IS NULL AND x.retail_cents > 0
+			WHERE s.status = 'live' AND s.party_id <> " . (int) ATC_Estimates::party_id()
+		) ) ); // phpcs:ignore
+		$paths = array();
+		foreach ( array_keys( self::LANGS ) as $l ) {
+			foreach ( self::slugs( $l ) as $en ) {
+				$paths[ trim( (string) $en, '/' ) ] = true;
+			}
+		}
+		$out = array();
+		foreach ( array_keys( $paths ) as $path ) {
+			$id = url_to_postid( home_url( '/' . $path . '/' ) );
+			if ( ! $id ) {
+				$types = array( 'page', 'atc_booking', 'atc_route', 'atc_airport', 'atc_airline' );
+				$hit   = get_page_by_path( $path, OBJECT, $types ) ?: get_page_by_path( basename( $path ), OBJECT, $types );
+				$id    = $hit ? (int) $hit->ID : 0;
+			}
+			if ( ! $id ) {
+				continue;
+			}
+			$type = get_post_type( $id );
+			$m    = get_post_meta( $id, '_atc', true );
+			$iata = strtoupper( is_array( $m ) ? (string) ( $m['iata'] ?? '' ) : '' );
+			if ( 'atc_airport' === $type && ! preg_match( '/^[A-Z]{3}$/', $iata ) ) {
+				$iata = strtoupper( (string) get_post_field( 'post_name', $id ) );
+			}
+			if ( 'atc_booking' === $type || 'atc_airport' === $type ) {
+				$out[ $path ] = isset( $live[ $iata ] );
+			} elseif ( 'atc_route' === $type || 'atc_airline' === $type || 'post' === $type ) {
+				$out[ $path ] = false;
+			} else {
+				$out[ $path ] = true;
+			}
+		}
+		set_transient( 'atc_i18n_worth', $out, 30 * MINUTE_IN_SECONDS );
+		return $memo = $out;
+	}
+
 	public static function robots( $r ) {
 		if ( '' === self::$lang ) {
 			return $r;
 		}
-		if ( ! self::indexed( self::$lang ) || ! self::page_on() ) {
+		if ( ! self::indexed( self::$lang ) || ! self::page_on() || ! self::worth( trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' ) ) ) {
 			$r['noindex'] = true;
 			unset( $r['max-image-preview'] );
 		}
@@ -317,11 +389,11 @@ final class ATC_I18n {
 		$alt = array( 'en' => self::url_in( $en, '' ) );
 		foreach ( array_keys( self::LANGS ) as $l ) {
 			$path = trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' );
-			if ( ( self::indexed( $l ) || $l === self::$lang ) && ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) ) {
+			if ( ( self::indexed( $l ) || $l === self::$lang ) && ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) && ( $l === self::$lang || self::worth( $path ) ) ) {
 				$alt[ $l ] = self::url_in( $en, $l );
 			}
 		}
-		if ( count( $alt ) > 1 && ( '' === self::$lang || self::indexed( self::$lang ) ) ) {
+		if ( count( $alt ) > 1 && ( '' === self::$lang || ( self::indexed( self::$lang ) && self::worth( trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' ) ) ) ) ) {
 			foreach ( $alt as $l => $u ) {
 				echo '<link rel="alternate" hreflang="' . esc_attr( $l ) . '" href="' . esc_url( $u ) . "\">\n";
 			}
