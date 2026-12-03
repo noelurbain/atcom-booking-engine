@@ -205,6 +205,7 @@
     if (parts[0] === 'content') return viewContent();
     if (parts[0] === 'coverage') return viewCoverage();
     if (parts[0] === 'companies') return viewCompanies();
+    if (parts[0] === 'directory') return viewDirectory();
     if (parts[0] === 'extras') return viewExtrasCatalog();
     if (parts[0] === 'providers') return viewProviders();
     if (parts[0] === 'import') return viewImport();
@@ -3619,6 +3620,120 @@
       Object.keys(seen).sort(function (x, y) { return seen[x].localeCompare(seen[y]); }).forEach(function (k) { add(air, h('option', { value: k, text: seen[k] })); });
       draw();
     }).catch(function (e) { clear(list); add(list, h('p', { class: 'atc-muted', text: 'Could not load the companies.' })); fail(e); });
+  }
+
+  /* ---------- Directory: every listed company and where we are with it (Noel, 3 Dec 2026) ---------- */
+
+  function viewDirectory() {
+    clear(app);
+    var st = { f: 'all', q: '', a: '', c: '' };
+    try { st.f = localStorage.getItem('atc_dir_f') || 'all'; } catch (e) {}
+    var data = null;
+    var list = h('div', null, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var tiles = h('div', { class: 'ob-tiles dir-tiles' });
+    var pills = h('div', { class: 'pe-bar cov-pills' });
+    var q = h('input', { type: 'search', placeholder: 'Company, email, city or airport', class: 'cov-q', oninput: function () { st.q = q.value.trim().toLowerCase(); draw(); } });
+    var air = h('select', { 'aria-label': 'Airport', onchange: function () { st.a = air.value; draw(); } });
+    var ctry = h('select', { 'aria-label': 'Country', onchange: function () { st.c = ctry.value; draw(); } });
+    var stage = {
+      listed: ['Listed only', 'grey', 'In our directory, never contacted.'],
+      invited: ['Invited', 'blue', 'We emailed them to claim their profile; not signed up yet.'],
+      signed_up: ['Signed up', 'orange', 'Has a provider account but is not live yet (documents, prices or agreement missing).'],
+      live: ['Live, no prices', 'orange', 'Live provider without a single live price: travelers can’t book them yet.'],
+      selling: ['Selling', 'green', 'Live with prices: travelers can book them. No bookings yet.'],
+      working: ['Working with us', 'green', 'Has had confirmed or completed bookings.'],
+      paused: ['Paused', 'red', 'Provider paused or suspended.']
+    };
+    var bl = { found: ['Links to us', 'green'], missing: ['No link', 'red'], error: ['Site error', 'orange'], unchecked: ['Not checked', 'grey'], no_site: ['No website', 'grey'], no_profile: ['No profile', 'grey'] };
+    var filters = [
+      ['all', 'All', function () { return true; }],
+      ['not_signed', 'Not signed up', function (r) { return !r.party; }],
+      ['listed', 'Listed only', function (r) { return r.stage === 'listed'; }],
+      ['invited', 'Invited', function (r) { return r.stage === 'invited'; }],
+      ['signed', 'Signed up', function (r) { return !!r.party; }],
+      ['signed_up', 'Signed up, not live', function (r) { return r.stage === 'signed_up'; }],
+      ['live', 'Live, no prices', function (r) { return r.stage === 'live'; }],
+      ['selling', 'Selling', function (r) { return r.stage === 'selling' || r.stage === 'working'; }],
+      ['working', 'With bookings', function (r) { return r.stage === 'working'; }],
+      ['bl_found', 'Backlink', function (r) { return r.backlink === 'found'; }],
+      ['bl_missing', 'Signed up, no backlink', function (r) { return r.party && r.backlink !== 'found'; }],
+      ['claim', 'Claim waiting', function (r) { return r.claim > 0; }],
+      ['offline', 'Profile offline', function (r) { return r.id && !r.online; }]
+    ];
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Directory' }), h('p', { class: 'atc-muted', text: 'Every company listed in our directory and where we are with it: listed only, invited, signed up, live, selling, and the ones that already had bookings. Also shows whether their website links back to us. Booking platforms (price reference only) are not listed here.' }))),
+      tiles, h('div', { class: 'cov-tools' }, q, air, ctry, pills), list
+    ]);
+    function tile(n, label, f) {
+      return h('button', { type: 'button', class: 'ob-tile' + (st.f === f ? ' on' : ''), onclick: function () { setF(f); } }, h('strong', { text: String(n) }), h('span', { text: label }));
+    }
+    function setF(f) { st.f = f; try { localStorage.setItem('atc_dir_f', f); } catch (e) {} draw(); }
+    function shown() {
+      var f = (filters.filter(function (x) { return x[0] === st.f; })[0] || filters[0])[2];
+      return data.rows.filter(f).filter(function (r) {
+        if (st.a && !r.airports.some(function (a) { return String(a.id) === st.a; })) return false;
+        if (st.c && r.country !== st.c) return false;
+        if (!st.q) return true;
+        return (r.name + ' ' + r.email + ' ' + r.location + ' ' + r.airports.map(function (a) { return a.label; }).join(' ')).toLowerCase().indexOf(st.q) >= 0;
+      });
+    }
+    function draw() {
+      if (!data) return;
+      var R = data.rows;
+      function cnt(fn) { return R.filter(fn).length; }
+      clear(tiles);
+      add(tiles, [
+        tile(R.length, 'in the directory', 'all'),
+        tile(cnt(function (r) { return !r.party; }), 'not signed up', 'not_signed'),
+        tile(cnt(function (r) { return r.stage === 'invited'; }), 'invited', 'invited'),
+        tile(cnt(function (r) { return !!r.party; }), 'signed up', 'signed'),
+        tile(cnt(function (r) { return r.stage === 'selling' || r.stage === 'working'; }), 'selling', 'selling'),
+        tile(cnt(function (r) { return r.stage === 'working'; }), 'with bookings', 'working'),
+        tile(cnt(function (r) { return r.backlink === 'found'; }), 'link to us', 'bl_found')
+      ]);
+      clear(pills);
+      filters.forEach(function (x) {
+        add(pills, h('button', { type: 'button', class: 'pe-pill' + (st.f === x[0] ? ' on' : ''), 'aria-pressed': st.f === x[0] ? 'true' : 'false', text: x[1] + ' · ' + cnt(x[2]), onclick: function () { setF(x[0]); } }));
+      });
+      var rows = shown();
+      clear(list);
+      if (!rows.length) { add(list, h('p', { class: 'atc-muted', text: 'No company here.' })); return; }
+      var csv = h('button', { class: 'btn', type: 'button', text: 'Download CSV (' + rows.length + ')', onclick: function () {
+        var lines = [['Company', 'Stage', 'Airports', 'Country', 'Email', 'Invited', 'Signed up', 'Provider status', 'Live prices', 'Bookings', 'Completed', 'Last booking', 'Backlink', 'Profile']];
+        rows.forEach(function (r) { lines.push([r.name, (stage[r.stage] || [r.stage])[0], r.airports.map(function (a) { return a.label; }).join(' / '), r.country, r.email, r.invited, r.joined, r.p_status, r.prices, r.bookings, r.completed, r.last, (bl[r.backlink] || [r.backlink])[0], r.url]); });
+        var blob = new Blob([lines.map(function (l) { return l.map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(','); }).join('\n')], { type: 'text/csv' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'directory.csv'; a.click();
+      } });
+      var cap = rows.slice(0, 600);
+      add(list, [h('div', { class: 'atc-actions', style: 'margin:0 0 8px' }, csv, rows.length > cap.length ? h('span', { class: 'small atc-muted', text: 'Showing the first ' + cap.length + '; use the filters or the CSV for the rest.' }) : null),
+        h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, ['Company', 'Airports', 'Where we are', 'Live prices', 'Bookings', 'Backlink'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+          h('tbody', null, cap.map(function (r) {
+            var s = stage[r.stage] || [r.stage, 'grey', ''];
+            var b = bl[r.backlink] || [r.backlink, 'grey'];
+            return h('tr', null,
+              h('td', null,
+                r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener', text: r.name }) : h('strong', { text: r.name }),
+                h('div', { class: 'small atc-muted', text: [r.location, r.email, r.id && !r.online ? 'profile offline' : '', r.id ? '' : 'no directory profile'].filter(Boolean).join(' · ') }),
+                h('div', { class: 'small' }, r.party ? h('a', { href: C.base + 'providers/' + r.party + '/', 'data-go': 'providers/' + r.party, text: 'Provider page' }) : null, r.party && r.id ? ' · ' : null, r.id ? h('a', { href: r.edit, target: '_blank', rel: 'noopener', text: 'Edit profile' }) : null)),
+              h('td', { class: 'small' }, r.airports.length ? r.airports.slice(0, 4).map(function (a) { return h('div', { text: a.label }); }) : h('span', { class: 'atc-muted', text: '–' }), r.airports.length > 4 ? h('div', { class: 'atc-muted', text: '+' + (r.airports.length - 4) + ' more' }) : null),
+              h('td', null, h('span', { class: 'chip ' + s[1], title: s[2], text: s[0] }),
+                h('div', { class: 'small atc-muted', text: [r.invited ? 'invited ' + r.invited : '', r.joined ? 'signed up ' + r.joined : '', r.party && !r.agreement ? 'agreement not accepted' : '', r.claim ? 'claim waiting' : ''].filter(Boolean).join(' · ') })),
+              h('td', { text: r.prices ? String(r.prices) : '–' }),
+              h('td', null, r.bookings ? h('strong', { text: String(r.bookings) }) : h('span', { class: 'atc-muted', text: '–' }), r.bookings ? h('div', { class: 'small atc-muted', text: r.completed + ' completed · last ' + r.last }) : null),
+              h('td', null, h('span', { class: 'chip ' + b[1], text: b[0] }), r.bl_page && r.backlink === 'found' ? h('div', { class: 'small' }, h('a', { href: r.bl_page, target: '_blank', rel: 'noopener', text: 'Page ↗' })) : null, r.bl_check ? h('div', { class: 'small atc-muted', text: 'checked ' + r.bl_check }) : null));
+          })))))]);
+    }
+    api('GET', '/directory/overview').then(function (d) {
+      data = d;
+      var seenA = {}, seenC = {};
+      d.rows.forEach(function (r) { r.airports.forEach(function (a) { seenA[a.id] = a.label; }); if (r.country) seenC[r.country] = true; });
+      add(air, h('option', { value: '', text: 'All airports' }));
+      Object.keys(seenA).sort(function (x, y) { return seenA[x].localeCompare(seenA[y]); }).forEach(function (k) { add(air, h('option', { value: k, text: seenA[k] })); });
+      add(ctry, h('option', { value: '', text: 'All countries' }));
+      Object.keys(seenC).sort().forEach(function (k) { add(ctry, h('option', { value: k, text: k })); });
+      draw();
+    }).catch(function (e) { clear(list); add(list, h('p', { class: 'atc-muted', text: 'Could not load the directory.' })); fail(e); });
   }
 
   function viewCoverage() {
