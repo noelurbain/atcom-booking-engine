@@ -49,6 +49,18 @@ final class ATC_I18n_Auto {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 	}
 
+	/**
+	 * An option read straight from the database: steps run for minutes, and the reader of another request
+	 * (Control, the address fixer) may have changed it meanwhile; a stale copy would undo their change.
+	 */
+	public static function fresh( string $name ): array {
+		global $wpdb;
+		wp_cache_delete( 'alloptions', 'options' ); // so the next update_option compares with the real value
+		wp_cache_delete( $name, 'options' );
+		$v = maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) ) );
+		return is_array( $v ) ? $v : array();
+	}
+
 	public static function opts(): array {
 		// A step runs for minutes: read the setting fresh, so a switch-off or model change from Control isn't overwritten.
 		wp_cache_delete( self::OPT, 'options' );
@@ -83,7 +95,7 @@ final class ATC_I18n_Auto {
 	}
 
 	private static function state(): array {
-		$s = get_option( self::STATE, array() );
+		$s = self::fresh( self::STATE );
 		return is_array( $s ) ? $s : array();
 	}
 
@@ -146,7 +158,7 @@ final class ATC_I18n_Auto {
 			// 2. Open every staged page as the translator.
 			$jobs = array();
 			foreach ( $langs as $l ) {
-				$stg = ATC_I18n::staged( $l );
+				$stg = (array) ( self::fresh( ATC_I18n::STAGED )[ $l ] ?? array() );
 				foreach ( array_keys( (array) ( self::state()[ $l ] ?? array() ), 'staged', true ) as $post ) {
 					$post = (int) $post;
 					$en   = trim( (string) wp_parse_url( (string) get_permalink( $post ), PHP_URL_PATH ), '/' );
@@ -331,7 +343,7 @@ final class ATC_I18n_Auto {
 
 	private static function unstage( string $l, int $post, string $st ): void {
 		$en  = trim( (string) wp_parse_url( (string) get_permalink( $post ), PHP_URL_PATH ), '/' );
-		$all = get_option( ATC_I18n::STAGED, array() );
+		$all = self::fresh( ATC_I18n::STAGED );
 		foreach ( (array) ( $all[ $l ] ?? array() ) as $k => $v ) {
 			if ( $v === $en ) {
 				unset( $all[ $l ][ $k ] );
@@ -342,7 +354,7 @@ final class ATC_I18n_Auto {
 	}
 
 	private static function go_live( string $l, int $post, string $loc, string $en ): void {
-		$all = get_option( ATC_I18n::SLUGS, array() );
+		$all = self::fresh( ATC_I18n::SLUGS );
 		$map = is_array( $all[ $l ] ?? null ) ? $all[ $l ] : array();
 		foreach ( $map as $k => $v ) {
 			if ( $v === $en ) {
@@ -371,7 +383,7 @@ final class ATC_I18n_Auto {
 		}
 		$state = self::state();
 		$seen  = array_map( 'intval', array_keys( (array) ( $state[ $l ] ?? array() ) ) );
-		$live  = array_flip( array_values( ATC_I18n::slugs( $l ) ) );
+		$live  = array_flip( array_values( (array) ( self::fresh( ATC_I18n::SLUGS )[ $l ] ?? array() ) ) );
 		$in    = implode( ',', array_fill( 0, count( $types ), '%s' ) );
 		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_type, post_title, post_name FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ($in) ORDER BY FIELD(post_type, $in), menu_order, ID LIMIT 4000", array_merge( $types, $types ) ), ARRAY_A ); // phpcs:ignore
 		$pick  = array();
@@ -402,8 +414,8 @@ final class ATC_I18n_Auto {
 			return 0;
 		}
 		$slugs = self::slugs_for( $l, $pick );
-		$all   = get_option( ATC_I18n::STAGED, array() );
-		$taken = array_merge( ATC_I18n::slugs( $l ), (array) ( $all[ $l ] ?? array() ) );
+		$all   = self::fresh( ATC_I18n::STAGED );
+		$taken = array_merge( (array) ( self::fresh( ATC_I18n::SLUGS )[ $l ] ?? array() ), (array) ( $all[ $l ] ?? array() ) );
 		$c     = 0;
 		foreach ( $pick as $r ) {
 			$loc = $slugs[ (int) $r['ID'] ] ?? '';
@@ -473,7 +485,7 @@ final class ATC_I18n_Auto {
 			return array( 'error' => 'language' );
 		}
 		$pre  = self::PREFIX['atc_booking'][ $l ];
-		$map  = ATC_I18n::slugs( $l );
+		$map  = (array) ( self::fresh( ATC_I18n::SLUGS )[ $l ] ?? array() );
 		$todo = array();
 		$done = get_option( 'atc_i18n_reslugged', array() );
 		foreach ( $map as $loc => $en ) {
@@ -517,7 +529,7 @@ final class ATC_I18n_Auto {
 			unset( $o );
 		}
 		if ( ! $dry && $changes ) {
-			$all   = get_option( ATC_I18n::SLUGS, array() );
+			$all   = self::fresh( ATC_I18n::SLUGS );
 			$moved = get_option( 'atc_i18n_moved', array() );
 			foreach ( $changes as $old => $new ) {
 				$en = $all[ $l ][ $old ] ?? null;
@@ -806,6 +818,17 @@ final class ATC_I18n_Auto {
 									if ( 'skip' === $st ) {
 										unset( $state[ $l ][ $pid ] );
 										delete_post_meta( (int) $pid, '_atc_i18n_try_' . $l );
+									}
+								}
+							}
+							// Pages marked live whose address is not in the map (lost in a write race): do them again.
+							$maps = self::fresh( ATC_I18n::SLUGS );
+							foreach ( $state as $l => $list ) {
+								$have = array_flip( array_values( (array) ( $maps[ $l ] ?? array() ) ) );
+								foreach ( (array) $list as $pid => $st ) {
+									$en = trim( (string) wp_parse_url( (string) get_permalink( (int) $pid ), PHP_URL_PATH ), '/' );
+									if ( 'live' === $st && '' !== $en && ! isset( $have[ $en ] ) ) {
+										unset( $state[ $l ][ $pid ] );
 									}
 								}
 							}
