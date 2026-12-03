@@ -49,6 +49,9 @@ final class ATC_I18n_Auto {
 			}
 		} );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_action( 'admin_menu', static function () {
+			add_management_page( 'Translation test', 'Translation test', 'manage_options', 'atc-translation-test', array( __CLASS__, 'compare_page' ) );
+		} );
 	}
 
 	/**
@@ -899,7 +902,41 @@ final class ATC_I18n_Auto {
 				'errors'  => array_slice( $errs, 0, 3 ),
 			);
 		}
+		$all                    = get_option( 'atc_i18n_compare', array() );
+		$all                    = is_array( $all ) ? $all : array();
+		$all[ $post . '|' . $l ] = $out;
+		update_option( 'atc_i18n_compare', $all, false );
 		return $out;
+	}
+
+	/** Tools → Translation test: every saved comparison, side by side. */
+	public static function compare_page(): void {
+		$all = get_option( 'atc_i18n_compare', array() );
+		echo '<div class="wrap"><h1>Translation test</h1><p>Same English texts, translated by each model with the same instructions and glossary. Nothing here is published. "Live" is what the site shows today (GPT-4.1 on booking pages, GPT-4.1 mini on the rest). Cells that differ from Live are shaded.</p>';
+		echo '<style>.atc-cmp td,.atc-cmp th{vertical-align:top;padding:6px 8px;font-size:13px;line-height:1.4}.atc-cmp td.diff{background:#fff8e1}.atc-cmp th{background:#f3f4f6}.atc-cmp td:first-child{color:#555;width:22%}</style>';
+		foreach ( (array) $all as $res ) {
+			$models = array_keys( (array) ( $res['models'] ?? array() ) );
+			echo '<h2>' . esc_html( $res['title'] . ' — ' . strtoupper( $res['lang'] ) ) . '</h2><p>';
+			foreach ( $models as $m ) {
+				$x = $res['models'][ $m ];
+				echo '<strong>' . esc_html( $m ) . '</strong>: USD ' . esc_html( number_format( (float) $x['usd'], 4 ) ) . ', ' . esc_html( $x['secs'] ) . ' s, missing ' . (int) $x['missing'] . ( $x['errors'] ? ' — ' . esc_html( implode( '; ', $x['errors'] ) ) : '' ) . ' &nbsp;·&nbsp; ';
+			}
+			echo '</p><table class="widefat striped atc-cmp"><thead><tr><th>English</th><th>Live</th>';
+			foreach ( $models as $m ) {
+				echo '<th>' . esc_html( $m ) . '</th>';
+			}
+			echo '</tr></thead><tbody>';
+			foreach ( (array) $res['texts'] as $t ) {
+				echo '<tr><td>' . esc_html( $t['src'] ) . '</td><td>' . esc_html( $t['live'] ) . '</td>';
+				foreach ( $models as $m ) {
+					$v = (string) ( $t[ $m ] ?? '' );
+					echo '<td class="' . ( $v !== $t['live'] ? 'diff' : '' ) . '">' . esc_html( $v ) . '</td>';
+				}
+				echo '</tr>';
+			}
+			echo '</tbody></table>';
+		}
+		echo '</div>';
 	}
 
 	/* ---------- Status and Control ---------- */
@@ -943,7 +980,13 @@ final class ATC_I18n_Auto {
 				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
 				'callback'            => static function ( WP_REST_Request $r ) {
 					$b = (array) $r->get_json_params();
-					return rest_ensure_response( self::compare( (int) ( $b['post'] ?? 0 ), sanitize_key( (string) ( $b['lang'] ?? 'es' ) ), (array) ( $b['models'] ?? array( 'gpt-4.1-mini', 'claude-haiku-5-5', 'claude-sonnet-5-5' ) ), (int) ( $b['limit'] ?? 80 ) ) );
+					$res = self::compare( (int) ( $b['post'] ?? 0 ), sanitize_key( (string) ( $b['lang'] ?? 'es' ) ), (array) ( $b['models'] ?? array( 'gpt-4.1-mini', 'claude-haiku-5-5', 'claude-sonnet-5-5' ) ), (int) ( $b['limit'] ?? 80 ) );
+					if ( ! empty( $b['summary'] ) && isset( $res['texts'] ) ) {
+						$res['n'] = count( $res['texts'] );
+						$res['sample'] = array_slice( $res['texts'], 0, 6 );
+						unset( $res['texts'] );
+					}
+					return rest_ensure_response( $res );
 				},
 			)
 		);
