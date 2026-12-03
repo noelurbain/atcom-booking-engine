@@ -603,12 +603,17 @@
       if (!ready || expired) return;
       payBtn.disabled = true;
       var label = payBtn.textContent; payBtn.textContent = 'Paying…';
+      var tell = function (err, code) { // funnel step 4, and why a card failed
+        if (!C.api || !P.number) return;
+        try { fetch(C.api + 'checkout/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ number: P.number, key: P.key, error: err || '', code: code || '' }) }); } catch (x) {}
+      };
+      tell('', '');
       stripe.confirmPayment({
         elements: elements,
         confirmParams: { return_url: P.return, payment_method_data: { billing_details: { name: P.name, email: P.email, phone: P.phone } } }
       }).then(function (r) {
         // Only reached when the payment failed or needs another try; success leaves the page.
-        if (r.error) { showError(perr, r.error.message || 'The payment did not go through. You were not charged.'); }
+        if (r.error) { showError(perr, r.error.message || 'The payment did not go through. You were not charged.'); tell(r.error.message || 'failed', r.error.decline_code || r.error.code || r.error.type); }
         payBtn.textContent = label; canPay();
       });
     });

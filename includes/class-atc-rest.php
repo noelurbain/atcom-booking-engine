@@ -128,6 +128,13 @@ final class ATC_REST {
 					return $b ? ATC_Cash::choose( $b, ! empty( $p['cash'] ) ) : new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) );
 				}
 			),
+			'/checkout/attempt' => $open(
+				'checkout_attempt',
+				static function ( $p, $n, $k ) {
+					$b = ATC_Checkout::load( $n, $k );
+					return $b ? ATC_Insights::attempt( $b, (string) ( $p['error'] ?? '' ), (string) ( $p['code'] ?? '' ) ) : new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) );
+				}
+			),
 			'/checkout/coupon' => $open( 'checkout_coupon', static fn( $p, $n, $k ) => ATC_Coupons::apply( $n, $k, (string) ( $p['code'] ?? '' ) ) ),
 			'/booking/ticket' => $open( 'booking_ticket', static fn( $p, $n, $k ) => ATC_Manage::ticket( $n, $k, $p ) ),
 		);

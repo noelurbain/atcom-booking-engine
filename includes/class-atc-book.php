@@ -860,6 +860,9 @@ final class ATC_Book {
 			$err = $pi->get_error_message();
 			$pi  = null;
 		}
+		if ( ! $err && ! ( is_user_logged_in() && current_user_can( 'atc_manage' ) ) ) {
+			ATC_Insights::stage( ATC_Insights::sid_of( $b ), 3 ); // reached the payment page
+		}
 		$pk    = ATC_Settings::stripe_publishable();
 		$round = 'round_trip' === $q['trip'];
 		$tz    = (string) ( $b['snap']['timezone'] ?? 'UTC' );
@@ -888,6 +891,8 @@ final class ATC_Book {
 					'phone'   => $b['phone'],
 					'left'    => ATC_Checkout::hold_left( $b ),
 					'reload'  => ATC_Checkout::pay_url( $b['number'], $key ),
+					'number'  => $b['number'],
+					'key'     => $key,
 				)
 			);
 		} elseif ( ! $err ) {

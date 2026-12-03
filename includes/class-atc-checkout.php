@@ -273,6 +273,8 @@ final class ATC_Checkout {
 			'phone_country' => $c['country'],
 			'step'     => 'contact',
 			'visitor'  => ATC_Insights::visitor(),
+			'from_country' => ATC_Insights::country(),
+			'device'   => ATC_Insights::device(),
 		);
 		$total = (int) $o['retail'];
 		if ( ! empty( $q['sid'] ) && ! ( is_user_logged_in() && current_user_can( 'atc_manage' ) ) ) {

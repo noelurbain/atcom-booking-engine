@@ -71,6 +71,12 @@ final class ATC_Install {
 				global $wpdb;
 				$wpdb->query( 'UPDATE ' . ATC_Schema::table( 'vehicle_types' ) . " SET max_passengers = 8, max_bags = 8 WHERE slug = 'minivan' AND max_passengers = 6" ); // phpcs:ignore
 			}
+			if ( version_compare( $from, '39', '<' ) ) {
+				// Funnel steps 3 and 4 (reached the payment page, tried to pay) were added: "paid" moves from 3 to 5.
+				global $wpdb;
+				$wpdb->query( 'UPDATE ' . ATC_Schema::table( 'searches' ) . ' SET stage = 5 WHERE stage = 3' ); // phpcs:ignore
+				update_option( 'atc_country_since', gmdate( 'Y-m-d' ), false );
+			}
 			update_option( 'atc_db_version', ATC_DB_VERSION, false );
 			update_option( 'atc_flush_rewrite', 1, false );
 		}

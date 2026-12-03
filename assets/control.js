@@ -713,6 +713,9 @@
       var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '–'; };
       var max = Math.max.apply(null, r.per_day.map(function (d) { return d.searches; }).concat([1]));
       var tabs = [
+        ['countries', 'By country', (r.countries || []).length],
+        ['devices', 'By device', (r.devices || []).length],
+        ['payfails', 'Card failures', (r.pay_fails || []).length],
         ['airports', 'By airport', r.airports.length],
         ['zones', 'By zone', r.zones.length],
         ['fails', 'Nothing to sell', r.fails.length],
@@ -726,7 +729,26 @@
         return h('button', { type: 'button', role: 'tab', 'aria-selected': st.tab === t[0] ? 'true' : 'false', class: 'pe-pill' + (st.tab === t[0] ? ' on' : ''), text: t[1] + (t[2] ? ' · ' + t[2] : ''), onclick: function () { st.tab = t[0]; try { localStorage.setItem('atc_insights_tab', t[0]); } catch (e) {} draw(); } });
       }));
       var section;
-      if (st.tab === 'airports') {
+      var cname = function (c) { if (!c) return 'Unknown'; try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) || c; } catch (e) { return c; } };
+      var stepCells = function (x) {
+        return [h('td', { text: x.selected + (x.selected ? ' · ' + pct(x.selected, x.searches) : '') }), h('td', { text: String(x.started) }), h('td', { text: String(x.payment) }), h('td', { text: String(x.tried) }), h('td', { class: x.paid ? 'strong' : '', text: String(x.paid) })];
+      };
+      var since = r.tracking_since ? h('p', { class: 'small atc-muted pad', style: 'margin:0', text: 'Country, device and the payment steps are tracked from ' + r.tracking_since + '. Country is where the traveler\'s connection is, not their nationality. Searches before that show as Unknown.' }) : null;
+      if (st.tab === 'countries') {
+        section = h('section', { class: 'card' }, since, table('countries', ['Country', 'Searches', 'Visitors', 'Chose a vehicle', 'Contact details', 'Payment page', 'Pressed Pay', 'Paid', 'Sales'], (r.countries || []).map(function (c) {
+          return h('tr', null, h('td', null, h('strong', { text: cname(c.code) }), ' ', h('span', { class: 'small atc-muted', text: c.code })), h('td', { class: 'strong', text: String(c.searches) }), h('td', { text: String(c.visitors) }),
+            stepCells(c), h('td', { text: c.bookings ? cash(c.sales) + ' · ' + c.bookings : '–' }));
+        }), 'No searches in this period.'));
+      } else if (st.tab === 'devices') {
+        section = h('section', { class: 'card' }, since, table('devices', ['Device', 'Searches', 'Chose a vehicle', 'Contact details', 'Payment page', 'Pressed Pay', 'Paid'], (r.devices || []).map(function (d) {
+          return h('tr', null, h('td', { class: 'strong', text: d.device.charAt(0).toUpperCase() + d.device.slice(1) }), h('td', { class: 'strong', text: String(d.searches) }), stepCells(d));
+        }), 'No searches in this period.'));
+      } else if (st.tab === 'payfails') {
+        section = h('section', { class: 'card' }, h('p', { class: 'small atc-muted pad', style: 'margin:0', text: 'Card payments that failed on the payment page, with the reason Stripe gave the traveler. Status Held means they never paid.' }), table('payfails', ['Booking', 'Status', 'Country', 'Failed tries', 'Last reason', 'When (UTC)'], (r.pay_fails || []).map(function (x) {
+          return h('tr', null, h('td', null, bookingLink(x.number)), h('td', { text: x.status }), h('td', { text: x.country ? cname(x.country) : '–' }), h('td', { text: String(x.tries) }),
+            h('td', null, x.msg, x.code ? h('div', { class: 'small atc-muted', text: x.code }) : null), h('td', { class: 'small', text: x.at }));
+        }), 'No failed card payments in this period.'));
+      } else if (st.tab === 'airports') {
         section = h('section', { class: 'card' }, table('airports', ['Airport', 'Searches', 'Nothing to sell', 'Chose a vehicle', 'Details', 'Paid', 'Ready providers'], r.airports.map(function (a) {
           return h('tr', null, h('td', null, h('strong', { text: a.name }), ' ', h('span', { class: 'small atc-muted', text: a.iata })), h('td', { class: 'strong', text: String(a.searches) }), h('td', { text: a.none + (a.none ? ' · ' + pct(a.none, a.searches) : '') }),
             h('td', { text: String(a.selected) }), h('td', { text: String(a.started) }), h('td', { class: a.paid ? 'strong' : '', text: String(a.paid) }),
@@ -769,7 +791,7 @@
         h('div', { class: 'atc-two' },
           h('section', { class: 'card pad' }, h('h2', { text: 'Searches per day' }), r.per_day.length > 1 ? h('div', { class: 'bars', style: 'height:90px' }, r.per_day.map(function (d) { return h('span', { title: d.day + ': ' + d.searches + ' searches, ' + d.visitors + ' visitors', style: 'height:' + Math.max(2, Math.round(100 * d.searches / max)) + '%' }); })) : h('p', { class: 'small atc-muted', text: 'Pick a longer period to see the trend.' })),
           h('section', { class: 'card pad' }, h('h2', { text: 'Where they drop off' }), h('div', { class: 'funnel' },
-            [['Saw results', sp.searches], ['Chose a vehicle', sp.selected], ['Filled in details', sp.started], ['Paid', sp.paid]].map(function (x, i, all) {
+            [['Saw results', sp.searches], ['Chose a vehicle', sp.selected], ['Contact details', sp.started], ['Payment page', sp.payment], ['Pressed Pay', sp.tried], ['Paid', sp.paid]].map(function (x, i, all) {
               return h('div', null, h('strong', { text: String(x[1]) }), h('span', { class: 'small atc-muted', text: x[0] + (i && all[i - 1][1] ? ' · ' + Math.round(100 * x[1] / all[i - 1][1]) + '%' : '') }));
             })))),
         bar,
@@ -1751,6 +1773,8 @@
               h('div', { class: 'rows' },
                 h('div', null, h('span', { text: 'Site' }), h('strong', { text: b.source.site || '–' })),
                 h('div', null, h('span', { text: 'Channel' }), h('strong', { text: b.channel })),
+                b.source.country ? h('div', null, h('span', { text: 'Booked from' }), h('strong', { text: (function (c) { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) || c; } catch (e) { return c; } })(b.source.country) + (b.source.device ? ' · ' + b.source.device : '') })) : null,
+                (b.source.pay_errors || []).length ? h('div', null, h('span', { text: 'Card failed' }), h('strong', { text: b.source.pay_errors.map(function (e) { return e.msg + (e.code ? ' (' + e.code + ')' : ''); }).join(' · ') })) : null,
                 h('div', null, h('span', { text: 'Affiliate' }), b.source.affiliate_id ? h('a', { href: C.base + 'affiliates/' + b.source.affiliate_id + '/', 'data-go': 'affiliates/' + b.source.affiliate_id, text: b.source.affiliate }) : h('strong', { text: 'none' })),
                 b.source.referrer ? h('div', null, h('span', { text: 'Invited by' }), h('strong', { text: b.source.referrer })) : null,
                 b.source.booked_by ? h('div', null, h('span', { text: 'Booked by' }), h('strong', { text: b.source.booked_by })) : null,

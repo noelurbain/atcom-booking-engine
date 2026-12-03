@@ -44,8 +44,48 @@ final class ATC_Insights {
 		);
 	}
 
-	/** Funnel steps a search can reach: 1 chose a vehicle, 2 filled in the details (booking started), 3 paid. */
-	const STAGES = array( 1 => 'selected', 2 => 'started', 3 => 'paid' );
+	/** Funnel steps a search can reach: 1 chose a vehicle, 2 filled in contact details (booking started),
+	 *  3 reached the payment page, 4 tried to pay, 5 paid. */
+	const STAGES = array( 1 => 'selected', 2 => 'started', 3 => 'payment', 4 => 'tried', 5 => 'paid' );
+
+	/** The visitor's country (2 letters) from Cloudflare, '' when unknown. */
+	public static function country(): string {
+		$c = strtoupper( (string) ( $_SERVER['HTTP_CF_IPCOUNTRY'] ?? '' ) ); // phpcs:ignore
+		return preg_match( '/^[A-Z]{2}$/', $c ) && ! in_array( $c, array( 'XX', 'T1' ), true ) ? $c : '';
+	}
+
+	public static function device(): string {
+		$ua = (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' ); // phpcs:ignore
+		if ( preg_match( '/iPad|Tablet/i', $ua ) ) {
+			return 'tablet';
+		}
+		return preg_match( '/Mobi|Android|iPhone/i', $ua ) ? 'mobile' : 'desktop';
+	}
+
+	/**
+	 * The traveler pressed Pay (step 4). When the card fails, the reason is kept on the booking so the team
+	 * can see why people drop off at payment (declined, wrong code, 3-D Secure not finished…).
+	 */
+	public static function attempt( array $b, string $error, string $code ): array {
+		global $wpdb;
+		if ( ! ( is_user_logged_in() && current_user_can( 'atc_manage' ) ) ) {
+			self::stage( self::sid_of( $b ), 4 );
+		}
+		$snap             = (array) $b['snap'];
+		$snap['pay_tries'] = (int) ( $snap['pay_tries'] ?? 0 ) + ( '' === $error ? 1 : 0 );
+		if ( '' !== $error ) {
+			$fails   = (array) ( $snap['pay_errors'] ?? array() );
+			$fails[] = array( 'at' => current_time( 'mysql', true ), 'code' => mb_substr( sanitize_key( $code ), 0, 40 ), 'msg' => mb_substr( sanitize_text_field( $error ), 0, 160 ) );
+			$snap['pay_errors'] = array_slice( $fails, -5 );
+		}
+		$wpdb->update( self::t( 'bookings' ), array( 'snapshot' => wp_json_encode( $snap ) ), array( 'id' => (int) $b['id'] ) );
+		return array( 'ok' => true );
+	}
+
+	/** The search behind a booking, from its snapshot. */
+	public static function sid_of( array $b ): int {
+		return (int) ( $b['snap']['search']['sid'] ?? $b['snap']['search']['query']['sid'] ?? 0 );
+	}
 
 	public static function seen( int $sid ): void {
 		global $wpdb;
@@ -68,7 +108,7 @@ final class ATC_Insights {
 		global $wpdb;
 		$snap = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT snapshot FROM ' . self::t( 'bookings' ) . ' WHERE id = %d', $booking_id ) );
 		$snap = json_decode( $snap, true );
-		self::stage( (int) ( $snap['search']['sid'] ?? 0 ), 3 );
+		self::stage( (int) ( $snap['search']['sid'] ?? $snap['search']['query']['sid'] ?? 0 ), 5 );
 	}
 
 	/** Same person, same month: same id. Rotates monthly and can't be turned back into an IP. */
@@ -125,6 +165,9 @@ final class ATC_Insights {
 				'affiliate_id' => $aff,
 				'lat'          => isset( $res['destination']['lat'] ) ? (float) $res['destination']['lat'] : null,
 				'lng'          => isset( $res['destination']['lng'] ) ? (float) $res['destination']['lng'] : null,
+				'country'      => self::country(),
+				'device'       => self::device(),
+				'lang'         => mb_substr( (string) ( class_exists( 'ATC_I18n' ) ? ATC_I18n::lang() : '' ), 0, 5 ),
 			)
 		);
 		$id = (int) $wpdb->insert_id;
@@ -163,7 +206,7 @@ final class ATC_Insights {
 		$tot = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) n, COUNT(DISTINCT visitor) v, SUM(results = 0) none FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw}", $a, $b ), ARRAY_A ); // phpcs:ignore
 		$robots = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$s} WHERE created_at BETWEEN %s AND %s AND human = 0", $a, $b ) ); // phpcs:ignore
 		$since  = (string) $wpdb->get_var( "SELECT DATE(MIN(created_at)) FROM {$s} WHERE human = 1" ); // phpcs:ignore
-		$steps  = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) n, SUM(stage >= 1) sel, SUM(stage >= 2) st, SUM(stage >= 3) paid FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw}", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$steps  = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) n, SUM(stage >= 1) sel, SUM(stage >= 2) st, SUM(stage >= 3) pay, SUM(stage >= 4) tried, SUM(stage >= 5) paid FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw}", $a, $b ), ARRAY_A ); // phpcs:ignore
 
 		// Providers that can quote at each airport: a live service of a live provider with at least one price.
 		$ready = $wpdb->get_results(
@@ -171,7 +214,7 @@ final class ATC_Insights {
 			OBJECT_K
 		); // phpcs:ignore
 
-		$airports = $wpdb->get_results( $wpdb->prepare( "SELECT x.airport_id, a.iata, a.name, a.city, COUNT(*) n, SUM(x.results = 0) none, COUNT(DISTINCT x.visitor) v, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) paid FROM {$s} x JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.airport_id > 0{$hx} GROUP BY x.airport_id ORDER BY n DESC LIMIT 60", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$airports = $wpdb->get_results( $wpdb->prepare( "SELECT x.airport_id, a.iata, a.name, a.city, COUNT(*) n, SUM(x.results = 0) none, COUNT(DISTINCT x.visitor) v, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 5) paid FROM {$s} x JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.airport_id > 0{$hx} GROUP BY x.airport_id ORDER BY n DESC LIMIT 60", $a, $b ), ARRAY_A ); // phpcs:ignore
 		$no_prov  = 0;
 		foreach ( $airports as &$r ) {
 			$r['ready'] = isset( $ready[ $r['airport_id'] ] ) ? (int) $ready[ $r['airport_id'] ]->n : 0;
@@ -188,7 +231,24 @@ final class ATC_Insights {
 		$per_day  = $wpdb->get_results( $wpdb->prepare( "SELECT DATE(created_at) d, COUNT(*) n, COUNT(DISTINCT visitor) v FROM {$s} WHERE created_at BETWEEN %s AND %s{$hw} GROUP BY d ORDER BY d", $a, $b ), ARRAY_A ); // phpcs:ignore
 
 		// By zone: what each destination area gets, and how far its searches go.
-		$zones = $wpdb->get_results( $wpdb->prepare( "SELECT x.zone_id, a.iata, z.name, COUNT(*) n, SUM(x.results = 0) none, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) paid FROM {$s} x JOIN " . self::t( 'zones' ) . " z ON z.id = x.zone_id JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.zone_id IS NOT NULL{$hx} GROUP BY x.zone_id ORDER BY n DESC LIMIT 40", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$zones = $wpdb->get_results( $wpdb->prepare( "SELECT x.zone_id, a.iata, z.name, COUNT(*) n, SUM(x.results = 0) none, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 5) paid FROM {$s} x JOIN " . self::t( 'zones' ) . " z ON z.id = x.zone_id JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.zone_id IS NOT NULL{$hx} GROUP BY x.zone_id ORDER BY n DESC LIMIT 40", $a, $b ), ARRAY_A ); // phpcs:ignore
+
+		// Where travelers are (their connection's country, from Cloudflare) and on what device: which markets search and buy.
+		$countries = $wpdb->get_results( $wpdb->prepare( "SELECT x.country c, COUNT(*) n, COUNT(DISTINCT x.visitor) v, SUM(x.results = 0) none, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) pay, SUM(x.stage >= 4) tried, SUM(x.stage >= 5) paid FROM {$s} x WHERE x.created_at BETWEEN %s AND %s{$hx} GROUP BY x.country ORDER BY n DESC LIMIT 60", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$sales_by  = $wpdb->get_results( $wpdb->prepare( "SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.from_country')), '') c, COUNT(*) n, SUM(total_cents) sales FROM " . self::t( 'bookings' ) . " WHERE status IN ('confirmed','completed') AND created_at BETWEEN %s AND %s AND snapshot NOT LIKE %s GROUP BY c", $a, $b, '%"legacy":true%' ), OBJECT_K ); // phpcs:ignore
+		$devices   = $wpdb->get_results( $wpdb->prepare( "SELECT x.device d, COUNT(*) n, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) pay, SUM(x.stage >= 4) tried, SUM(x.stage >= 5) paid FROM {$s} x WHERE x.created_at BETWEEN %s AND %s{$hx} GROUP BY x.device ORDER BY n DESC", $a, $b ), ARRAY_A ); // phpcs:ignore
+		$cnames    = class_exists( 'ATC_Countries' ) && method_exists( 'ATC_Countries', 'all' ) ? ATC_Countries::all() : array();
+
+		// Card payments that failed at the last step, newest first.
+		$pay_fails = $wpdb->get_results( $wpdb->prepare( "SELECT number, status, created_at, snapshot FROM " . self::t( 'bookings' ) . " WHERE created_at BETWEEN %s AND %s AND snapshot LIKE %s ORDER BY id DESC LIMIT 30", $a, $b, '%"pay_errors"%' ), ARRAY_A ); // phpcs:ignore
+		$pay_fails = array_map(
+			static function ( $r ) {
+				$sn   = json_decode( (string) $r['snapshot'], true ) ?: array();
+				$last = end( $sn['pay_errors'] );
+				return array( 'number' => $r['number'], 'status' => $r['status'], 'country' => (string) ( $sn['from_country'] ?? '' ), 'tries' => count( (array) $sn['pay_errors'] ), 'code' => (string) ( $last['code'] ?? '' ), 'msg' => (string) ( $last['msg'] ?? '' ), 'at' => (string) ( $last['at'] ?? $r['created_at'] ) );
+			},
+			$pay_fails
+		);
 
 		// Searches with nothing to sell: why, and whether the same search would sell now.
 		$fails = $wpdb->get_results( $wpdb->prepare( "SELECT x.airport_id, a.iata, x.airport_text, x.dest, COALESCE(x.reason, 'none') reason, MAX(x.lat) lat, MAX(x.lng) lng, COUNT(*) n, MAX(x.created_at) last FROM {$s} x LEFT JOIN {$ap} a ON a.id = x.airport_id WHERE x.created_at BETWEEN %s AND %s AND x.results = 0{$hx} GROUP BY x.airport_id, x.airport_text, x.dest, reason ORDER BY n DESC, last DESC LIMIT 30", $a, $b ), ARRAY_A ); // phpcs:ignore
@@ -223,7 +283,17 @@ final class ATC_Insights {
 			'who'       => $who,
 			'robots'    => $robots,
 			'people_since' => $since,
-			'steps'     => array( 'searches' => (int) $steps['n'], 'selected' => (int) $steps['sel'], 'started' => (int) $steps['st'], 'paid' => (int) $steps['paid'] ),
+			'steps'     => array( 'searches' => (int) $steps['n'], 'selected' => (int) $steps['sel'], 'started' => (int) $steps['st'], 'payment' => (int) $steps['pay'], 'tried' => (int) $steps['tried'], 'paid' => (int) $steps['paid'] ),
+			'countries' => array_map(
+				static function ( $r ) use ( $sales_by, $cnames ) {
+					$c = (string) $r['c'];
+					return array( 'code' => $c, 'name' => '' === $c ? 'Unknown' : (string) ( $cnames[ $c ] ?? $c ), 'searches' => (int) $r['n'], 'visitors' => (int) $r['v'], 'none' => (int) $r['none'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'payment' => (int) $r['pay'], 'tried' => (int) $r['tried'], 'paid' => (int) $r['paid'], 'bookings' => (int) ( $sales_by[ $c ]->n ?? 0 ), 'sales' => (int) ( $sales_by[ $c ]->sales ?? 0 ) );
+				},
+				$countries
+			),
+			'devices'   => array_map( static fn( $r ) => array( 'device' => '' === (string) $r['d'] ? 'unknown' : (string) $r['d'], 'searches' => (int) $r['n'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'payment' => (int) $r['pay'], 'tried' => (int) $r['tried'], 'paid' => (int) $r['paid'] ), $devices ),
+			'pay_fails' => $pay_fails,
+			'tracking_since' => (string) get_option( 'atc_country_since', '' ),
 			'zones'     => array_map( static fn( $r ) => array( 'id' => (int) $r['zone_id'], 'iata' => (string) $r['iata'], 'name' => $r['name'], 'searches' => (int) $r['n'], 'none' => (int) $r['none'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'paid' => (int) $r['paid'] ), $zones ),
 			'fails'     => $fails,
 		);

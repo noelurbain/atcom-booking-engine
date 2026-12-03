@@ -389,6 +389,9 @@ final class ATC_Schema {
   lng decimal(10,7) NULL,
   human tinyint(1) NOT NULL DEFAULT 0,
   stage tinyint(1) NOT NULL DEFAULT 0,
+  country char(2) NOT NULL DEFAULT '',
+  device varchar(10) NOT NULL DEFAULT '',
+  lang varchar(5) NOT NULL DEFAULT '',
   PRIMARY KEY  (id),
   KEY created_at (created_at),
   KEY airport_created (airport_id,created_at)
