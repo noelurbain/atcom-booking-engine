@@ -177,6 +177,11 @@ final class ATC_I18n_Auto {
 					$jobs[] = array( 'l' => $l, 'post' => $post, 'loc' => (string) $loc, 'en' => $en );
 				}
 			}
+			// Open at most 24 staged pages per step, so translating always gets its share of the time.
+			if ( count( $jobs ) > 24 ) {
+				shuffle( $jobs );
+				$jobs = array_slice( $jobs, 0, 24 );
+			}
 			$reqs = array();
 			foreach ( $jobs as $i => $j ) {
 				$reqs[ $i ] = array(
@@ -189,7 +194,8 @@ final class ATC_I18n_Auto {
 			$pages = self::multi( $reqs, 12 );
 
 			// 3. Switch on the finished pages; collect what the others miss.
-			$todo = array(); // lang => [ key => [title, type] ]
+			$todo    = array(); // lang => [ key => [title, type] ]
+			$pending = array(); // lang|title|type => [ [post, tries] ]
 			foreach ( $jobs as $i => $j ) {
 				$l     = $j['l'];
 				$post  = $j['post'];
@@ -215,7 +221,6 @@ final class ATC_I18n_Auto {
 					$done[] = $l . ': live /' . $j['loc'] . '/';
 					continue;
 				}
-				update_post_meta( $post, '_atc_i18n_try_' . $l, $tries + 1 );
 				if ( $tries >= 10 ) {
 					self::unstage( $l, $post, 'skip' );
 					$o = self::opts();
@@ -228,6 +233,7 @@ final class ATC_I18n_Auto {
 				foreach ( $keys as $k ) {
 					$todo[ $l ][ (string) $k ] = array( $title, $type );
 				}
+				$pending[ $l . '|' . $title . '|' . $type ][] = array( $post, $tries );
 			}
 
 			// 4. Translate, in parallel, until time is up.
@@ -240,7 +246,7 @@ final class ATC_I18n_Auto {
 				foreach ( $by as $tk => $keys ) {
 					[ $title, $type ] = explode( '|', $tk, 2 );
 					foreach ( self::chunks( $keys ) as $chunk ) {
-						$calls[] = array( 'l' => $l, 'keys' => $chunk, 'title' => $title, 'model' => in_array( $type, array( 'atc_booking', 'page' ), true ) ? (string) $o['model'] : (string) $o['model_bulk'] );
+						$calls[] = array( 'l' => $l, 'keys' => $chunk, 'title' => $title, 'type' => $type, 'model' => in_array( $type, array( 'atc_booking', 'page' ), true ) ? (string) $o['model'] : (string) $o['model_bulk'] );
 					}
 				}
 			}
@@ -250,6 +256,13 @@ final class ATC_I18n_Auto {
 					break;
 				}
 				$saved += self::translate_many( $wave );
+				// A try counts only for pages whose texts were really sent.
+				foreach ( $wave as $c ) {
+					foreach ( (array) ( $pending[ $c['l'] . '|' . $c['title'] . '|' . $c['type'] ] ?? array() ) as $pt ) {
+						update_post_meta( (int) $pt[0], '_atc_i18n_try_' . $c['l'], (int) $pt[1] + 1 );
+					}
+					unset( $pending[ $c['l'] . '|' . $c['title'] . '|' . $c['type'] ] );
+				}
 			}
 			if ( $calls ) {
 				$done[] = 'translated ' . $saved . ' texts in ' . count( $calls ) . ' calls';
