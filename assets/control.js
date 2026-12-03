@@ -714,6 +714,8 @@
       var max = Math.max.apply(null, r.per_day.map(function (d) { return d.searches; }).concat([1]));
       var tabs = [
         ['countries', 'By country', (r.countries || []).length],
+        ['pages', 'By page', r.pages ? r.pages.start_type.length : 0],
+        ['sources', 'By source', r.pages ? r.pages.source.length : 0],
         ['devices', 'By device', (r.devices || []).length],
         ['payfails', 'Card failures', (r.pay_fails || []).length],
         ['airports', 'By airport', r.airports.length],
@@ -734,7 +736,22 @@
         return [h('td', { text: x.selected + (x.selected ? ' · ' + pct(x.selected, x.searches) : '') }), h('td', { text: String(x.started) }), h('td', { text: String(x.payment) }), h('td', { text: String(x.tried) }), h('td', { class: x.paid ? 'strong' : '', text: String(x.paid) })];
       };
       var since = r.tracking_since ? h('p', { class: 'small atc-muted pad', style: 'margin:0', text: 'Country, device and the payment steps are tracked from ' + r.tracking_since + '. Country is where the traveler\'s connection is, not their nationality. Searches before that show as Unknown.' }) : null;
-      if (st.tab === 'countries') {
+      var stepHead = ['Searches', 'Chose a vehicle', 'Contact details', 'Payment page', 'Pressed Pay', 'Paid'];
+      var stepRow = function (label, x, sub) { return h('tr', null, h('td', null, h('strong', { text: label }), sub ? h('div', { class: 'small atc-muted', text: sub }) : null), h('td', { class: 'strong', text: String(x.searches) }), stepCells(x)); };
+      var trailNote = h('p', { class: 'small atc-muted pad', style: 'margin:0', text: 'Tracked from ' + (r.trail_since || 'today') + '. "Searched from" is the page where they used the search box; "Visit began on" is the first page of their visit. Older searches show as Not tracked.' });
+      var kindName = function (k) { return k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Not tracked'; };
+      if (st.tab === 'pages' && r.pages) {
+        st.pageView = st.pageView || 'start_type';
+        var views = [['start_type', 'Searched from (kind)'], ['start_page', 'Searched from (page)'], ['entry_type', 'Visit began on (kind)'], ['entry_page', 'Visit began on (page)']];
+        var vbar = h('div', { class: 'pe-pills pad', role: 'group', style: 'flex-wrap:wrap' }, views.map(function (v) { return h('button', { type: 'button', class: 'pe-pill' + (st.pageView === v[0] ? ' on' : ''), text: v[1], onclick: function () { st.pageView = v[0]; draw(); } }); }));
+        var isPage = /_page$/.test(st.pageView);
+        section = h('section', { class: 'card' }, trailNote, vbar, table('pages_' + st.pageView, [isPage ? 'Page' : 'Kind of page'].concat(stepHead), r.pages[st.pageView].map(function (x) {
+          if (isPage && x.key) return h('tr', null, h('td', null, h('a', { href: x.key, target: '_blank', rel: 'noopener', text: x.key })), h('td', { class: 'strong', text: String(x.searches) }), stepCells(x));
+          return stepRow(isPage ? 'Not tracked' : kindName(x.key), x);
+        }), 'No searches in this period.'));
+      } else if (st.tab === 'sources' && r.pages) {
+        section = h('section', { class: 'card' }, h('p', { class: 'small atc-muted pad', style: 'margin:0', text: 'The outside site that sent the visit (Google, ChatGPT, a partner…), or the utm_source of the link. Direct means typed in, a bookmark, or an app that hides where it came from.' }), table('sources', ['Source'].concat(stepHead), r.pages.source.map(function (x) { return stepRow(x.key || 'Not tracked', x); }), 'No searches in this period.'));
+      } else if (st.tab === 'countries') {
         section = h('section', { class: 'card' }, since, table('countries', ['Country', 'Searches', 'Visitors', 'Chose a vehicle', 'Contact details', 'Payment page', 'Pressed Pay', 'Paid', 'Sales'], (r.countries || []).map(function (c) {
           return h('tr', null, h('td', null, h('strong', { text: cname(c.code) }), ' ', h('span', { class: 'small atc-muted', text: c.code })), h('td', { class: 'strong', text: String(c.searches) }), h('td', { text: String(c.visitors) }),
             stepCells(c), h('td', { text: c.bookings ? cash(c.sales) + ' · ' + c.bookings : '–' }));
@@ -1774,6 +1791,8 @@
                 h('div', null, h('span', { text: 'Site' }), h('strong', { text: b.source.site || '–' })),
                 h('div', null, h('span', { text: 'Channel' }), h('strong', { text: b.channel })),
                 b.source.country ? h('div', null, h('span', { text: 'Booked from' }), h('strong', { text: (function (c) { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) || c; } catch (e) { return c; } })(b.source.country) + (b.source.device ? ' · ' + b.source.device : '') })) : null,
+                b.source.trail && b.source.trail.start_page ? h('div', null, h('span', { text: 'Searched from' }), h('strong', { text: b.source.trail.start_type + ' · ' + b.source.trail.start_page })) : null,
+                b.source.trail && b.source.trail.entry_page ? h('div', null, h('span', { text: 'Visit began on' }), h('strong', { text: b.source.trail.entry_type + ' · ' + b.source.trail.entry_page + (b.source.trail.source ? ' · from ' + b.source.trail.source : '') })) : null,
                 (b.source.pay_errors || []).length ? h('div', null, h('span', { text: 'Card failed' }), h('strong', { text: b.source.pay_errors.map(function (e) { return e.msg + (e.code ? ' (' + e.code + ')' : ''); }).join(' · ') })) : null,
                 h('div', null, h('span', { text: 'Affiliate' }), b.source.affiliate_id ? h('a', { href: C.base + 'affiliates/' + b.source.affiliate_id + '/', 'data-go': 'affiliates/' + b.source.affiliate_id, text: b.source.affiliate }) : h('strong', { text: 'none' })),
                 b.source.referrer ? h('div', null, h('span', { text: 'Invited by' }), h('strong', { text: b.source.referrer })) : null,

@@ -392,6 +392,11 @@ final class ATC_Schema {
   country char(2) NOT NULL DEFAULT '',
   device varchar(10) NOT NULL DEFAULT '',
   lang varchar(5) NOT NULL DEFAULT '',
+  entry_type varchar(20) NOT NULL DEFAULT '',
+  entry_page varchar(190) NOT NULL DEFAULT '',
+  start_type varchar(20) NOT NULL DEFAULT '',
+  start_page varchar(190) NOT NULL DEFAULT '',
+  source varchar(60) NOT NULL DEFAULT '',
   PRIMARY KEY  (id),
   KEY created_at (created_at),
   KEY airport_created (airport_id,created_at)

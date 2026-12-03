@@ -274,6 +274,7 @@ final class ATC_Checkout {
 			'step'     => 'contact',
 			'visitor'  => ATC_Insights::visitor(),
 			'from_country' => ATC_Insights::country(),
+			'trail'    => ATC_Insights::trail(),
 			'device'   => ATC_Insights::device(),
 		);
 		$total = (int) $o['retail'];

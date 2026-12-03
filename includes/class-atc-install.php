@@ -83,6 +83,9 @@ final class ATC_Install {
 				global $wpdb;
 				$wpdb->query( 'UPDATE ' . ATC_Schema::table( 'searches' ) . ' SET human = 0 WHERE stage = 1' ); // phpcs:ignore
 			}
+			if ( version_compare( $from, '41', '<' ) ) {
+				update_option( 'atc_trail_since', gmdate( 'Y-m-d' ), false );
+			}
 			update_option( 'atc_db_version', ATC_DB_VERSION, false );
 			update_option( 'atc_flush_rewrite', 1, false );
 		}

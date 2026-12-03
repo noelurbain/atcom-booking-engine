@@ -268,6 +268,7 @@ final class ATC_Bookings {
 				'site'      => $legacy ? 'airporttransportation.com (old site)' : (string) ( $snap['site'] ?? '' ),
 				'country'   => (string) ( $snap['from_country'] ?? '' ),
 				'device'    => (string) ( $snap['device'] ?? '' ),
+				'trail'     => (array) ( $snap['trail'] ?? array() ),
 				'pay_errors' => array_values( (array) ( $snap['pay_errors'] ?? array() ) ),
 				'affiliate' => $b['affiliate_id'] ? ( ATC_Catalog::party( (int) $b['affiliate_id'] )['name'] ?? '' ) : '',
 				'coupon'    => (string) $b['coupon_code'],

@@ -23,6 +23,7 @@ final class ATC_Insights {
 			20
 		);
 		add_action( 'atc_booking_confirmed', array( __CLASS__, 'paid' ), 30 );
+		add_action( 'wp_footer', array( __CLASS__, 'trail_script' ), 5 );
 		add_action(
 			'rest_api_init',
 			static function () {
@@ -47,6 +48,50 @@ final class ATC_Insights {
 	/** Funnel steps a search can reach: 1 chose a vehicle, 2 filled in contact details (booking started),
 	 *  3 reached the payment page, 4 tried to pay, 5 paid. */
 	const STAGES = array( 1 => 'selected', 2 => 'started', 3 => 'payment', 4 => 'tried', 5 => 'paid' );
+
+	/**
+	 * Where on our site the visit began (entry page) and where the search was made (start page), plus the
+	 * outside site that sent them. Kept in two session cookies by a few lines of script, so it works on
+	 * cached pages too. The page kind comes from WordPress's body classes.
+	 */
+	public static function trail_script(): void {
+		if ( is_admin() ) {
+			return;
+		}
+		?>
+<script>(function(){try{var b=document.body.className,t='other';
+var m=[['ab-page','booking flow'],['home','homepage'],['single-atc_booking','booking page'],['single-atc_route','route page'],['single-atc_airport','airport page'],['single-atc_airline','airline page'],['single-atc_provider','directory'],['single-post','blog post'],['blog','blog'],['category','blog'],['tag','blog'],['archive','listing'],['page','page']];
+for(var i=0;i<m.length;i++){if((' '+b+' ').indexOf(' '+m[i][0]+' ')>-1){t=m[i][1];break;}}
+var p=location.pathname.slice(0,180),c=function(n){var x=document.cookie.match('(?:^|; )'+n+'=([^;]*)');return x?decodeURIComponent(x[1]):'';},
+s=function(n,v){document.cookie=n+'='+encodeURIComponent(v)+';path=/;SameSite=Lax'+(location.protocol==='https:'?';Secure':'');};
+if(!c('atc_entry')){var r='';try{var h=document.referrer?new URL(document.referrer).hostname:'';if(h&&h!==location.hostname)r=h.replace(/^www\./,'');}catch(e){}
+var u=new URLSearchParams(location.search);if(u.get('utm_source'))r=u.get('utm_source').slice(0,40)+(u.get('utm_medium')?' / '+u.get('utm_medium').slice(0,15):'');else if(u.get('gclid'))r='google ads';
+s('atc_entry',t+'|'+p+'|'+(r||'direct'));}
+if(t!=='booking flow')s('atc_start',t+'|'+p);}catch(e){}})();</script>
+		<?php
+	}
+
+	/** The trail cookies, cleaned: entry kind and page, start kind and page, source. */
+	public static function trail(): array {
+		$e   = explode( '|', (string) wp_unslash( $_COOKIE['atc_entry'] ?? '' ), 3 ); // phpcs:ignore
+		$s   = explode( '|', (string) wp_unslash( $_COOKIE['atc_start'] ?? '' ), 2 ); // phpcs:ignore
+		$k   = static fn( $v ) => mb_substr( preg_replace( '/[^a-z ]/', '', strtolower( (string) $v ) ), 0, 20 );
+		$pth = static fn( $v ) => mb_substr( '/' . ltrim( preg_replace( '/[^A-Za-z0-9\/_.~%-]/', '', (string) $v ), '/' ), 0, 190 );
+		$src = mb_substr( trim( sanitize_text_field( (string) ( $e[2] ?? '' ) ) ), 0, 60 );
+		if ( '' === $src ) {
+			// No cookie (widget on another site, or cookies off): the page that sent the search.
+			$ref = (string) wp_parse_url( (string) wp_get_raw_referer(), PHP_URL_HOST );
+			$own = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+			$src = '' !== $ref && $ref !== $own ? mb_substr( preg_replace( '/^www\./', '', $ref ), 0, 60 ) : '';
+		}
+		return array(
+			'entry_type' => '' !== ( $e[0] ?? '' ) ? $k( $e[0] ) : '',
+			'entry_page' => '' !== ( $e[1] ?? '' ) ? $pth( $e[1] ) : '',
+			'start_type' => '' !== ( $s[0] ?? '' ) ? $k( $s[0] ) : '',
+			'start_page' => '' !== ( $s[1] ?? '' ) ? $pth( $s[1] ) : '',
+			'source'     => $src,
+		);
+	}
 
 	/** The visitor's country (2 letters) from Cloudflare, '' when unknown. */
 	public static function country(): string {
@@ -151,7 +196,7 @@ final class ATC_Insights {
 		}
 		$wpdb->insert(
 			self::t( 'searches' ),
-			array(
+			self::trail() + array(
 				'created_at'   => current_time( 'mysql', true ),
 				'site'         => mb_substr( (string) wp_parse_url( home_url(), PHP_URL_HOST ), 0, 60 ),
 				'airport_id'   => $air,
@@ -238,6 +283,18 @@ final class ATC_Insights {
 		// Where travelers are (their connection's country, from Cloudflare) and on what device: which markets search and buy.
 		$countries = $wpdb->get_results( $wpdb->prepare( "SELECT x.country c, COUNT(*) n, COUNT(DISTINCT x.visitor) v, SUM(x.results = 0) none, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) pay, SUM(x.stage >= 4) tried, SUM(x.stage >= 5) paid FROM {$s} x WHERE x.created_at BETWEEN %s AND %s{$hx} GROUP BY x.country ORDER BY n DESC LIMIT 60", $a, $b ), ARRAY_A ); // phpcs:ignore
 		$sales_by  = $wpdb->get_results( $wpdb->prepare( "SELECT COALESCE(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.from_country')), '') c, COUNT(*) n, SUM(total_cents) sales FROM " . self::t( 'bookings' ) . " WHERE status IN ('confirmed','completed') AND created_at BETWEEN %s AND %s AND snapshot NOT LIKE %s GROUP BY c", $a, $b, '%"legacy":true%' ), OBJECT_K ); // phpcs:ignore
+		// Where on our site they were: the page they searched from, the page their visit began on, and who sent them.
+		$by = static function ( string $col, int $limit ) use ( $wpdb, $s, $a, $b, $hx ) {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT x.{$col} k, COUNT(*) n, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) pay, SUM(x.stage >= 4) tried, SUM(x.stage >= 5) paid FROM {$s} x WHERE x.created_at BETWEEN %s AND %s{$hx} GROUP BY x.{$col} ORDER BY paid DESC, n DESC LIMIT {$limit}", $a, $b ), ARRAY_A ); // phpcs:ignore
+			return array_map( static fn( $r ) => array( 'key' => (string) $r['k'], 'searches' => (int) $r['n'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'payment' => (int) $r['pay'], 'tried' => (int) $r['tried'], 'paid' => (int) $r['paid'] ), $rows );
+		};
+		$pages_out = array(
+			'start_type' => $by( 'start_type', 20 ),
+			'entry_type' => $by( 'entry_type', 20 ),
+			'start_page' => $by( 'start_page', 60 ),
+			'entry_page' => $by( 'entry_page', 60 ),
+			'source'     => $by( 'source', 40 ),
+		);
 		$devices   = $wpdb->get_results( $wpdb->prepare( "SELECT x.device d, COUNT(*) n, SUM(x.stage >= 1) sel, SUM(x.stage >= 2) st, SUM(x.stage >= 3) pay, SUM(x.stage >= 4) tried, SUM(x.stage >= 5) paid FROM {$s} x WHERE x.created_at BETWEEN %s AND %s{$hx} GROUP BY x.device ORDER BY n DESC", $a, $b ), ARRAY_A ); // phpcs:ignore
 		$cnames    = class_exists( 'ATC_Countries' ) && method_exists( 'ATC_Countries', 'all' ) ? ATC_Countries::all() : array();
 
@@ -296,6 +353,8 @@ final class ATC_Insights {
 			'devices'   => array_map( static fn( $r ) => array( 'device' => '' === (string) $r['d'] ? 'unknown' : (string) $r['d'], 'searches' => (int) $r['n'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'payment' => (int) $r['pay'], 'tried' => (int) $r['tried'], 'paid' => (int) $r['paid'] ), $devices ),
 			'pay_fails' => $pay_fails,
 			'tracking_since' => (string) get_option( 'atc_country_since', '' ),
+			'pages'     => $pages_out,
+			'trail_since' => (string) get_option( 'atc_trail_since', '' ),
 			'zones'     => array_map( static fn( $r ) => array( 'id' => (int) $r['zone_id'], 'iata' => (string) $r['iata'], 'name' => $r['name'], 'searches' => (int) $r['n'], 'none' => (int) $r['none'], 'selected' => (int) $r['sel'], 'started' => (int) $r['st'], 'paid' => (int) $r['paid'] ), $zones ),
 			'fails'     => $fails,
 		);
