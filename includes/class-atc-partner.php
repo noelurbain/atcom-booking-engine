@@ -771,6 +771,42 @@ final class ATC_Partner {
 		exit;
 	}
 
+	/**
+	 * A page of a document as a JPEG, for reviewing in screens that can't show PDFs.
+	 * Team only. GET /control/documents/{id}/preview?page=1 (images are returned as they are).
+	 */
+	public static function preview_document( int $id, int $page = 1 ) {
+		$doc  = self::document( $id );
+		$path = $doc ? self::private_dir() . '/' . basename( $doc['file'] ) : '';
+		if ( ! $doc || ! is_file( $path ) ) {
+			return new WP_Error( 'atc_doc_missing', 'File not found.', array( 'status' => 404 ) );
+		}
+		if ( 0 === strpos( (string) $doc['mime'], 'image/' ) ) {
+			nocache_headers();
+			header( 'Content-Type: ' . $doc['mime'] );
+			readfile( $path ); // phpcs:ignore
+			exit;
+		}
+		if ( ! class_exists( 'Imagick' ) ) {
+			return new WP_Error( 'atc_no_imagick', 'This server cannot turn PDFs into images.', array( 'status' => 501 ) );
+		}
+		try {
+			$im = new Imagick();
+			$im->setResolution( 130, 130 );
+			$im->readImage( $path . '[' . max( 0, $page - 1 ) . ']' );
+			$im->setImageBackgroundColor( 'white' );
+			$im = $im->mergeImageLayers( Imagick::LAYERMETHOD_FLATTEN );
+			$im->setImageFormat( 'jpeg' );
+			$im->setImageCompressionQuality( 82 );
+			nocache_headers();
+			header( 'Content-Type: image/jpeg' );
+			echo $im->getImageBlob(); // phpcs:ignore
+			exit;
+		} catch ( \Throwable $e ) {
+			return new WP_Error( 'atc_doc_render', 'Could not render the PDF: ' . $e->getMessage(), array( 'status' => 500 ) );
+		}
+	}
+
 	/** Removes a document and its file for good (for example personal papers the provider sent by mistake). */
 	public static function delete_document( int $id ) {
 		global $wpdb;

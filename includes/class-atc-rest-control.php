@@ -626,6 +626,12 @@ final class ATC_REST_Control {
 			)
 		);
 		self::route(
+			'/documents/(?P<id>\d+)/preview',
+			array(
+				'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Partner::preview_document( (int) $r['id'], max( 1, (int) ( $r['page'] ?? 1 ) ) ) ),
+			)
+		);
+		self::route(
 			'/documents/(?P<id>\d+)/review',
 			array(
 				'POST' => static function ( WP_REST_Request $r ) {
