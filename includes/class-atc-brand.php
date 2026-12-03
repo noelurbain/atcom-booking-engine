@@ -21,6 +21,9 @@ final class ATC_Brand {
 					'methods'             => 'GET',
 					'permission_callback' => '__return_true',
 					'callback'            => static function ( WP_REST_Request $r ) {
+						if ( ! function_exists( 'atc_brand_logo' ) && file_exists( get_theme_file_path( 'inc/logo.php' ) ) ) {
+							require_once get_theme_file_path( 'inc/logo.php' );
+						}
 						if ( ! function_exists( 'atc_brand_logo' ) ) {
 							return new WP_Error( 'atc_no_logo', 'Logo not available.', array( 'status' => 404 ) );
 						}
