@@ -3553,17 +3553,17 @@
     var stateTxt = { hub: ['Hub (city page)', 'blue'], no_airport: ['Not in our airports', 'red'], cant_sell: ['Can’t sell', 'red'], estimated: ['Estimated prices', 'orange'], sells: ['Sells', 'green'], parked: ['Parked', 'grey'] };
     var parkReasons = [['low_demand', 'Low demand'], ['covered', 'Covered by another airport'], ['private', 'Private aviation only']];
     var filters = [
-      ['todo', 'To do', function (r) { return r.state === 'parked' ? false : r.state === 'hub' ? !!r.next : (r.state !== 'sells' || !r.page || r.page.status !== 'publish'); }],
-      ['wanted', 'Searched, can’t book', function (r) { return r.state !== 'sells' && r.people > 0; }],
-      ['nothing', 'Searches that found nothing', function (r) { return r.none > 0; }],
-      ['cant_sell', 'Can’t sell', function (r) { return r.state === 'cant_sell'; }],
-      ['hub', 'Hubs', function (r) { return r.state === 'hub'; }],
-      ['no_airport', 'Page but no airport', function (r) { return r.state === 'no_airport'; }],
-      ['estimated', 'Estimated only', function (r) { return r.state === 'estimated'; }],
-      ['no_page', 'No booking page', function (r) { return r.state !== 'parked' && (!r.page || r.page.status !== 'publish'); }],
-      ['sells', 'Sells', function (r) { return r.state === 'sells'; }],
-      ['parked', 'Parked', function (r) { return r.state === 'parked'; }],
-      ['all', 'All', function () { return true; }]
+      ['todo', 'To do', function (r) { return r.state === 'parked' ? false : r.state === 'hub' ? !!r.next : (r.state !== 'sells' || !r.page || r.page.status !== 'publish'); }, 'Everything that still needs work: airports that can’t sell yet, hubs with airports to finish, and selling airports without a published booking page. Parked airports are left out.'],
+      ['wanted', 'Searched, can’t book', function (r) { return r.state !== 'sells' && r.people > 0; }, 'Real people searched for a ride at these airports in the last 30 days, but there is no provider price to book. Fix these first: find local companies and invite them.'],
+      ['nothing', 'Searches that found nothing', function (r) { return r.none > 0; }, 'Searches on our site that showed no result at all (no vehicle for that place or date). The airport may sell, but not to the zone or hotel people asked for.'],
+      ['cant_sell', 'Can’t sell', function (r) { return r.state === 'cant_sell'; }, 'Airports in our list where nothing can be booked: no live provider with prices and no estimated price.'],
+      ['hub', 'Hubs', function (r) { return r.state === 'hub'; }, 'City pages with several airports (New York, Paris, London…). They sell through their airports; the colored codes show which ones can be booked.'],
+      ['no_airport', 'Page but no airport', function (r) { return r.state === 'no_airport'; }, 'A booking page exists but its airport is not in our airport list, so the page can’t sell. Add the airport (Airports) and link it.'],
+      ['estimated', 'Estimated only', function (r) { return r.state === 'estimated'; }, 'Bookable only at estimated prices (Local partner). Each booking becomes a price request to local companies; the goal is a real provider with their own prices.'],
+      ['no_page', 'No booking page', function (r) { return r.state !== 'parked' && (!r.page || r.page.status !== 'publish'); }, 'Airports without a published booking page, so Google and travelers can’t land on them. Create or publish the page.'],
+      ['sells', 'Sells', function (r) { return r.state === 'sells'; }, 'At least one live provider with prices: travelers can book here today.'],
+      ['parked', 'Parked', function (r) { return r.state === 'parked'; }, 'Set aside on purpose (low demand, covered by another airport, or private aviation only). Not counted in To do.'],
+      ['all', 'All', function () { return true; }, 'Every airport in our list, whatever its state.']
     ];
     add(app, [
       h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Coverage' }), h('p', { class: 'atc-muted', text: 'Every airport: do people want rides there, and can they book one? Ranked by our searches (last 30 days) mixed with Google searches. For each airport we look for at least 5 local companies with prices, add their directory profiles and invite them; estimated prices can go on with one.' }))),
@@ -3622,6 +3622,7 @@
         var cnt = data.rows.filter(x[2]).length;
         add(pills, h('button', { type: 'button', class: 'pe-pill' + (st.f === x[0] ? ' on' : ''), 'aria-pressed': st.f === x[0] ? 'true' : 'false', text: x[1] + ' · ' + cnt, onclick: function () { st.f = x[0]; draw(); } }));
       });
+      if (f[3]) add(pills, h('p', { class: 'small atc-muted cov-help', style: 'flex-basis:100%;margin:6px 2px 0', text: f[3] }));
       var rows = data.rows.filter(f[2]).filter(function (r) { return !st.q || (r.iata + ' ' + r.city + ' ' + r.name + ' ' + r.country).toLowerCase().indexOf(st.q) >= 0; });
       clear(list);
       var shown = rows.slice(0, 120);
