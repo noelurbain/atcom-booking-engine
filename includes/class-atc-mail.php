@@ -764,6 +764,9 @@ final class ATC_Mail {
 		$key  = ATC_Checkout::key_of( $b );
 		$url  = ATC_Checkout::reservation_url( $b['number'], $key );
 		$air  = ! empty( $b['snap']['airport_id'] ) ? ATC_Catalog::airport( (int) $b['snap']['airport_id'] ) : null;
+		if ( ! $air && ! empty( $b['snap']['iata'] ) ) {
+			$air = ATC_Search::find_airport( (string) $b['snap']['iata'] );
+		}
 		$city = $air ? (string) ( $air['city'] ?: $air['name'] ) : (string) ( $b['snap']['airport'] ?? '' );
 		$last = '';
 		foreach ( (array) ( $b['legs'] ?? array() ) as $l ) {

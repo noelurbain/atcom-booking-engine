@@ -177,7 +177,7 @@
       if (bar.querySelector('.cov-help')) return; // Coverage writes its own
       var next = bar.nextElementSibling;
       var help = next && next.classList && next.classList.contains('pill-help') ? next : null;
-      var on = bar.querySelector('.pe-pill.on');
+      var on = bar.querySelector(':scope > .pe-pill.on'); // only the bar that holds the tabs itself
       var label = on ? on.textContent.replace(/[\s·(]*\d[\d,]*\)?\s*$/, '').trim() : '';
       var txt = label ? (PILL_HELP[page + '|' + label] || PILL_HELP[label] || '') : '';
       if (!txt) { if (help) help.remove(); return; }
