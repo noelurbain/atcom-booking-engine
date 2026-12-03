@@ -113,6 +113,8 @@ final class ATC_I18n_Auto {
 		self::step( 240 );
 	}
 
+	public static array $last_debug = array();
+
 	/** Pages in flight per language at once. */
 	const FLIGHT = 6;
 
@@ -637,6 +639,7 @@ final class ATC_I18n_Auto {
 				continue;
 			}
 			$j = self::output_json( (array) $data );
+			self::$last_debug = array( 'code' => $code, 'n' => count( $c['keys'] ), 'answer' => mb_substr( wp_json_encode( $j, JSON_UNESCAPED_UNICODE ), 0, 1500 ) );
 			$t = $j['t'] ?? null;
 			if ( ! is_array( $t ) ) {
 				foreach ( $j as $v ) { // some models name the list differently
@@ -912,6 +915,24 @@ final class ATC_I18n_Auto {
 				// {lang, limit, dry}: booking page addresses with the place name as written in that language
 				// (transporte-aeropuerto-ciudad-de-mexico, not …-mexico-city). Old address → 301 to the new one.
 				'callback'            => static fn( WP_REST_Request $r ) => self::reslug( (string) ( $r->get_json_params()['lang'] ?? 'es' ), (int) ( $r->get_json_params()['limit'] ?? 200 ), ! empty( $r->get_json_params()['dry'] ) ),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/auto/try',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				// {lang, post}: translate that page's missing texts now and show what came back.
+				'callback'            => static function ( WP_REST_Request $r ) {
+					global $wpdb;
+					$b    = (array) $r->get_json_params();
+					$l    = (string) ( $b['lang'] ?? 'fr' );
+					$rows = $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'missing' AND scope = %s LIMIT 40", $l, 'post:' . (int) ( $b['post'] ?? 0 ) ) ); // phpcs:ignore
+					$o    = self::opts();
+					$n    = $rows ? self::translate_many( array( array( 'l' => $l, 'keys' => $rows, 'title' => get_the_title( (int) $b['post'] ), 'model' => (string) $o['model_bulk'] ) ) ) : 0;
+					return array( 'missing' => count( $rows ), 'saved' => $n, 'debug' => self::$last_debug, 'log' => array_slice( self::opts()['log'], 0, 3 ) );
+				},
 			)
 		);
 		register_rest_route(
