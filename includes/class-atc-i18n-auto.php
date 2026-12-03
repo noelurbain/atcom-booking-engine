@@ -27,6 +27,8 @@ final class ATC_I18n_Auto {
 		'gpt-4.1'      => array( 2.0, 8.0 ),
 		'gpt-4.1-mini' => array( 0.4, 1.6 ),
 		'gpt-4o'       => array( 2.5, 10.0 ),
+		'claude-haiku-5-5'  => array( 0.10, 0.50 ),
+		'claude-sonnet-5-5' => array( 2.0, 10.0 ),
 	);
 	const NAMES = array( 'es' => 'Spanish (neutral Latin American, informal "tú")', 'de' => 'German (formal "Sie")', 'fr' => 'French (formal "vous")' );
 	const PREFIX = array(
@@ -773,6 +775,134 @@ final class ATC_I18n_Auto {
 		return self::output_json( is_array( $data ) ? $data : array() );
 	}
 
+	/* ---------- Model test (Noel, 3 Dec 2026): same texts, several models, nothing saved ---------- */
+
+	public static function anthropic_key(): string {
+		return defined( 'ATC_ANTHROPIC_KEY' ) ? trim( (string) ATC_ANTHROPIC_KEY ) : '';
+	}
+
+	/** One request (for multi) to OpenAI or Anthropic, same prompt as the live translator. */
+	private static function request_for( string $model, string $l, string $title, array $keys ): array {
+		$gl   = self::glossary( $l );
+		$user = "Answer in JSON.\n" . wp_json_encode( array( 'page' => $title, 'glossary' => $gl ? $gl : new stdClass(), 'texts' => self::numbered( $keys ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+		if ( 0 === strpos( $model, 'claude-' ) ) {
+			return array(
+				'url'     => 'https://api.anthropic.com/v1/messages',
+				'type'    => 'POST',
+				'headers' => array( 'x-api-key' => self::anthropic_key(), 'anthropic-version' => '2023-06-01', 'content-type' => 'application/json' ),
+				'data'    => wp_json_encode(
+					array(
+						'model'       => $model,
+						'max_tokens'  => 8000,
+						'temperature' => 0.2,
+						'system'      => self::system_prompt( $l ) . ' Answer with the JSON object only, no other text.',
+						'messages'    => array( array( 'role' => 'user', 'content' => $user ) ),
+					)
+				),
+				'options' => array( 'timeout' => 150 ),
+			);
+		}
+		return array(
+			'url'     => 'https://api.openai.com/v1/responses',
+			'type'    => 'POST',
+			'headers' => array( 'Authorization' => 'Bearer ' . self::key(), 'Content-Type' => 'application/json' ),
+			'data'    => wp_json_encode( array( 'model' => $model, 'instructions' => self::system_prompt( $l ), 'input' => $user, 'text' => array( 'format' => array( 'type' => 'json_object' ) ), 'temperature' => 0.2 ) ),
+			'options' => array( 'timeout' => 150 ),
+		);
+	}
+
+	/** Reads an answer from either provider: [texts by number, input tokens, output tokens, error]. */
+	private static function read_answer( string $model, int $code, string $body ): array {
+		$data = json_decode( $body, true );
+		$data = is_array( $data ) ? $data : array();
+		if ( 200 !== $code ) {
+			return array( array(), 0, 0, $code . ' ' . mb_substr( (string) ( $data['error']['message'] ?? $body ), 0, 160 ) );
+		}
+		if ( 0 === strpos( $model, 'claude-' ) ) {
+			$text = '';
+			foreach ( (array) ( $data['content'] ?? array() ) as $c ) {
+				if ( 'text' === ( $c['type'] ?? '' ) ) {
+					$text .= (string) $c['text'];
+				}
+			}
+			$a = strpos( $text, '{' );
+			$b = strrpos( $text, '}' );
+			$j = ( false !== $a && false !== $b ) ? json_decode( substr( $text, $a, $b - $a + 1 ), true ) : null;
+			$in  = (int) ( $data['usage']['input_tokens'] ?? 0 );
+			$out = (int) ( $data['usage']['output_tokens'] ?? 0 );
+		} else {
+			$j   = self::output_json( $data );
+			$in  = (int) ( $data['usage']['input_tokens'] ?? 0 );
+			$out = (int) ( $data['usage']['output_tokens'] ?? 0 );
+		}
+		$j = is_array( $j ) ? $j : array();
+		$t = isset( $j['t'] ) && is_array( $j['t'] ) ? $j['t'] : $j;
+		return array( $t, $in, $out, $t ? '' : 'no JSON in the answer' );
+	}
+
+	/**
+	 * POST /control/i18n/compare {post, lang, models:[], limit?}: translates the English texts of one page
+	 * with each model (nothing is saved) and returns them next to the live translation, with cost and time.
+	 */
+	public static function compare( int $post, string $l, array $models, int $limit = 80 ): array {
+		global $wpdb;
+		if ( ! isset( self::NAMES[ $l ] ) || ! get_post( $post ) ) {
+			return array( 'error' => 'bad post or language' );
+		}
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND scope = %s AND CHAR_LENGTH(src) > 2 ORDER BY id LIMIT %d", $l, 'post:' . $post, max( 5, min( 200, $limit ) ) ), ARRAY_A ); // phpcs:ignore
+		if ( ! $rows ) {
+			return array( 'error' => 'no texts stored for this page in ' . $l );
+		}
+		$keys  = array_column( $rows, 'src' );
+		$title = html_entity_decode( get_the_title( $post ), ENT_QUOTES, 'UTF-8' );
+		$out   = array( 'post' => $post, 'title' => $title, 'lang' => $l, 'texts' => array(), 'models' => array() );
+		foreach ( $rows as $r ) {
+			$out['texts'][] = array( 'src' => $r['src'], 'live' => $r['dst'] );
+		}
+		foreach ( $models as $m ) {
+			$m = sanitize_text_field( (string) $m );
+			if ( ! isset( self::PRICE[ $m ] ) ) {
+				continue;
+			}
+			$t0    = microtime( true );
+			$reqs  = array();
+			$parts = self::chunks( $keys );
+			foreach ( $parts as $i => $chunk ) {
+				$reqs[ $i ] = self::request_for( $m, $l, $title, $chunk );
+			}
+			$res  = self::multi( $reqs, 8 );
+			$in   = 0;
+			$outt = 0;
+			$errs = array();
+			$done = array();
+			foreach ( $parts as $i => $chunk ) {
+				[ $code, $body ]            = $res[ $i ] ?? array( 0, '' );
+				[ $t, $ti, $to, $err ]      = self::read_answer( $m, (int) $code, (string) $body );
+				$in                        += $ti;
+				$outt                      += $to;
+				if ( $err ) {
+					$errs[] = $err;
+				}
+				$keyed = $t && array_keys( $t ) !== range( 0, count( $t ) - 1 );
+				foreach ( array_values( $chunk ) as $k => $src ) {
+					$done[] = trim( (string) ( $keyed ? ( $t[ (string) ( $k + 1 ) ] ?? '' ) : ( $t[ $k ] ?? '' ) ) );
+				}
+			}
+			$p = self::PRICE[ $m ];
+			foreach ( $done as $i => $d ) {
+				$out['texts'][ $i ][ $m ] = $d;
+			}
+			$out['models'][ $m ] = array(
+				'usd'     => round( ( $in * $p[0] + $outt * $p[1] ) / 1e6, 5 ),
+				'tokens'  => array( $in, $outt ),
+				'secs'    => round( microtime( true ) - $t0, 1 ),
+				'missing' => count( array_filter( $done, static fn( $d ) => '' === $d ) ),
+				'errors'  => array_slice( $errs, 0, 3 ),
+			);
+		}
+		return $out;
+	}
+
 	/* ---------- Status and Control ---------- */
 
 	public static function status(): array {
@@ -806,6 +936,18 @@ final class ATC_I18n_Auto {
 
 	public static function routes(): void {
 		$team = static fn() => current_user_can( 'edit_others_posts' );
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/compare',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$b = (array) $r->get_json_params();
+					return rest_ensure_response( self::compare( (int) ( $b['post'] ?? 0 ), sanitize_key( (string) ( $b['lang'] ?? 'es' ) ), (array) ( $b['models'] ?? array( 'gpt-4.1-mini', 'claude-haiku-5-5', 'claude-sonnet-5-5' ) ), (int) ( $b['limit'] ?? 80 ) ) );
+				},
+			)
+		);
 		register_rest_route(
 			'atc/v1',
 			'/control/i18n/auto',
