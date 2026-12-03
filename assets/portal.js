@@ -139,6 +139,7 @@
     ['pricelist', 'Upload price list'],
     ['extras', 'Extras'],
     ['meeting', 'Meeting travelers'],
+    ['drivers', 'Drivers'],
     ['tickets', 'Tickets'],
     ['api', 'API access'],
     ['account', 'Account']
@@ -211,7 +212,7 @@
     if (p.indexOf('bookings/') === 0) return viewTrip(p.split('/')[1]);
     if (p.indexOf('tickets/') === 0) return viewTicket(parseInt(p.split('/')[1], 10));
     var views = { '': viewSetup, company: viewCompany, vehicles: viewVehicles, coverage: viewCoverage, prices: viewPrices, meeting: viewMeeting, bookings: viewTrips, operations: viewOps,
-       documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability, surcharges: viewSurcharges, api: viewApi };
+       documents: viewDocuments, payout: viewPayout, agreement: viewAgreement, account: viewAccount, tickets: viewTickets, extras: viewExtras, directory: viewDirectory, pricelist: viewPriceList, airports: viewAirports, availability: viewAvailability, surcharges: viewSurcharges, api: viewApi, drivers: viewDrivers };
     var key = views[p] ? p : '';
     views[key]();
     if (stepIndex(key) >= 0) {
@@ -1017,6 +1018,61 @@
   /* ---------- Night & holiday prices: rules on top of the price list ---------- */
 
   /* API access: keys for the company's own systems (booking software, dispatch, website). */
+  /* ---------- Drivers: details and the driver app ---------- */
+
+  function viewDrivers() {
+    var list = h('div', { class: 'list' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    function draw(drivers) {
+      clear(list);
+      if (!drivers.length) { add(list, h('p', { class: 'atc-muted', text: 'No drivers yet. Add your first one below.' })); return; }
+      drivers.forEach(function (d) {
+        var n = h('input', { type: 'text', value: d.name, 'aria-label': 'Name' });
+        var p = h('input', { type: 'tel', value: d.phone || '', placeholder: 'Mobile', 'aria-label': 'Mobile' });
+        var e = h('input', { type: 'email', value: d.email || '', placeholder: 'Email (for the app)', 'aria-label': 'Email' });
+        var l = h('input', { type: 'text', value: d.languages || '', placeholder: 'Languages', 'aria-label': 'Languages' });
+        var state = d.app ? h('span', { class: 'chip green', text: 'Uses the app' })
+          : d.invited ? h('span', { class: 'chip orange', text: 'Invited ' + d.invited.slice(0, 10) })
+          : h('span', { class: 'chip grey', text: 'Not in the app' });
+        var invite = h('button', { type: 'button', class: 'btn' + (d.app ? '' : ' dark'), text: d.app || d.invited ? 'Send a new sign-in link' : 'Invite to the app', onclick: function () {
+          if (!e.value) { toast('Add the driver’s email first: the sign-in link goes there.', true); e.focus(); return; }
+          invite.disabled = true;
+          api('POST', '/drivers/' + d.id + '/invite', { email: e.value }).then(function (r) { toast('Sign-in link sent to ' + r.email + '.'); draw(r.drivers); })
+            .catch(function (x) { invite.disabled = false; fail(x); });
+        } });
+        add(list, h('div', { class: 'card pad', style: 'gap:10px;margin-bottom:12px' },
+          h('div', { class: 'row-flat' }, h('strong', { text: d.name }), state),
+          h('div', { class: 'grid2' }, field('Name', n), field('Mobile', p), field('Email', e), field('Languages', l)),
+          h('div', { class: 'atc-actions' },
+            h('button', { type: 'button', class: 'btn', text: 'Save', onclick: function (ev) {
+              ev.target.disabled = true;
+              api('PUT', '/drivers/' + d.id, { name: n.value, phone: p.value, email: e.value, languages: l.value }).then(function (r) { toast('Driver saved.'); draw(r.drivers); })
+                .catch(function (x) { ev.target.disabled = false; fail(x); });
+            } }),
+            invite,
+            h('button', { type: 'button', class: 'link danger', text: 'Remove', onclick: function (ev) {
+              if (!confirm('Remove ' + d.name + '? If they use the app, they are signed out.')) return;
+              ev.target.disabled = true;
+              api('PUT', '/drivers/' + d.id, { remove: 1 }).then(function (r) { toast('Removed.'); draw(r.drivers); }).catch(fail);
+            } }))));
+      });
+    }
+    function load() { api('GET', '/drivers').then(function (r) { draw(r.drivers); }).catch(fail); }
+    var an = h('input', { type: 'text', placeholder: 'Driver’s name' }), ap = h('input', { type: 'tel', placeholder: 'Mobile (optional)' });
+    var ae = h('input', { type: 'email', placeholder: 'Email (for the app)' }), al = h('input', { type: 'text', placeholder: 'e.g. Spanish, English' });
+    var addBtn = h('button', { class: 'btn dark', type: 'submit', text: 'Add driver' });
+    add(app, [
+      head('Drivers', 'Your drivers, for assigning rides. Invite a driver to the Airport Transportation app: they get an email with a sign-in link and see only the rides you give them (time, flight, pickup, drop-off, the traveler’s name and phone), with no prices. In the app they mark “On my way” and “I’m here” and finish the ride with the traveler’s code.'),
+      list,
+      h('form', { class: 'card pad', style: 'gap:10px', onsubmit: function (ev) {
+        ev.preventDefault(); addBtn.disabled = true;
+        api('POST', '/drivers', { name: an.value, phone: ap.value, email: ae.value, languages: al.value }).then(function (r) {
+          an.value = ap.value = ae.value = al.value = ''; toast('Driver added.'); draw(r.drivers);
+        }).catch(fail).then(function () { addBtn.disabled = false; });
+      } }, h('h2', { text: 'Add a driver' }), h('div', { class: 'grid2' }, field('Name', an), field('Mobile', ap), field('Email', ae), field('Languages', al)), h('div', { class: 'atc-actions' }, addBtn))
+    ]);
+    load();
+  }
+
   function viewApi() {
     var list = h('div', { class: 'list' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
     var shown = h('div');

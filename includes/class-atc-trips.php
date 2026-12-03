@@ -184,9 +184,14 @@ final class ATC_Trips {
 
 	public static function drivers( int $pid ): array {
 		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, name, phone, languages FROM ' . self::t( 'drivers' ) . " WHERE party_id = %d AND status = 'active' ORDER BY name", $pid ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, name, phone, languages, email, app_invited_at FROM ' . self::t( 'drivers' ) . " WHERE party_id = %d AND status = 'active' ORDER BY name", $pid ), ARRAY_A );
+		$apps = ATC_Driver_App::signed_in( $pid ); // driver id => phones signed in to the app
 		foreach ( $rows as &$r ) {
-			$r['id'] = (int) $r['id'];
+			$r['id']      = (int) $r['id'];
+			$r['email']   = (string) $r['email'];
+			$r['invited'] = (string) $r['app_invited_at'];
+			$r['app']     = ! empty( $apps[ $r['id'] ] );
+			unset( $r['app_invited_at'] );
 		}
 		return $rows;
 	}
@@ -204,6 +209,7 @@ final class ATC_Trips {
 				'name'      => $name,
 				'phone'     => mb_substr( preg_replace( '/[^0-9+ ]/', '', (string) ( $in['phone'] ?? '' ) ), 0, 40 ) ?: null,
 				'languages' => mb_substr( sanitize_text_field( (string) ( $in['languages'] ?? '' ) ), 0, 100 ) ?: null,
+				'email'     => is_email( (string) ( $in['email'] ?? '' ) ) ? strtolower( sanitize_email( (string) $in['email'] ) ) : null,
 				'status'    => 'active',
 			)
 		);
@@ -232,8 +238,16 @@ final class ATC_Trips {
 		if ( isset( $in['languages'] ) ) {
 			$data['languages'] = mb_substr( sanitize_text_field( (string) $in['languages'] ), 0, 100 ) ?: null;
 		}
+		if ( isset( $in['email'] ) ) {
+			$email = trim( (string) $in['email'] );
+			if ( '' !== $email && ! is_email( $email ) ) {
+				return new WP_Error( 'atc_driver', 'That email doesn’t look right.', array( 'status' => 400 ) );
+			}
+			$data['email'] = '' !== $email ? strtolower( sanitize_email( $email ) ) : null;
+		}
 		if ( ! empty( $in['remove'] ) ) {
-			$data = array( 'status' => 'archived' );
+			$data = array( 'status' => 'archived', 'app_code' => null, 'app_code_until' => null );
+			ATC_Driver_App::sign_out_driver( $id ); // a removed driver can no longer use the app
 		}
 		if ( $data ) {
 			$wpdb->update( $t, $data, array( 'id' => $id ) );
@@ -321,6 +335,9 @@ final class ATC_Trips {
 			$wpdb->update( self::t( 'booking_legs' ), array( 'status' => 'accepted', 'acknowledged_at' => self::now() ), array( 'id' => $leg_id ) );
 		}
 		ATC_Install::log( 'leg', $leg_id, 'assigned', array( 'driver' => $driver, 'vehicle' => $vehicle ) );
+		if ( (int) $l['driver_id'] !== $driver || ( $driver && (int) $l['vehicle_id'] !== $vehicle ) ) {
+			do_action( 'atc_driver_assigned', $leg_id, $driver, (int) $l['driver_id'], $vehicle ); // app alerts: driver and traveler
+		}
 		return self::detail( $pid, $l['number'] );
 	}
 

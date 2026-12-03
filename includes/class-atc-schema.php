@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges', 'api_keys',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges', 'api_keys', 'app_tokens',
 		);
 	}
 
@@ -176,8 +176,13 @@ final class ATC_Schema {
   license_until date NULL,
   photo_id bigint(20) unsigned NULL,
   status varchar(20) NOT NULL DEFAULT 'active',
+  email varchar(190) NULL,
+  app_code char(64) NULL,
+  app_code_until datetime NULL,
+  app_invited_at datetime NULL,
   PRIMARY KEY  (id),
-  KEY party_id (party_id)
+  KEY party_id (party_id),
+  KEY app_code (app_code)
 ) $c;";
 
 		// One provider's vehicle category at one airport.
@@ -549,6 +554,7 @@ final class ATC_Schema {
   revoked_at datetime NULL,
   webhook_url varchar(255) NULL,
   webhook_secret varchar(64) NULL,
+  driver_id bigint(20) unsigned NULL,
   PRIMARY KEY  (id),
   UNIQUE KEY prefix (prefix),
   KEY party_id (party_id)
@@ -590,6 +596,30 @@ final class ATC_Schema {
   UNIQUE KEY endpoint_hash (endpoint_hash),
   KEY party_role (party_id,role),
   KEY user_id (user_id)
+) $c;";
+
+		// Mobile app push (Expo): one row per phone. role company|driver|traveler; key_id = the app key it came with
+		// (company, driver), email = the traveler's email. A phone that uninstalls the app is deleted on the next send.
+		$sql[] = "CREATE TABLE {$p}app_tokens (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  token varchar(200) NOT NULL,
+  token_hash char(32) NOT NULL,
+  platform varchar(10) NOT NULL DEFAULT '',
+  role varchar(10) NOT NULL DEFAULT 'company',
+  party_id bigint(20) unsigned NULL,
+  driver_id bigint(20) unsigned NULL,
+  key_id bigint(20) unsigned NULL,
+  email varchar(190) NULL,
+  fails int(11) NOT NULL DEFAULT 0,
+  last_ok_at datetime NULL,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY token_hash (token_hash),
+  KEY party_role (party_id,role),
+  KEY driver_id (driver_id),
+  KEY key_id (key_id),
+  KEY email (email)
 ) $c;";
 
 		// Our own costs for the accounting (P&L): typed in Control, later imported from Mercury.

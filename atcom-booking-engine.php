@@ -13,7 +13,7 @@
 defined( 'ABSPATH' ) || exit;
 
 define( 'ATC_VERSION', '0.82.4' );
-define( 'ATC_DB_VERSION', '41' );
+define( 'ATC_DB_VERSION', '42' );
 define( 'ATC_FILE', __FILE__ );
 define( 'ATC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ATC_URL', plugin_dir_url( __FILE__ ) );
@@ -70,6 +70,8 @@ require_once ATC_DIR . 'includes/class-atc-langgrid.php';
 require_once ATC_DIR . 'includes/class-atc-media-report.php';
 require_once ATC_DIR . 'includes/class-atc-i18n-auto.php';
 require_once ATC_DIR . 'includes/class-atc-api.php';
+require_once ATC_DIR . 'includes/class-atc-app-push.php';
+require_once ATC_DIR . 'includes/class-atc-driver-app.php';
 require_once ATC_DIR . 'includes/class-atc-surcharges.php';
 require_once ATC_DIR . 'includes/class-atc-cash.php';
 require_once ATC_DIR . 'includes/class-atc-connect.php';
@@ -141,6 +143,8 @@ ATC_LangGrid::init();
 ATC_Media_Report::init();
 ATC_I18n_Auto::init();
 ATC_API::init();
+ATC_App_Push::init();
+ATC_Driver_App::init();
 ATC_Cash::init();
 ATC_Account::init();
 ATC_Noindex::init();

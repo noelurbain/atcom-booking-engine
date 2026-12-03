@@ -205,6 +205,7 @@ JS;
 		if ( ! $party_id ) {
 			return;
 		}
+		ATC_App_Push::from_web_push( $party_id, $msg ); // the company's phones with the mobile app get it too
 		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . " WHERE role = 'provider' AND party_id = %d", $party_id ), ARRAY_A ); // phpcs:ignore
 		foreach ( $rows as $r ) {
 			self::$queue[] = array( $r, $msg );

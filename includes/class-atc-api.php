@@ -7,7 +7,9 @@
  * - operator : a transport company on a subscription running its business on our software (provider rights
  *              today; its own bookings and rates come in phase 2);
  * - channel  : our own destination sites and partners selling our inventory (search, book);
- * - app      : a person signed in to the mobile app (provider staff, or a traveler with the email link).
+ * - app      : a person signed in to the mobile app: provider staff (POST /auth/login), or one of the company's
+ *              drivers (POST /auth/driver-link, from the invitation email; api_keys.driver_id is set). Drivers
+ *              only get the /driver/… routes. Travelers use the email link's token, not a key.
  *
  * Keys are shown once, stored as a SHA-256 hash, and can be revoked at any time. Each call stamps "last used".
  */
@@ -247,7 +249,11 @@ final class ATC_API {
 			self::KINDS,
 			static function () {
 				$k   = self::$key;
-				$out = array( 'kind' => $k['kind'], 'key' => self::public_row( $k ) );
+				$out = array( 'kind' => $k['kind'], 'role' => self::role(), 'key' => self::public_row( $k ) );
+				if ( self::did() ) {
+					global $wpdb;
+					$out['driver'] = array( 'id' => self::did(), 'name' => (string) $wpdb->get_var( $wpdb->prepare( 'SELECT name FROM ' . ATC_Schema::table( 'drivers' ) . ' WHERE id = %d', self::did() ) ) );
+				}
 				if ( self::pid() ) {
 					$p              = ATC_Catalog::party( self::pid() );
 					$out['company'] = $p ? array( 'id' => (int) $p['id'], 'name' => $p['name'], 'status' => $p['status'], 'country' => $p['country'], 'email' => $p['email'] ) : null;
@@ -292,6 +298,8 @@ final class ATC_API {
 		self::route( '/drivers', 'GET', $company, static fn() => self::company_only() ?? rest_ensure_response( array( 'drivers' => ATC_Trips::drivers( self::pid() ) ) ) );
 		self::route( '/drivers', 'POST', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Trips::add_driver( self::pid(), self::body( $r ) ) ) );
 		self::route( '/drivers/(?P<id>\d+)', 'POST', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Trips::update_driver( self::pid(), (int) $r['id'], self::body( $r ) ) ) );
+		// Email the driver a sign-in link for the app. {email?} saves a new email first.
+		self::route( '/drivers/(?P<id>\d+)/invite', 'POST', $company, static fn( WP_REST_Request $r ) => self::company_only() ?? self::out( ATC_Driver_App::invite( self::pid(), (int) $r['id'], (string) ( self::body( $r )['email'] ?? '' ) ) ) );
 		self::route(
 			'/vehicles',
 			'GET',
@@ -351,6 +359,65 @@ final class ATC_API {
 			}
 		);
 
+		/* --- Driver (signed in to the app from the invitation) --- */
+
+		self::route( '/driver/rides', 'GET', array( 'app' ), static fn( WP_REST_Request $r ) => self::driver_only() ?? rest_ensure_response( ATC_Driver_App::rides( self::pid(), self::did(), (string) $r['filter'] ) ) );
+		self::route( '/driver/rides/(?P<id>\d+)', 'GET', array( 'app' ), static fn( WP_REST_Request $r ) => self::driver_only() ?? self::out( ATC_Driver_App::ride( self::pid(), self::did(), (int) $r['id'] ) ) );
+		$drive = static function ( string $action, callable $fn ) {
+			self::route( '/driver/rides/(?P<id>\d+)/' . $action, 'POST', array( 'app' ), static fn( WP_REST_Request $r ) => self::driver_only() ?? self::out( $fn( (int) $r['id'], self::body( $r ) ) ) );
+		};
+		$drive( 'on-my-way', static fn( $id, $b ) => ATC_Driver_App::mark( self::pid(), self::did(), $id, 'on_way' ) );
+		$drive( 'arrived', static fn( $id, $b ) => ATC_Driver_App::mark( self::pid(), self::did(), $id, 'arrived' ) );
+		$drive( 'complete', static fn( $id, $b ) => ATC_Driver_App::complete( self::pid(), self::did(), $id, (string) ( $b['code'] ?? '' ) ) );
+		$drive( 'no-show', static fn( $id, $b ) => ATC_Driver_App::no_show( self::pid(), self::did(), $id, (string) ( $b['note'] ?? '' ) ) );
+
+		/* --- Push notifications in the app (Expo) --- */
+
+		// {token: "ExponentPushToken[…]", platform: ios|android}. Company and driver: with their app key.
+		// Traveler: no key, send t (the token of the email link) instead.
+		register_rest_route(
+			self::NS,
+			'/push/register',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$b = self::body( $r );
+					$k = self::find_key();
+					if ( $k ) {
+						if ( 'app' !== $k['kind'] || ! $k['party_id'] ) {
+							return new WP_Error( 'atc_api_scope', 'Only app keys get push notifications.', array( 'status' => 403 ) );
+						}
+						$p = ATC_Catalog::party( (int) $k['party_id'] );
+						if ( ! $p || in_array( $p['status'], array( 'closed', 'archived' ), true ) ) {
+							return new WP_Error( 'atc_api_closed', 'This account is closed.', array( 'status' => 403 ) );
+						}
+						$who = array( 'role' => (int) $k['driver_id'] ? 'driver' : 'company', 'party_id' => (int) $k['party_id'], 'driver_id' => (int) $k['driver_id'], 'key_id' => (int) $k['id'] );
+					} else {
+						$email = ATC_Account::email_of( (string) ( $b['t'] ?? '' ) );
+						if ( '' === $email ) {
+							return new WP_Error( 'atc_api_key', 'Sign in first.', array( 'status' => 401 ) );
+						}
+						$who = array( 'role' => 'traveler', 'email' => $email );
+					}
+					return self::out( ATC_App_Push::register( (string) ( $b['token'] ?? '' ), (string) ( $b['platform'] ?? '' ), $who ) );
+				},
+			)
+		);
+		// {token}: this phone stops getting alerts (sign out). The token itself is the proof.
+		register_rest_route(
+			self::NS,
+			'/push/unregister',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static function ( WP_REST_Request $r ) {
+					ATC_App_Push::unregister( (string) ( self::body( $r )['token'] ?? '' ) );
+					return array( 'ok' => true );
+				},
+			)
+		);
+
 		/* --- Channel (our destination sites, partners) --- */
 
 		self::route(
@@ -392,6 +459,19 @@ final class ATC_API {
 				},
 			)
 		);
+		// Drivers: the code from the invitation link → an app key for that driver. The link works once.
+		register_rest_route(
+			self::NS,
+			'/auth/driver-link',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$b = self::body( $r );
+					return self::out( ATC_Driver_App::sign_in( (string) ( $b['code'] ?? '' ), (string) ( $b['device'] ?? '' ) ) );
+				},
+			)
+		);
 		// Travelers: ask for the email link (same as My bookings); the link carries a token for /traveler/bookings.
 		register_rest_route(
 			self::NS,
@@ -424,6 +504,7 @@ final class ATC_API {
 			array( 'app' ),
 			static function () {
 				self::revoke( (int) self::$key['id'] );
+				ATC_App_Push::forget_key( (int) self::$key['id'] );
 				return array( 'ok' => true );
 			}
 		);
@@ -503,8 +584,27 @@ final class ATC_API {
 		);
 	}
 
-	/** Company routes need a key tied to a company. */
+	/** Company routes need a key tied to a company, and not a driver's key (drivers see no prices or other rides). */
 	private static function company_only(): ?WP_Error {
+		if ( self::did() ) {
+			return new WP_Error( 'atc_api_scope', 'Drivers see their own rides only.', array( 'status' => 403 ) );
+		}
 		return self::pid() > 0 ? null : new WP_Error( 'atc_api_scope', 'This key is not tied to a company.', array( 'status' => 403 ) );
+	}
+
+	/** Driver routes need a driver's app key. */
+	private static function driver_only(): ?WP_Error {
+		return self::did() && self::pid() ? null : new WP_Error( 'atc_api_scope', 'This is for drivers signed in to the app.', array( 'status' => 403 ) );
+	}
+
+	/** The driver of this key, or 0. */
+	private static function did(): int {
+		return (int) ( self::$key['driver_id'] ?? 0 );
+	}
+
+	/** Who is signed in to the app: company | driver (other key kinds: their kind). */
+	private static function role(): string {
+		$k = (string) ( self::$key['kind'] ?? '' );
+		return 'app' === $k ? ( self::did() ? 'driver' : 'company' ) : $k;
 	}
 }

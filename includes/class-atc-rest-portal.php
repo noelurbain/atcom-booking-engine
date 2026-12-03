@@ -497,7 +497,16 @@ final class ATC_REST_Portal {
 		self::route( '/push/test', array( 'POST' => static fn() => rest_ensure_response( array( 'sent' => ATC_Push::to_user( get_current_user_id(), array( 'title' => '✅ Booking alerts are on', 'body' => 'This is how new bookings will reach you on this device.', 'url' => '/portal/bookings/', 'tag' => 'atc-test' ) ) ) ) ) );
 		self::route( '/operations', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Operations::provider_day( self::pid(), $r->get_query_params() ) ) ) );
 		self::route( '/units', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Operations::add_unit( self::pid(), self::body( $r ) ) ) ) );
-		self::route( '/drivers', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Trips::add_driver( self::pid(), self::body( $r ) ) ) ) );
+		self::route(
+			'/drivers',
+			array(
+				'GET'  => static fn() => rest_ensure_response( array( 'drivers' => ATC_Trips::drivers( self::pid() ) ) ),
+				'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Trips::add_driver( self::pid(), self::body( $r ) ) ),
+			)
+		);
+		self::route( '/drivers/(?P<id>\\d+)', array( 'PUT' => static fn( WP_REST_Request $r ) => self::out( ATC_Trips::update_driver( self::pid(), (int) $r['id'], self::body( $r ) ) ) ) );
+		// Drivers → "Invite to the app": email the driver a sign-in link.
+		self::route( '/drivers/(?P<id>\\d+)/invite', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Driver_App::invite( self::pid(), (int) $r['id'], (string) ( self::body( $r )['email'] ?? '' ) ) ) ) );
 
 		self::route(
 			'/meeting',
