@@ -64,6 +64,14 @@ final class ATC_REST_Control {
 		);
 		// Team actions on a booking.
 		$bk = static fn( string $action, callable $fn ) => self::route( '/bookings/(?P<number>[A-Za-z0-9]+)/' . $action, array( 'POST' => static fn( WP_REST_Request $r ) => self::out( $fn( (string) $r['number'], self::body( $r ) ) ) ) );
+		self::route(
+			'/providers/(?P<id>\d+)/price-sheet',
+			array(
+				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'html' => ATC_Mail::price_sheet( (int) $r['id'] ) ) ),
+				'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Mail::provider_price_sheet( (int) $r['id'] ) ),
+			)
+		);
+		$bk( 'followup', static fn( $n, $b ) => ATC_Mail::followup_unpaid( $n, (string) ( $b['text'] ?? '' ), ! empty( $b['force'] ) ) );
 		$bk(
 			'reassign',
 			static function ( $n, $b ) {

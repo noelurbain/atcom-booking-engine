@@ -104,14 +104,86 @@ final class ATC_Mail {
 		self::send( self::provider_to( $p ), 'Your ' . $doc . ' expires on ' . $date, self::wrap( 'A document expires soon', $body, 'Upload documents', home_url( '/portal/documents/' ) ), array( 'kind' => 'provider_doc_expiring' ) );
 	}
 
-	/** A provider went live on its own: what to do now. */
+	/** A provider went live on its own: what to do now, and exactly what travelers can book them for. */
 	public static function provider_live( array $p ): void {
 		$pay  = empty( ATC_Partner::payout_summary( (int) $p['id'] )['set'] );
 		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : '' ) . $p['name'] . ' is now live: travelers can find and book you.' ) )
+			. self::p( '<strong>Please check the table below carefully.</strong> These are the prices, vehicles and waiting times travelers book you at, and what you get paid for each trip. Every booking made at these prices is a firm booking that you must honor. If anything is wrong, change it in the portal (Prices and Vehicles) before you get bookings, or reply to this email.', true )
+			. self::price_sheet( (int) $p['id'] )
 			. self::p( 'Confirm each booking in the portal as soon as it arrives.' )
 			. ( $pay ? self::p( 'Add your payout details: we hold your payments until you do.' ) : '' )
 			. self::p( 'Upload your documents (permit and insurance) if you have not yet.' );
-		self::send( self::provider_to( $p ), 'You are live on Airport Transportation', self::wrap( 'You are live', $body, 'Open the portal', home_url( '/portal/' ) ), array( 'kind' => 'provider_live' ) );
+		self::send( self::provider_to( $p ), 'You are live on Airport Transportation: your prices', self::wrap( 'You are live', $body, 'Check my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_live' ) );
+	}
+
+	/** The same table sent on its own (from Control, or after big price changes): "this is what travelers book you at". */
+	public static function provider_price_sheet( int $party_id ) {
+		$p = ATC_Catalog::party( $party_id );
+		if ( ! $p || 'provider' !== ( $p['type'] ?? '' ) ) {
+			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );
+		}
+		$sheet = self::price_sheet( $party_id );
+		if ( '' === $sheet ) {
+			return new WP_Error( 'atc_empty', 'This provider has no live prices.', array( 'status' => 409 ) );
+		}
+		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : 'Hello, ' ) . 'this is what travelers can book ' . $p['name'] . ' for on Airport Transportation today.' ) )
+			. self::p( '<strong>Please check it carefully.</strong> Every booking made at these prices is a firm booking that you must honor, so each price must be one you are happy to drive for. "You get" is what we pay you for the whole trip; the traveler pays the price on the left. If anything is wrong or out of date, change it in the portal now, or reply to this email and we will help.', true )
+			. $sheet;
+		$sent = self::send( self::provider_to( $p ), 'Please check your prices: ' . $p['name'], self::wrap( 'Your prices and vehicles', $body, 'Check my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_price_sheet' ) );
+		ATC_Install::log( 'party', $party_id, 'price_sheet_sent', array( 'sent' => (bool) $sent ) );
+		return array( 'sent' => (bool) $sent, 'to' => self::provider_to( $p ) );
+	}
+
+	/**
+	 * Every live price of a provider, per airport: vehicle, passengers and bags, free waiting, zone, and for one way
+	 * and round trip what the traveler pays and what the provider gets. Empty when nothing is live.
+	 */
+	public static function price_sheet( int $party_id ): string {
+		global $wpdb;
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT a.iata, a.name airport, v.name vehicle, v.sort, s.max_passengers pax, s.max_bags bags, s.free_wait_minutes wait, z.name zone, pr.direction, pr.retail_cents, pr.provider_cents
+				FROM ' . ATC_Schema::table( 'services' ) . ' s
+				JOIN ' . ATC_Schema::table( 'airports' ) . ' a ON a.id = s.airport_id
+				JOIN ' . ATC_Schema::table( 'vehicle_types' ) . ' v ON v.id = s.vehicle_type_id
+				JOIN ' . ATC_Schema::table( 'prices' ) . ' pr ON pr.service_id = s.id
+				JOIN ' . ATC_Schema::table( 'zones' ) . " z ON z.id = pr.zone_id AND z.status = 'active'
+				WHERE s.party_id = %d AND s.status = 'live'
+				ORDER BY a.iata, v.sort, z.name, pr.direction",
+				$party_id
+			),
+			ARRAY_A
+		); // phpcs:ignore
+		if ( ! $rows ) {
+			return '';
+		}
+		$by = array();
+		foreach ( $rows as $r ) {
+			$k                                   = $r['iata'] . '|' . $r['vehicle'] . '|' . $r['zone'];
+			$by[ $r['iata'] ]['name']            = $r['airport'];
+			$by[ $r['iata'] ]['rows'][ $k ]      = ( $by[ $r['iata'] ]['rows'][ $k ] ?? array() ) + array( 'vehicle' => $r['vehicle'], 'pax' => (int) $r['pax'], 'bags' => (int) $r['bags'], 'wait' => (int) $r['wait'], 'zone' => $r['zone'] );
+			$by[ $r['iata'] ]['rows'][ $k ][ $r['direction'] ] = array( (int) $r['retail_cents'], (int) $r['provider_cents'] );
+		}
+		$usd = static fn( $c ) => 'USD ' . number_format( $c / 100, 2 );
+		$th  = 'padding:8px 6px;border-bottom:2px solid #15171C;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;text-align:left;color:#6D6D71';
+		$td  = 'padding:8px 6px;border-bottom:1px solid #ECE8E1;font-size:13px;line-height:1.4;vertical-align:top';
+		$out = '';
+		foreach ( $by as $iata => $a ) {
+			$out .= '<p style="margin:18px 0 6px;font-size:15px;font-weight:800">' . self::e( $a['name'] . ' (' . $iata . ')' ) . '</p>'
+				. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 10px"><tr>'
+				. '<th style="' . $th . '">Vehicle</th><th style="' . $th . '">Destination zone</th><th style="' . $th . '">One way</th><th style="' . $th . '">Round trip</th></tr>';
+			foreach ( $a['rows'] as $r ) {
+				$cell = static function ( $x ) use ( $usd ) {
+					return $x ? 'Traveler pays ' . $usd( $x[0] ) . '<br><strong>You get ' . $usd( $x[1] ) . '</strong>' : '<span style="color:#6D6D71">Not offered</span>';
+				};
+				$out .= '<tr><td style="' . $td . '"><strong>' . self::e( $r['vehicle'] ) . '</strong><br><span style="color:#6D6D71">Up to ' . $r['pax'] . ' passengers, ' . $r['bags'] . ' bags<br>' . $r['wait'] . ' min free waiting</span></td>'
+					. '<td style="' . $td . '">' . self::e( $r['zone'] ) . '</td>'
+					. '<td style="' . $td . '">' . $cell( $r['one_way'] ?? null ) . '</td>'
+					. '<td style="' . $td . '">' . $cell( $r['round_trip'] ?? null ) . '</td></tr>';
+			}
+			$out .= '</table>';
+		}
+		return $out;
 	}
 
 	/** A copy of the Provider Agreement the provider just accepted, with the date and version. */
@@ -696,6 +768,39 @@ final class ATC_Mail {
 	}
 
 	/* ---------- Every hour ---------- */
+
+	/**
+	 * A personal follow-up to a traveler who started a booking and didn't pay, from our team (signed Cristian
+	 * Flores), with the link back to their saved booking. Optional text replaces the middle paragraph.
+	 */
+	public static function followup_unpaid( string $number, string $text = '', bool $force = false ) {
+		$b = ATC_Checkout::find( $number );
+		if ( ! $b ) {
+			return new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) );
+		}
+		if ( 'held' !== $b['status'] ) {
+			return new WP_Error( 'atc_paid', 'This booking is not waiting for payment (' . $b['status'] . ').', array( 'status' => 409 ) );
+		}
+		$twin = ATC_Checkout::twin( $b );
+		if ( $twin && 'paid' === $twin['kind'] ) {
+			return new WP_Error( 'atc_twin', 'Already booked as ' . $twin['number'] . '.', array( 'status' => 409 ) );
+		}
+		if ( ! empty( $b['snap']['followup'] ) && ! $force ) {
+			return new WP_Error( 'atc_sent', 'A follow-up was already sent on ' . $b['snap']['followup'] . ' UTC. Send "force": true to send again.', array( 'status' => 409 ) );
+		}
+		$key  = ATC_Checkout::key_of( $b );
+		$b    = ATC_Checkout::find( $number );
+		$url  = add_query_arg( array( 'b' => $b['number'], 'k' => $key ), home_url( '/checkout/' ) );
+		$mid  = '' !== trim( $text ) ? self::p( esc_html( trim( $text ) ) ) : self::p( 'Your details are saved, so it only takes a minute to finish: check your flight, then pay securely by card. The price is fixed for the vehicle, and you can cancel for free up to 24 hours before pickup.' ) . self::p( 'If something stopped you (a question about the vehicle, the luggage, the payment or anything else), just reply to this email and I’ll help you personally.' );
+		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', I saw you started booking your private transfer with us but didn’t finish.' )
+			. self::table( self::trip_rows( $b ) ) . $mid
+			. self::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
+		$sent = self::send( (string) $b['email'], 'Can I help you finish your booking? (' . $b['number'] . ')', self::wrap( 'Your transfer is still waiting for you', $body, 'Finish my booking', $url ), array( 'booking_id' => (int) $b['id'], 'kind' => 'followup' ) );
+		$b['snap']['followup'] = gmdate( 'Y-m-d H:i:s' );
+		ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
+		ATC_Bookings::add_note( $b['number'], $sent ? 'Personal follow-up emailed to ' . $b['email'] . ' (finish your booking).' : 'The follow-up email could not be sent.' );
+		return array( 'sent' => (bool) $sent, 'number' => $b['number'], 'email' => $b['email'] );
+	}
 
 	public static function hourly(): void {
 		global $wpdb;

@@ -3736,7 +3736,12 @@
             p.status === 'live' ? h('button', { class: 'btn', type: 'button', onclick: function () {
               if (!confirm('Pause ' + p.name + '? They stop showing in search and get no new bookings. Rides already booked stay with them, their portal and directory profile keep working, and you can turn them back on any time.')) return;
               api('PUT', '/providers/' + id, { status: 'paused' }).then(function () { toast('Paused: no new bookings.'); viewProvider(id); }).catch(fail);
-            }, text: 'Pause selling' }) : null)),
+            }, text: 'Pause selling' }) : null,
+            h('button', { class: 'btn', type: 'button', title: 'Email them every live price: what the traveler pays, what they get, passengers, bags and free waiting time', onclick: function (e) {
+              if (!confirm('Email ' + p.name + ' their price sheet (every live price, what they get paid, passengers, bags and waiting time) and ask them to check it?')) return;
+              e.target.disabled = true;
+              api('POST', '/providers/' + id + '/price-sheet').then(function (r) { toast(r.sent ? 'Price sheet sent to ' + r.to + '.' : 'Could not send.', !r.sent); e.target.disabled = false; }).catch(function (x) { e.target.disabled = false; fail(x); });
+            }, text: 'Email price sheet' }))),
         nav
       ].concat(sections.map(function (x) { return sec(x[0], x[2]); })).concat([topBtn]));
 
