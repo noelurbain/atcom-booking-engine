@@ -269,6 +269,8 @@ final class ATC_Bookings {
 				'country'   => (string) ( $snap['from_country'] ?? '' ),
 				'device'    => (string) ( $snap['device'] ?? '' ),
 				'trail'     => (array) ( $snap['trail'] ?? array() ),
+				'twin'      => 'held' === $b['status'] ? ATC_Checkout::twin( array_merge( $b, array( 'snap' => $snap ) ) ) : array(),
+				'reminded'  => (string) ( $snap['reminded'] ?? '' ),
 				'pay_errors' => array_values( (array) ( $snap['pay_errors'] ?? array() ) ),
 				'affiliate' => $b['affiliate_id'] ? ( ATC_Catalog::party( (int) $b['affiliate_id'] )['name'] ?? '' ) : '',
 				'coupon'    => (string) $b['coupon_code'],

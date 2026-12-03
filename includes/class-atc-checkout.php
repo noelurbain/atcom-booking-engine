@@ -175,6 +175,47 @@ final class ATC_Checkout {
 		return $key;
 	}
 
+	/**
+	 * Another booking by the same traveler for the same trip, for an unpaid one: the paid booking that replaced it
+	 * ('paid'), or a newer unpaid try ('newer'). Same email or phone, same airport, first pickup within a day.
+	 */
+	public static function twin( array $b ): array {
+		global $wpdb;
+		$t     = self::t( 'bookings' );
+		$l     = self::t( 'booking_legs' );
+		$first = (string) ( $b['legs'][0]['pickup_at'] ?? $wpdb->get_var( $wpdb->prepare( "SELECT MIN(pickup_at) FROM {$l} WHERE booking_id = %d", (int) $b['id'] ) ) ); // phpcs:ignore
+		$phone = preg_replace( '/\D/', '', (string) $b['phone'] );
+		$rows  = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT b.number, b.status, b.created_at, b.snapshot, (SELECT MIN(x.pickup_at) FROM {$l} x WHERE x.booking_id = b.id) first_pickup FROM {$t} b WHERE b.id <> %d AND b.status NOT IN ('cancelled','refunded') AND ( LOWER(b.email) = %s OR ( %s <> '' AND REPLACE(REPLACE(REPLACE(b.phone,' ',''),'+',''),'-','') = %s ) ) AND b.created_at >= DATE_SUB(%s, INTERVAL 30 DAY) ORDER BY b.created_at DESC LIMIT 20",
+				(int) $b['id'],
+				strtolower( (string) $b['email'] ),
+				strlen( $phone ) >= 7 ? $phone : '',
+				$phone,
+				(string) $b['created_at']
+			),
+			ARRAY_A
+		); // phpcs:ignore
+		$iata  = (string) ( $b['snap']['iata'] ?? '' );
+		$newer = null;
+		foreach ( $rows as $r ) {
+			$sn = json_decode( (string) $r['snapshot'], true ) ?: array();
+			if ( (string) ( $sn['iata'] ?? '' ) !== $iata ) {
+				continue;
+			}
+			if ( $first && $r['first_pickup'] && abs( strtotime( $r['first_pickup'] . ' UTC' ) - strtotime( $first . ' UTC' ) ) > DAY_IN_SECONDS ) {
+				continue;
+			}
+			if ( 'held' !== $r['status'] ) {
+				return array( 'kind' => 'paid', 'number' => $r['number'], 'status' => $r['status'] );
+			}
+			if ( ! $newer && $r['created_at'] > $b['created_at'] ) {
+				$newer = array( 'kind' => 'newer', 'number' => $r['number'], 'status' => 'held' );
+			}
+		}
+		return $newer ?: array();
+	}
+
 	public static function snapshot( int $id, array $snap ): void {
 		self::save_snapshot( $id, $snap );
 	}

@@ -714,6 +714,16 @@ final class ATC_Mail {
 			if ( $first && strtotime( $first . ' UTC' ) < $now + DAY_IN_SECONDS ) {
 				continue; // Too late to be useful.
 			}
+			if ( 'quote' === (string) ( $b['channel'] ?? '' ) ) {
+				continue; // Made by our team from a quote: the traveler already got a personal email with the link.
+			}
+			$twin = ATC_Checkout::twin( $b );
+			if ( $twin ) {
+				// Already booked under another number, or tried again since: no "isn't booked yet" email.
+				$b['snap']['reminded'] = 'skipped: ' . $twin['kind'] . ' ' . $twin['number'];
+				ATC_Checkout::snapshot( (int) $id, $b['snap'] );
+				continue;
+			}
 			$key                   = ATC_Checkout::key_of( $b );
 			$b                     = ATC_Checkout::find( '', (int) $id );
 			$b['snap']['reminded'] = gmdate( 'Y-m-d H:i:s' );

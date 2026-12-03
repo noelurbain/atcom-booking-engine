@@ -228,6 +228,11 @@ final class ATC_Today {
 
 		// 6. Travelers who gave their details in the last 48 hours and didn't pay.
 		$unpaid = $wpdb->get_results( $wpdb->prepare( "SELECT number, first_name, last_name, email, phone, total_cents, created_at, snapshot FROM {$b} WHERE status = 'held' AND created_at >= %s AND snapshot NOT LIKE %s ORDER BY created_at DESC LIMIT 15", gmdate( 'Y-m-d H:i:s', $now - 2 * DAY_IN_SECONDS ), '%"legacy":true%' ), ARRAY_A ); // phpcs:ignore
+		foreach ( $unpaid as &$u ) {
+			$bk        = ATC_Checkout::find( (string) $u['number'] );
+			$u['twin'] = $bk ? ATC_Checkout::twin( $bk ) : array();
+		}
+		unset( $u );
 		$unpaid = array_map(
 			static function ( $r ) {
 				$snap = json_decode( (string) $r['snapshot'], true ) ?: array();
@@ -240,6 +245,8 @@ final class ATC_Today {
 					'route'    => trim( ( $snap['iata'] ?? '' ) . ' → ' . ( $snap['to'] ?? '' ) ),
 					'when'     => ! empty( $snap['search']['date'] ) ? $snap['search']['date'] . ( ! empty( $snap['search']['time'] ) ? ' ' . $snap['search']['time'] : '' ) : '',
 					'started'  => self::local( $r['created_at'], 'Europe/Paris', 'D j M, H:i' ),
+					'twin'     => $r['twin'],
+					'reminded' => ! empty( $snap['reminded'] ) && 0 !== strpos( (string) $snap['reminded'], 'skipped' ),
 				);
 			},
 			$unpaid

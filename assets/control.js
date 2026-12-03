@@ -377,7 +377,8 @@
           card('Started a booking, didn’t pay (48 h)', 'blue', r.unpaid.length, 'They got the automatic reminder. A personal message or WhatsApp often saves the sale.',
             table(['Booking', 'Traveler', 'Trip', 'Price', 'Started'], r.unpaid.map(function (x) {
               return h('tr', null, h('td', null, bookingLink(x.number)), h('td', null, x.traveler, h('div', { class: 'small atc-muted', text: x.email + (x.phone ? ' · ' + x.phone : '') })),
-                h('td', null, x.route, h('div', { class: 'small atc-muted', text: x.when })), h('td', { text: cash(x.total) }), h('td', { text: x.started }));
+                h('td', null, x.route, h('div', { class: 'small atc-muted', text: x.when })), h('td', { text: cash(x.total) }),
+                h('td', null, x.started, x.twin && x.twin.number ? h('div', null, h('span', { class: 'chip ' + (x.twin.kind === 'paid' ? 'green' : 'grey'), text: (x.twin.kind === 'paid' ? 'Booked as ' : 'Tried again: ') + x.twin.number })) : (x.reminded ? h('div', { class: 'small atc-muted', text: 'Reminder sent' }) : null)));
             }), 'Nobody left a booking unpaid in the last 48 hours.')),
           r.signups.length ? card('New provider sign-ups (14 days)', 'blue', r.signups.length, null,
             table(['Provider', 'Country', 'Signed up'], r.signups.map(function (x) { return h('tr', null, h('td', null, plink(+x.id, x.name)), h('td', { text: x.country || '' }), h('td', { text: (x.created_at || '').slice(0, 10) })); }), '')) : null,
@@ -1791,6 +1792,8 @@
                 h('div', null, h('span', { text: 'Site' }), h('strong', { text: b.source.site || '–' })),
                 h('div', null, h('span', { text: 'Channel' }), h('strong', { text: b.channel })),
                 b.source.country ? h('div', null, h('span', { text: 'Booked from' }), h('strong', { text: (function (c) { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) || c; } catch (e) { return c; } })(b.source.country) + (b.source.device ? ' · ' + b.source.device : '') })) : null,
+                b.source.twin && b.source.twin.number ? h('div', null, h('span', { text: b.source.twin.kind === 'paid' ? 'Booked as' : 'Tried again' }), bookingLink(b.source.twin.number)) : null,
+                b.source.reminded ? h('div', null, h('span', { text: 'Reminder' }), h('strong', { text: /^skipped/.test(b.source.reminded) ? 'Not sent (' + b.source.reminded.replace(/^skipped: /, '') + ')' : 'Sent ' + b.source.reminded + ' UTC' })) : null,
                 b.source.trail && b.source.trail.start_page ? h('div', null, h('span', { text: 'Searched from' }), h('strong', { text: b.source.trail.start_type + ' · ' + b.source.trail.start_page })) : null,
                 b.source.trail && b.source.trail.entry_page ? h('div', null, h('span', { text: 'Visit began on' }), h('strong', { text: b.source.trail.entry_type + ' · ' + b.source.trail.entry_page + (b.source.trail.source ? ' · from ' + b.source.trail.source : '') })) : null,
                 (b.source.pay_errors || []).length ? h('div', null, h('span', { text: 'Card failed' }), h('strong', { text: b.source.pay_errors.map(function (e) { return e.msg + (e.code ? ' (' + e.code + ')' : ''); }).join(' · ') })) : null,
