@@ -12,6 +12,31 @@ defined( 'ABSPATH' ) || exit;
 final class ATC_Brand {
 
 	public static function init(): void {
+		// The logo as a standalone SVG file, for affiliates and press: /wp-json/atc/v1/brand/logo.svg (?dark=1 for light words on dark).
+		add_action( 'rest_api_init', static function () {
+			register_rest_route(
+				'atc/v1',
+				'/brand/logo.svg',
+				array(
+					'methods'             => 'GET',
+					'permission_callback' => '__return_true',
+					'callback'            => static function ( WP_REST_Request $r ) {
+						if ( ! function_exists( 'atc_brand_logo' ) ) {
+							return new WP_Error( 'atc_no_logo', 'Logo not available.', array( 'status' => 404 ) );
+						}
+						$dark = ! empty( $r['dark'] );
+						$svg  = atc_brand_logo( $dark );
+						$svg  = preg_replace( '/^<svg [^>]*>/', '<svg xmlns="http://www.w3.org/2000/svg" width="1409" height="465" viewBox="0 0 1409 465" role="img" aria-label="Airport Transportation">', $svg );
+						$svg  = str_replace( 'currentColor', $dark ? '#E6E4DF' : '#6D6D71', $svg );
+						nocache_headers();
+						header( 'Content-Type: image/svg+xml; charset=utf-8' );
+						header( 'Content-Disposition: inline; filename="airport-transportation-logo' . ( $dark ? '-dark' : '' ) . '.svg"' );
+						echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . $svg; // phpcs:ignore
+						exit;
+					},
+				)
+			);
+		} );
 		add_action( 'login_init', array( __CLASS__, 'to_login_page' ), 1 );
 		add_action( 'login_enqueue_scripts', array( __CLASS__, 'login_style' ) );
 		add_filter( 'login_headerurl', static fn() => home_url( '/' ) );
