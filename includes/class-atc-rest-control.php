@@ -65,6 +65,13 @@ final class ATC_REST_Control {
 		// Team actions on a booking.
 		$bk = static fn( string $action, callable $fn ) => self::route( '/bookings/(?P<number>[A-Za-z0-9]+)/' . $action, array( 'POST' => static fn( WP_REST_Request $r ) => self::out( $fn( (string) $r['number'], self::body( $r ) ) ) ) );
 		self::route(
+			'/price-sheets',
+			array(
+				'GET'  => static fn() => rest_ensure_response( ATC_Mail::price_sheet_queue_status() ),
+				'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? self::out( ATC_Mail::queue_price_sheets( self::body( $r ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can send to many providers.', array( 'status' => 403 ) ),
+			)
+		);
+		self::route(
 			'/providers/(?P<id>\d+)/price-sheet',
 			array(
 				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'html' => ATC_Mail::price_sheet( (int) $r['id'] ) ) ),

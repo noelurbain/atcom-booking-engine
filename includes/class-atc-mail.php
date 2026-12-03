@@ -802,8 +802,50 @@ final class ATC_Mail {
 		return array( 'sent' => (bool) $sent, 'number' => $b['number'], 'email' => $b['email'] );
 	}
 
+	/**
+	 * Price sheets sent slowly: Control puts provider ids in a queue, and each hour a few go out
+	 * (so replies and price fixes come in at a pace the team can handle).
+	 */
+	public static function queue_price_sheets( array $in ) {
+		global $wpdb;
+		$exclude = array_map( 'intval', (array) ( $in['exclude'] ?? array() ) );
+		$ids     = $wpdb->get_col(
+			"SELECT DISTINCT p.id FROM " . ATC_Schema::table( 'parties' ) . " p JOIN " . ATC_Schema::table( 'legacy' ) . " g ON g.object_type = 'party' AND g.new_id = p.id AND g.source = 'atcom-old'
+			WHERE p.type = 'provider' AND p.status = 'live' AND p.email <> ''
+			AND EXISTS (SELECT 1 FROM " . ATC_Schema::table( 'services' ) . ' s JOIN ' . ATC_Schema::table( 'prices' ) . " pr ON pr.service_id = s.id WHERE s.party_id = p.id AND s.status = 'live')
+			AND NOT EXISTS (SELECT 1 FROM " . ATC_Schema::table( 'events' ) . " e WHERE e.object_type = 'party' AND e.object_id = p.id AND e.action = 'price_sheet_sent')
+			ORDER BY p.id"
+		); // phpcs:ignore
+		$ids     = array_values( array_diff( array_map( 'intval', $ids ), $exclude ) );
+		$per     = max( 1, min( 30, (int) ( $in['per_hour'] ?? 10 ) ) );
+		if ( empty( $in['dry'] ) ) {
+			update_option( 'atc_price_sheet_queue', array( 'ids' => $ids, 'per_hour' => $per, 'started' => gmdate( 'Y-m-d H:i:s' ), 'sent' => array() ), false );
+		}
+		return array( 'queued' => count( $ids ), 'per_hour' => $per, 'hours' => (int) ceil( count( $ids ) / $per ), 'dry' => ! empty( $in['dry'] ) );
+	}
+
+	public static function price_sheet_queue_status(): array {
+		$q = get_option( 'atc_price_sheet_queue', array() );
+		return array( 'left' => count( (array) ( $q['ids'] ?? array() ) ), 'sent' => count( (array) ( $q['sent'] ?? array() ) ), 'per_hour' => (int) ( $q['per_hour'] ?? 0 ), 'started' => (string) ( $q['started'] ?? '' ) );
+	}
+
+	private static function send_queued_price_sheets(): void {
+		$q = get_option( 'atc_price_sheet_queue', array() );
+		if ( empty( $q['ids'] ) ) {
+			return;
+		}
+		$batch    = array_splice( $q['ids'], 0, (int) ( $q['per_hour'] ?? 10 ) );
+		update_option( 'atc_price_sheet_queue', $q, false ); // taken off first, so a crash never sends twice
+		foreach ( $batch as $pid ) {
+			$r           = self::provider_price_sheet( (int) $pid );
+			$q['sent'][] = array( (int) $pid, is_wp_error( $r ) ? $r->get_error_code() : ( $r['sent'] ? 'sent' : 'failed' ) );
+		}
+		update_option( 'atc_price_sheet_queue', $q, false );
+	}
+
 	public static function hourly(): void {
 		global $wpdb;
+		self::send_queued_price_sheets();
 		$t   = ATC_Schema::table( 'bookings' );
 		$l   = ATC_Schema::table( 'booking_legs' );
 		$now = time();
