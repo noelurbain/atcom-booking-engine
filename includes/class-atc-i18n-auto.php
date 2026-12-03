@@ -793,8 +793,7 @@ final class ATC_I18n_Auto {
 				'data'    => wp_json_encode(
 					array(
 						'model'       => $model,
-						'max_tokens'  => 8000,
-						'temperature' => 0.2,
+						'max_tokens'  => 8000, // no temperature: the 5.x Claude models refuse it
 						'system'      => self::system_prompt( $l ) . ' Answer with the JSON object only, no other text.',
 						'messages'    => array( array( 'role' => 'user', 'content' => $user ) ),
 					)
