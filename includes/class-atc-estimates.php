@@ -225,7 +225,7 @@ final class ATC_Estimates {
 	/** Paid (held) at an estimated price: ask the companies at that airport for their price. */
 	public static function on_booked( int $booking_id ): void {
 		$b = ATC_Checkout::find( '', $booking_id );
-		if ( ! $b || ! self::is_booking( $b ) || ! empty( $b['snap']['estimate_quote'] ) ) {
+		if ( ! $b || ! self::is_booking( $b ) || ! empty( $b['snap']['estimate_quote'] ) || ! empty( $b['snap']['quote_booking'] ) ) {
 			return;
 		}
 		$b['snap']['estimate_for'] = self::companies_for( $b );

@@ -39,6 +39,8 @@ class ATC_Quotes {
 		register_rest_route( self::NS, '/control/quotes', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'rest_list' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/send', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_send' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/ask', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_ask' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/price', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_price' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/book', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_book' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/status', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_status' ), 'permission_callback' => $team ) );
 	}
 
@@ -493,6 +495,225 @@ class ATC_Quotes {
 		$wpdb->update( self::t(), array( 'status' => 'quoted' ), array( 'id' => (int) $q['id'] ) );
 		ATC_Install::log( 'quote', (int) $q['id'], 'sent', array( 'price' => $price ) );
 		return self::rest_list( new WP_REST_Request( 'GET' ) );
+	}
+
+	/**
+	 * Our team records a price a company sent by email (or WhatsApp), so it can be sent to the traveler
+	 * and booked like a price entered through the "Send my price" link.
+	 * in: {company, email?, vehicle, amount (what the company gets, USD), notes?}
+	 */
+	public static function rest_price( WP_REST_Request $r ) {
+		$q = self::get( (int) $r['id'] );
+		if ( ! $q ) {
+			return self::err( 'Request not found.', 404 );
+		}
+		$in      = self::body( $r );
+		$company = mb_substr( sanitize_text_field( (string) ( $in['company'] ?? '' ) ), 0, 120 );
+		$amount  = round( (float) ( $in['amount'] ?? 0 ), 2 );
+		if ( '' === $company || $amount <= 0 || $amount > 20000 ) {
+			return self::err( 'Give the company name and its price in USD (what the company gets).' );
+		}
+		$email = sanitize_email( (string) ( $in['email'] ?? '' ) );
+		$key   = '' !== $email && is_email( $email ) ? strtolower( $email ) : 'manual:' . sanitize_title( $company );
+		$q['snap']['offers'][ $key ] = array(
+			'email'   => '' !== $email && is_email( $email ) ? $email : $key,
+			'company' => $company,
+			'vehicle' => mb_substr( sanitize_text_field( (string) ( $in['vehicle'] ?? '' ) ), 0, 80 ),
+			'amount'  => $amount,
+			'notes'   => mb_substr( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ), 0, 800 ),
+			'at'      => self::now(),
+			'by'      => 'team',
+		);
+		self::save_snap( $q );
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t() . " SET status = 'priced', updated_at = %s WHERE id = %d AND status IN ('new','asked')", self::now(), (int) $q['id'] ) ); // phpcs:ignore
+		ATC_Install::log( 'quote', (int) $q['id'], 'price_recorded', array( 'company' => $company, 'amount' => $amount ) );
+		return rest_ensure_response( array( 'offer' => $key, 'traveler_price' => self::retail( $amount ), 'quote' => self::get( (int) $q['id'] ) ) );
+	}
+
+	/**
+	 * Make the booking for a quote at an agreed price and send the traveler the link to add flight details
+	 * and pay (normal card payment, not a hold). The rides sit with our "Local partner" placeholder until
+	 * our team gives them to the company (Control → the booking → give to another provider), or pays an
+	 * off-platform company by hand.
+	 * in: {offer? (key of a recorded price), price? (USD the traveler pays; default the offer's price + 25%),
+	 *      amount? (USD the company gets; default the offer's amount, or 75% of price), vehicle?, send? (default true)}
+	 */
+	public static function rest_book( WP_REST_Request $r ) {
+		global $wpdb;
+		$q = self::get( (int) $r['id'] );
+		if ( ! $q ) {
+			return self::err( 'Request not found.', 404 );
+		}
+		if ( ! empty( $q['snap']['booking'] ) ) {
+			return self::err( 'This request already has booking ' . $q['snap']['booking'] . '.', 409 );
+		}
+		$airport = $q['airport_id'] ? ATC_Catalog::airport( (int) $q['airport_id'] ) : null;
+		if ( ! $airport || empty( $airport['iata'] ) ) {
+			return self::err( 'This request has no airport in our list: add the airport first (Coverage).' );
+		}
+		$in    = self::body( $r );
+		$offer = null;
+		if ( ! empty( $in['offer'] ) ) {
+			$offer = $q['snap']['offers'][ strtolower( (string) $in['offer'] ) ] ?? null;
+			if ( ! $offer ) {
+				return self::err( 'That price is not on this request.' );
+			}
+		}
+		$price  = isset( $in['price'] ) && (float) $in['price'] > 0 ? round( (float) $in['price'], 2 ) : ( $offer ? self::retail( (float) $offer['amount'] ) : 0 );
+		$amount = isset( $in['amount'] ) && (float) $in['amount'] > 0 ? round( (float) $in['amount'], 2 ) : ( $offer ? (float) $offer['amount'] : round( $price * 0.75, 2 ) );
+		if ( $price <= 0 || $price > 50000 || $amount <= 0 || $amount > $price ) {
+			return self::err( 'Give the price the traveler pays (and what the company gets, lower than that).' );
+		}
+		$vehicle = trim( sanitize_text_field( (string) ( $in['vehicle'] ?? ( $offer['vehicle'] ?? '' ) ) ) );
+		$company = (string) ( $offer['company'] ?? ( $in['company'] ?? '' ) );
+		$pax     = (int) $q['adults'] + (int) $q['children'];
+
+		// Vehicle type: by name, else the smallest that seats everyone.
+		$types = ATC_Catalog::vehicle_types();
+		$vt    = 0;
+		foreach ( $types as $t ) {
+			if ( '' !== $vehicle && ( false !== stripos( $vehicle, (string) $t['name'] ) || false !== stripos( (string) $t['name'], $vehicle ) ) ) {
+				$vt = (int) $t['id'];
+				break;
+			}
+		}
+		if ( ! $vt ) {
+			usort( $types, static fn( $a, $b ) => (int) $a['max_passengers'] <=> (int) $b['max_passengers'] );
+			foreach ( $types as $t ) {
+				if ( (int) $t['max_passengers'] >= $pax ) {
+					$vt = (int) $t['id'];
+					break;
+				}
+			}
+			$vt = $vt ?: (int) end( $types )['id'];
+		}
+		$vname = '';
+		foreach ( ATC_Catalog::vehicle_types() as $t ) {
+			if ( (int) $t['id'] === $vt ) {
+				$vname = (string) $t['name'];
+			}
+		}
+
+		// The placeholder service: the Local partner at this airport, this vehicle type (not searchable: no zones).
+		$pid = ATC_Estimates::party_id( true );
+		$st  = ATC_Schema::table( 'services' );
+		$sid = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$st} WHERE party_id = %d AND airport_id = %d AND vehicle_type_id = %d", $pid, (int) $airport['id'], $vt ) ); // phpcs:ignore
+		if ( ! $sid ) {
+			$v = $wpdb->get_row( $wpdb->prepare( 'SELECT max_passengers, max_bags FROM ' . ATC_Schema::table( 'vehicle_types' ) . ' WHERE id = %d', $vt ), ARRAY_A );
+			$wpdb->insert( $st, array( 'party_id' => $pid, 'airport_id' => (int) $airport['id'], 'vehicle_type_id' => $vt, 'max_passengers' => (int) ( $v['max_passengers'] ?? 3 ), 'max_bags' => (int) ( $v['max_bags'] ?? 3 ), 'free_wait_minutes' => 60, 'min_notice_minutes' => 0, 'status' => 'live', 'created_at' => self::now(), 'updated_at' => self::now() ) );
+			$sid = (int) $wpdb->insert_id;
+		}
+
+		$search = ATC_Search::parse(
+			array(
+				'airport'     => $airport['iata'],
+				'to'          => $q['place'],
+				'lat'         => $q['lat'],
+				'lng'         => $q['lng'],
+				'date'        => $q['pickup_date'],
+				'time'        => $q['pickup_time'],
+				'dir'         => $q['dir'],
+				'return_date' => (string) $q['return_date'],
+				'adults'      => (int) $q['adults'],
+				'children'    => (int) $q['children'],
+			)
+		);
+		$fixed_offer  = array(
+			'service_id'      => $sid,
+			'party_id'        => $pid,
+			'zone_id'         => 0,
+			'vehicle_type_id' => $vt,
+			'retail'          => (int) round( 100 * $price ),
+			'provider_cents'  => (int) round( 100 * $amount ),
+			'name'            => $vname ?: ( $vehicle ?: 'Private vehicle' ),
+			'slug'            => '',
+			'provider'        => 'Local partner',
+			'units'           => null,
+		);
+		$fixed_search = array(
+			'airport'     => array( 'id' => (int) $airport['id'], 'name' => (string) $airport['name'], 'timezone' => (string) $airport['timezone'], 'iata' => (string) $airport['iata'] ),
+			'destination' => array( 'label' => (string) $q['place'], 'zone' => '', 'zone_id' => 0 ),
+		);
+
+		// The traveler, from the request.
+		$parts = preg_split( '/\s+/', trim( (string) $q['name'] ), 2 );
+		$key   = wp_generate_password( 24, false );
+		$num   = ATC_Codes::booking_number();
+		while ( $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . ATC_Schema::table( 'bookings' ) . ' WHERE number = %s', $num ) ) ) {
+			$num = ATC_Codes::booking_number();
+		}
+		$snap = array(
+			'key_hash'      => ATC_Checkout::key_hash_public( $key ),
+			'key_enc'       => ATC_Checkout::seal( $key ),
+			'search'        => $search,
+			'site'          => wp_parse_url( home_url(), PHP_URL_HOST ),
+			'iata'          => $airport['iata'],
+			'airport_id'    => (int) $airport['id'],
+			'timezone'      => $airport['timezone'],
+			'airport'       => $airport['name'],
+			'to'            => $q['place'],
+			'zone'          => '',
+			'vehicle'       => $fixed_offer['name'],
+			'slug'          => '',
+			'units'         => null,
+			'provider'      => 'Local partner',
+			'whatsapp'      => false,
+			'phone_country' => '',
+			'step'          => 'contact',
+			'lang'          => (string) ( $q['snap']['lang'] ?? '' ),
+			'quote_booking' => $q['number'],
+			'quote_company' => $company,
+			'fixed'         => array( 'offer' => $fixed_offer, 'search' => $fixed_search ),
+		);
+		$wpdb->insert(
+			ATC_Schema::table( 'bookings' ),
+			array(
+				'number'       => $num,
+				'status'       => 'held',
+				'channel'      => 'quote',
+				'trip_type'    => 'round_trip' === $search['trip'] ? 'round_trip' : 'one_way',
+				'first_name'   => mb_substr( (string) ( $parts[0] ?? '' ), 0, 80 ),
+				'last_name'    => mb_substr( (string) ( $parts[1] ?? '' ), 0, 80 ),
+				'email'        => (string) $q['email'],
+				'phone'        => (string) $q['phone'],
+				'adults'       => (int) $search['adults'],
+				'children'     => (int) $search['children'],
+				'lang'         => 'en',
+				'currency'     => 'USD',
+				'retail_cents' => $fixed_offer['retail'],
+				'total_cents'  => $fixed_offer['retail'],
+				'snapshot'     => wp_json_encode( $snap ),
+				'service_code' => ATC_Codes::service_code( (int) ATC_Settings::get( 'service_code_length' ) ),
+				'created_at'   => self::now(),
+				'updated_at'   => self::now(),
+			)
+		);
+		$bid = (int) $wpdb->insert_id;
+		if ( ! $bid ) {
+			return self::err( 'The booking could not be saved.', 500 );
+		}
+		$details = array( 'airline' => null, 'flight' => (string) $q['flight'] ?: null, 'landing_date' => $q['pickup_date'], 'landing_time' => $q['pickup_time'], 'suitcases' => (int) $q['bags'] );
+		ATC_Checkout::write_legs( $bid, $fixed_offer, $fixed_search, $search, $details );
+		ATC_Bookings::add_note( $num, 'Made by our team from quote ' . $q['number'] . ': USD ' . number_format( $price, 2 ) . ' for the traveler, USD ' . number_format( $amount, 2 ) . ' for ' . ( $company ?: 'the company' ) . '. Give the rides to that provider in Control, or pay them by hand if they are not on the platform.' );
+		ATC_Install::log( 'booking', $bid, 'made_from_quote', array( 'quote' => $q['number'], 'price' => $price, 'amount' => $amount ) );
+
+		$link = add_query_arg( array( 'b' => $num, 'k' => $key ), home_url( '/checkout/' ) );
+		$q['snap']['booking'] = $num;
+		$q['snap']['booked']  = array( 'price' => $price, 'amount' => $amount, 'company' => $company, 'at' => self::now() );
+		self::save_snap( $q );
+		$wpdb->update( self::t(), array( 'status' => 'won', 'updated_at' => self::now() ), array( 'id' => (int) $q['id'] ) );
+
+		$sent = false;
+		if ( ! isset( $in['send'] ) || ! empty( $in['send'] ) ) {
+			$body = ATC_Mail::p( 'Hi ' . self::nt( $parts[0] ?? $q['name'] ) . ', your private transfer is ready to book.' )
+				. ATC_Mail::table( array_merge( self::trip_rows( $q, true ), array( array( 'Vehicle', self::nt( $fixed_offer['name'] ) ), array( 'Price', 'USD ' . number_format( $price, 2 ) . ' in total, for the vehicle' . ( $q['return_date'] ? ', both ways' : '' ) ) ) ) )
+				. ATC_Mail::p( 'Check your flight details, then pay securely by card. Your booking is confirmed as soon as the payment goes through, and you get your driver’s meeting point by email.' )
+				. ATC_Mail::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
+			$sent = ATC_Mail::send( (string) $q['email'], 'Book your transfer: ' . $q['airport_label'] . ' (' . $num . ')', ATC_Mail::wrap( 'Your transfer is ready to book', $body, 'Check details and pay', $link ), array( 'kind' => 'quote_book', 'lang' => (string) ( $q['snap']['lang'] ?? '' ), 'keep' => array( $q['number'], $num, $q['airport_label'] ) ) );
+			ATC_Bookings::add_note( $num, $sent ? 'Payment link emailed to ' . $q['email'] . '.' : 'The payment link email could not be sent.' );
+		}
+		return rest_ensure_response( array( 'booking' => $num, 'link' => $link, 'emailed' => $sent, 'price' => $price, 'company_gets' => $amount, 'vehicle' => $fixed_offer['name'] ) );
 	}
 
 	public static function rest_status( WP_REST_Request $r ) {

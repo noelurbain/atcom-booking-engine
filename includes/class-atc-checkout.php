@@ -44,6 +44,20 @@ final class ATC_Checkout {
 		return array( $retail + $x, $provider + $px );
 	}
 
+	/**
+	 * The offer behind a booking: a booking made by our team from a quote keeps its agreed price
+	 * (snap.fixed); every other booking is priced again from today's search.
+	 */
+	public static function priced( array $b, array $q ) {
+		$f = $b['snap']['fixed'] ?? null;
+		if ( is_array( $f ) && ! empty( $f['offer'] ) ) {
+			$s                = $f['search'];
+			$s['query']       = $q;
+			return array( 'offer' => $f['offer'], 'search' => $s );
+		}
+		return self::offer( $q, (int) ( $b['legs'][0]['service_id'] ?? 0 ) );
+	}
+
 	public static function offer( array $q, int $service_id ) {
 		global $wpdb;
 		$res   = ATC_Search::run( $q );
@@ -83,6 +97,10 @@ final class ATC_Checkout {
 	}
 
 	/* ---------- Access ---------- */
+
+	public static function key_hash_public( string $key ): string {
+		return self::key_hash( $key );
+	}
 
 	private static function key_hash( string $key ): string {
 		return hash_hmac( 'sha256', $key, wp_salt( 'auth' ) );
@@ -296,7 +314,7 @@ final class ATC_Checkout {
 	}
 
 	/** (Re)write the trip legs: arrival, and the return for a round trip. Money split half and half. */
-	private static function write_legs( int $booking_id, array $o, array $s, array $q, array $d ): void {
+	public static function write_legs( int $booking_id, array $o, array $s, array $q, array $d ): void {
 		global $wpdb;
 		$t   = self::t( 'booking_legs' );
 		$tz  = (string) $s['airport']['timezone'];
@@ -465,8 +483,7 @@ final class ATC_Checkout {
 		if ( 'round_trip' === $q['trip'] ) {
 			$q['return_date'] = $d['return_date'];
 		}
-		$service = (int) ( $b['legs'][0]['service_id'] ?? 0 );
-		$got     = self::offer( $q, $service );
+		$got     = self::priced( $b, $q );
 		if ( is_wp_error( $got ) ) {
 			return $got;
 		}
@@ -527,7 +544,7 @@ final class ATC_Checkout {
 	public static function rehold( array $b, string $key ) {
 		global $wpdb;
 		$q   = ATC_Search::parse( (array) ( $b['snap']['search'] ?? array() ) );
-		$got = self::offer( $q, (int) ( $b['legs'][0]['service_id'] ?? 0 ) );
+		$got = self::priced( $b, $q );
 		if ( is_wp_error( $got ) ) {
 			return $got;
 		}
@@ -659,7 +676,7 @@ final class ATC_Checkout {
 		}
 		$body['automatic_payment_methods'] = array( 'enabled' => 'true' );
 		// Estimated price: only hold the card; it is charged when our team gives the ride to a provider.
-		if ( ATC_Estimates::is_booking( $b ) ) {
+		if ( ATC_Estimates::is_booking( $b ) && empty( $b['snap']['quote_booking'] ) ) {
 			$body['capture_method']       = 'manual';
 			$body['metadata']['estimate'] = '1';
 		} elseif ( class_exists( 'ATC_Cash' ) && ATC_Cash::chosen( $b ) && ATC_Cash::eligible( $b ) ) {
