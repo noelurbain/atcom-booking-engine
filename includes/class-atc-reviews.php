@@ -43,6 +43,15 @@ final class ATC_Reviews {
 	public static function routes(): void {
 		register_rest_route(
 			'atc/v1',
+			'/control/reviews/ask',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				'callback'            => static fn( WP_REST_Request $r ) => rest_ensure_response( self::ask( (array) $r->get_json_params() ) ),
+			)
+		);
+		register_rest_route(
+			'atc/v1',
 			'/control/reviews/public',
 			array(
 				array(
@@ -70,6 +79,40 @@ final class ATC_Reviews {
 				),
 			)
 		);
+	}
+
+	/**
+	 * POST /control/reviews/ask {numbers:[…], test_to?:email}: personal rating emails for finished rides
+	 * that were never asked and not rated. Skips anything else and says why.
+	 */
+	public static function ask( array $b ): array {
+		$out = array( 'sent' => array(), 'skipped' => array() );
+		foreach ( array_slice( (array) ( $b['numbers'] ?? array() ), 0, 50 ) as $n ) {
+			$bk = ATC_Checkout::find( strtoupper( sanitize_key( (string) $n ) ) );
+			if ( ! $bk ) {
+				$out['skipped'][] = $n . ': not found';
+				continue;
+			}
+			if ( ATC_Manage::reviewed( (int) $bk['id'] ) ) {
+				$out['skipped'][] = $n . ': already rated';
+				continue;
+			}
+			if ( ! ATC_Manage::can_review( $bk ) ) {
+				$out['skipped'][] = $n . ': not ridden yet or not confirmed';
+				continue;
+			}
+			$test = sanitize_email( (string) ( $b['test_to'] ?? '' ) );
+			if ( '' === $test && ! empty( $bk['snap']['review_asked'] ) ) {
+				$out['skipped'][] = $n . ': already asked on ' . $bk['snap']['review_asked'];
+				continue;
+			}
+			if ( ATC_Mail::review_ask_personal( $bk, $test ) ) {
+				$out['sent'][] = $n . ( $test ? ' (test to ' . $test . ')' : '' );
+			} else {
+				$out['skipped'][] = $n . ': email failed';
+			}
+		}
+		return $out;
 	}
 
 	public static function curated( string $opt = self::OPT ): array {

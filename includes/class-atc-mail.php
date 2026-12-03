@@ -755,6 +755,41 @@ final class ATC_Mail {
 		self::team( 'Not confirmed yet: ' . $b['number'] . ' · ' . ( $p['name'] ?? '' ), self::wrap( 'Not confirmed yet: ' . $b['number'], self::p( self::e( $p['name'] ?? '' ) . ' has not confirmed this booking within its confirmation time.' . ( ATC_Settings::get( 'provider_reminders' ) ? ' We reminded them.' : ' (Provider reminders are paused, so they were not reminded.)' ) . ' Call them, or give the booking to another provider in Control.' ) . self::table( self::team_rows( $b ) ), 'Open in Control', home_url( '/control/bookings/' . $b['number'] . '/' ) ) );
 	}
 
+	/**
+	 * A personal "how was your ride?" from our team (signed Cristian Flores) for rides that never got the
+	 * automatic rating emails (old-site bookings). Star links open the booking page with the rating chosen.
+	 * $test_to sends the same email to another address and changes nothing on the booking.
+	 */
+	public static function review_ask_personal( array $b, string $test_to = '' ): bool {
+		$key  = ATC_Checkout::key_of( $b );
+		$url  = ATC_Checkout::reservation_url( $b['number'], $key );
+		$air  = ! empty( $b['snap']['airport_id'] ) ? ATC_Catalog::airport( (int) $b['snap']['airport_id'] ) : null;
+		$city = $air ? (string) ( $air['city'] ?: $air['name'] ) : (string) ( $b['snap']['airport'] ?? '' );
+		$last = '';
+		foreach ( (array) ( $b['legs'] ?? array() ) as $l ) {
+			$last = max( $last, (string) $l['pickup_at'] );
+		}
+		$month = $last ? date_i18n( 'F', strtotime( $last . ' UTC' ) ) : '';
+		$stars = '';
+		for ( $i = 5; $i >= 1; $i-- ) {
+			$stars .= '<a href="' . esc_url( add_query_arg( 'rate', $i, $url ) . '#rate' ) . '" style="display:inline-block;margin:0 6px 6px 0;padding:10px 14px;border:1px solid #ECE8E1;border-radius:12px;color:#15171C;text-decoration:none;font-weight:800"><span style="color:#E08A00">' . str_repeat( '★', $i ) . '</span> ' . $i . '</a>';
+		}
+		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ',' )
+			. self::p( 'I’m Cristian from Airport Transportation. You rode with us' . ( $city ? ' in ' . self::nt( $city ) : '' ) . ( $month ? ' in ' . self::e( $month ) : '' ) . ', and I’d love to know how it went.' )
+			. self::p( 'Could you rate your transfer? One tap on the stars is enough, and a few words help other travelers choose.' )
+			. '<div style="margin:12px 0">' . $stars . '</div>'
+			. self::p( 'If anything wasn’t right, choose 1 or 2 stars and I’ll get back to you personally.' )
+			. self::p( 'Thank you for traveling with us,<br>Cristian Flores<br>Customer Service, Airport Transportation' );
+		$subject = 'How was your transfer' . ( $city ? ' in ' . $city : '' ) . '?';
+		$ok      = self::send( '' !== $test_to ? $test_to : $b['email'], $subject, self::wrap( 'How was your ride?', $body ), array( 'booking_id' => '' !== $test_to ? 0 : (int) $b['id'], 'kind' => 'review_personal' ) );
+		if ( $ok && '' === $test_to ) {
+			$b                         = ATC_Checkout::find( '', (int) $b['id'] );
+			$b['snap']['review_asked'] = gmdate( 'Y-m-d H:i:s' );
+			ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
+		}
+		return $ok;
+	}
+
 	/** After a good provider rating: one email inviting a public review of Airport Transportation. */
 	public static function public_review_invite( array $b, array $inv ): void {
 		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', thank you for rating your ride. Airport Transportation is a small team, and a few words about booking with us on ' . self::nt( $inv['site'] ) . ' help other travelers find us. It takes a minute.' );

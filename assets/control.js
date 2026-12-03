@@ -110,6 +110,88 @@
     a.addEventListener('click', function (e) { e.preventDefault(); go(a.getAttribute('data-view')); });
   });
 
+
+  /* One-line explanation under every tab bar for the tab that is open (Noel, 3 Dec 2026). Key: "Page title|Tab", or "Tab" alone. */
+  var PILL_HELP = {
+    'Bookings|All': 'Every booking, paid or not, newest first.',
+    'Coming up': 'Paid bookings with a ride still to come.',
+    'No provider': 'Paid bookings whose ride has no real provider yet (still on the Local partner placeholder). Give the ride to a company.',
+    'Paid': 'Bookings the traveler has paid.',
+    'Not paid': 'Bookings started but not paid yet (held). Reminders and follow-ups go from here; twins show when they booked again.',
+    'Cancelled': 'Bookings cancelled by the traveler or by us.',
+    'Providers|All': 'Every transport company on the platform, whatever its status.',
+    'Live': 'Approved and selling: travelers can book them today.',
+    'Pending': 'Signed up or imported but not approved yet (documents, prices or agreement missing).',
+    'Not invited yet': 'Companies we added that never got a portal invitation.',
+    'Invited, no password yet': 'Got the portal invitation but never set a password or signed in.',
+    'Using the portal': 'Signed in to the portal at least once.',
+    'Links to us': 'Their website links to AirportTransportation.com (checked automatically).',
+    'Website, no link to us': 'They have a website but no link to us yet: ask for one.',
+    'Live providers (email A)': 'Old-site providers now live on the new platform, for the email to live providers.',
+    'Applied, never answered (email C)': 'Applied on the old site and never answered our emails.',
+    'Former providers without prices (email B)': 'Old-site providers with no prices on the new platform yet.',
+    'Affiliates|All': 'Every affiliate, whatever its status.',
+    'To review': 'Applied to the affiliate program and waiting for our approval.',
+    'Approved': 'Active affiliates: their links earn commission.',
+    'Paused': 'Paused: their links still work, but they earn nothing new.',
+    'Declined': 'Not accepted, or asked to leave the program.',
+    'Quote requests|Open': 'Travelers asked for a price we couldn’t show online: get a price from a local company and send it.',
+    'Booked': 'The traveler booked from our price.',
+    'Closed': 'Closed without a booking.',
+    'Quote requests|All': 'Every price request.',
+    'Tickets|Open': 'Problems still open with a traveler or a provider.',
+    'Urgent or overdue': 'Open tickets that are urgent or past their answer time. Do these first.',
+    'Waiting on us': 'The last message is from the traveler or provider: it’s our turn to answer.',
+    'Money on hold': 'Tickets holding a payout or a refund until they’re solved.',
+    'Resolved': 'Solved and closed.',
+    'Tickets|All': 'Every ticket.',
+    'Still on a placeholder': 'Pages still using a generic image: give them their own photo.',
+    'Have their own photo': 'Pages with their own image.',
+    'Page images|All': 'Every page with its image.',
+    'Local companies|All': 'Every local company we found, at every airport.',
+    'Invited': 'Got our invitation to join (or claim their profile).',
+    'Not invited': 'Found but not contacted yet.',
+    'No email': 'No email address found: contact them by phone, WhatsApp or their website form.',
+    'Answered or joined': 'Sent us a price, is signing up, or already joined.',
+    'With prices': 'We have their prices (sent by email or found on their site).',
+    'Platforms (price reference)': 'Booking platforms we watch only to compare prices, not to invite.',
+    'By country': 'Where the people searching are, by country (from their connection), and which countries book.',
+    'By page': 'Where on our site the search started or the visit began: blog, home, booking page, route page…',
+    'By source': 'Where the visitor came from: Google, a link, an affiliate, direct.',
+    'By device': 'Phone, tablet or computer.',
+    'Card failures': 'Payments that failed and why (bank declined, authentication…). Follow up with these travelers.',
+    'By airport': 'Searches per airport and how many found something to book.',
+    'By zone': 'Searches per destination zone at each airport.',
+    'Nothing to sell': 'Searches that found no vehicle: missing prices, zones or providers.',
+    'Top destinations': 'The hotels and places people search for most.',
+    'Not served': 'Places people searched that no zone covers yet.',
+    'Top bookings': 'Which airports, providers and affiliates bring the most bookings.',
+    'Traveler count': 'How many travelers per search: couples, families, groups.'
+  };
+  var pillHelpQueued = false;
+  function pillHelp() {
+    pillHelpQueued = false;
+    var h1 = document.querySelector('.atc-head h1');
+    var page = h1 ? h1.textContent.trim() : '';
+    document.querySelectorAll('.pe-pills, .pe-bar').forEach(function (bar) {
+      if (bar.querySelector('.cov-help')) return; // Coverage writes its own
+      var next = bar.nextElementSibling;
+      var help = next && next.classList && next.classList.contains('pill-help') ? next : null;
+      var on = bar.querySelector('.pe-pill.on');
+      var label = on ? on.textContent.replace(/[\s·(]*\d[\d,]*\)?\s*$/, '').trim() : '';
+      var txt = label ? (PILL_HELP[page + '|' + label] || PILL_HELP[label] || '') : '';
+      if (!txt) { if (help) help.remove(); return; }
+      if (!help) {
+        help = document.createElement('p');
+        help.className = 'small atc-muted pill-help';
+        help.style.margin = '6px 2px 10px';
+        bar.parentNode.insertBefore(help, bar.nextSibling);
+      }
+      if (help.textContent !== txt) help.textContent = txt;
+    });
+  }
+  new MutationObserver(function () { if (!pillHelpQueued) { pillHelpQueued = true; requestAnimationFrame(pillHelp); } }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+
   function route() {
     var parts = path().split('/');
     document.querySelectorAll('a[data-view]').forEach(function (a) {
