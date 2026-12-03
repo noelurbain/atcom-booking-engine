@@ -697,9 +697,20 @@
           api('POST', '/p2p/rules', { per_km: perKm.value, free_km: freeKm.value }).then(function () { toast('Saved. New hotel-to-hotel searches use it.'); }).catch(fail).then(function () { e.target.disabled = false; });
         } })),
       h('p', { class: 'small atc-muted', text: 'For a cheaper or bigger vehicle the per-km amount is scaled by its price. Travelers see hotel-to-hotel prices in the search box (“Hotel to hotel”) only from providers switched on below.' }));
+    var allBox = h('input', { type: 'checkbox' });
+    var allNote = h('span', { class: 'small atc-muted', text: 'Loading…' });
+    var allCard = h('section', { class: 'card pad', style: 'gap:6px' },
+      h('label', { class: 'strong' }, allBox, ' On for all live providers'),
+      h('p', { class: 'small atc-muted', text: 'Off: only the providers switched on below (and in their portal) get hotel-to-hotel rides. On: every live provider does, except those who switched it off themselves.' }), allNote);
+    api('GET', '/p2p/all').then(function (r) { allBox.checked = !!r.all; allNote.textContent = r.all ? 'On for everyone (' + r.off + ' switched off).' : 'Only switched-on providers (' + r.on + ').'; }).catch(fail);
+    allBox.addEventListener('change', function () {
+      allBox.disabled = true;
+      api('POST', '/p2p/all', { on: allBox.checked ? 1 : 0 }).then(function (r) { allBox.disabled = false; allNote.textContent = r.all ? 'On for everyone (' + r.off + ' switched off).' : 'Only switched-on providers (' + r.on + ').'; toast('Saved.'); }).catch(function (x) { allBox.disabled = false; allBox.checked = !allBox.checked; fail(x); });
+    });
     add(app, [
       h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Point to point' }),
-        h('p', { class: 'atc-muted', text: 'Rides between two places served from the same airport (travelers: “Private transfer”, form: “Transfers between hotels”). Price = the farther place’s airport price + USD 1.20 per extra km of the loop airport → A → B → airport (first 10 km free), scaled by vehicle. Same zone = that zone’s price. Travelers search it with “Hotel to hotel” in the search box; they send a request and our team sends the payment link.' }))),
+        h('p', { class: 'atc-muted', text: 'Rides between two places served from the same airport (travelers: “Private transfer”, form: “Transfers between hotels”). Price = the farther place’s airport price + USD 1.20 per extra km of the loop airport → A → B → airport (first 10 km free), scaled by vehicle. Same zone = that zone’s price. Travelers search it with “Hotel to hotel” in the search box and book it online like any transfer (one ride A → B, paid by card).' }))),
+      allCard,
       rulesCard,
       h('section', { class: 'card pad', style: 'gap:10px' },
         h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px' }, h('span', { class: 'strong', text: 'Airport' }), code, h('button', { class: 'btn', type: 'button', text: 'Load zones', onclick: loadSetup })),
@@ -724,14 +735,14 @@
         history.replaceState({}, '', C.base + 'p2p/?airport=' + encodeURIComponent(d.airport.iata || code.value));
         clear(provs);
         add(provs, h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', { text: 'Providers at ' + (d.airport.iata || d.airport.name) })),
-          h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: 'Switched on = they get point-to-point rides when it opens on the site. Their own airport prices are used; nothing changes for them until then.' }),
+          h('p', { class: 'small atc-muted', style: 'padding:0 16px', text: 'Switched on = travelers can book them hotel to hotel, priced from their own airport prices. “Follows the setting” = they never chose; the setting above decides.' }),
           h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['Provider', 'Point to point'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
             h('tbody', null, d.providers.length ? d.providers.map(function (p) {
               var cb = h('input', { type: 'checkbox', checked: p.on, onchange: function () {
                 cb.disabled = true;
                 api('POST', '/providers/' + p.id + '/p2p', { on: cb.checked ? 1 : 0 }).then(function () { cb.disabled = false; toast(cb.checked ? p.name + ': on.' : p.name + ': off.'); }).catch(function (e) { cb.disabled = false; cb.checked = !cb.checked; fail(e); });
               } });
-              return h('tr', null, h('td', null, h('a', { href: C.base + 'providers/' + p.id + '/', 'data-go': 'providers/' + p.id, text: p.name })), h('td', null, h('label', null, cb, ' On')));
+              return h('tr', null, h('td', null, h('a', { href: C.base + 'providers/' + p.id + '/', 'data-go': 'providers/' + p.id, text: p.name })), h('td', null, h('label', null, cb, ' On'), p.choice === null ? h('span', { class: 'small atc-muted', text: ' · follows the setting' }) : null));
             }) : h('tr', null, h('td', { colspan: 2, class: 'atc-muted', text: 'No live provider here.' })))))));
       }).catch(fail);
     }
@@ -1370,8 +1381,29 @@
             h('button', { type: 'button', class: sent ? 'btn' : 'btn dark', text: sent ? 'Sent ✓ (send again)' : 'Send to traveler', onclick: function (e) {
               e.target.disabled = true;
               api('POST', '/quotes/' + q.id + '/send', { email: o.email, price: price.value }).then(function () { toast('Price sent to the traveler.'); load(); }).catch(function (x) { e.target.disabled = false; fail(x); });
-            } }))));
+            } }),
+            q.status !== 'won' ? h('button', { type: 'button', class: 'btn', text: 'Book this quote', title: 'Make the booking at this price and email the traveler the payment link', onclick: function (e) {
+              if (!confirm('Make the booking at USD ' + Number(price.value).toFixed(2) + ' and email ' + q.traveler + ' the payment link?')) return;
+              e.target.disabled = true;
+              api('POST', '/quotes/' + q.id + '/book', { offer: o.email, price: price.value, send: 1 }).then(function (r) { toast('Booking ' + r.booking + ' made' + (r.emailed ? ', payment link sent.' : '.')); load(); }).catch(function (x) { e.target.disabled = false; fail(x); });
+            } }) : null)));
       });
+      // A price that came by email or WhatsApp: book it by hand.
+      if (!q.booking && q.status !== 'won' && q.status !== 'closed') {
+        var bp = h('input', { type: 'number', min: 1, step: '0.01', placeholder: 'Traveler pays', style: 'max-width:130px', 'aria-label': 'Traveler pays, USD' });
+        var ba = h('input', { type: 'number', min: 1, step: '0.01', placeholder: 'Company gets', style: 'max-width:130px', 'aria-label': 'Company gets, USD' });
+        var bc = h('input', { type: 'text', placeholder: 'Company', style: 'max-width:180px', 'aria-label': 'Company' });
+        var bv = h('input', { type: 'text', placeholder: 'Vehicle (e.g. Minivan)', style: 'max-width:170px', 'aria-label': 'Vehicle' });
+        add(offers, h('details', { class: 'card pad' }, h('summary', { class: 'strong', text: 'Book this quote by hand (price came by email or WhatsApp)' }),
+          h('div', { class: 'atc-actions', style: 'flex-wrap:wrap;gap:8px;margin-top:8px' }, bp, ba, bc, bv,
+            h('button', { type: 'button', class: 'btn dark', text: 'Book and send the payment link', onclick: function (e) {
+              if (!(+bp.value > 0) || !(+ba.value > 0) || +ba.value > +bp.value) { toast('Give what the traveler pays and what the company gets (lower).', true); return; }
+              if (!confirm('Make the booking at USD ' + Number(bp.value).toFixed(2) + ' and email ' + q.traveler + ' the payment link?')) return;
+              e.target.disabled = true;
+              api('POST', '/quotes/' + q.id + '/book', { price: bp.value, amount: ba.value, company: bc.value, vehicle: bv.value, send: 1 }).then(function (r) { toast('Booking ' + r.booking + ' made' + (r.emailed ? ', payment link sent.' : '.')); load(); }).catch(function (x) { e.target.disabled = false; fail(x); });
+            } })),
+          h('p', { class: 'small atc-muted', text: 'The booking keeps this price; after payment, give the ride to the company in the booking (or pay them by hand if they are not on the platform).' })));
+      }
       function setStatus(s) { api('POST', '/quotes/' + q.id + '/status', { status: s }).then(function () { load(); }).catch(fail); }
       return h('div', { class: 'card pad', style: 'gap:10px' },
         h('div', { class: 'atc-actions', style: 'justify-content:space-between' },

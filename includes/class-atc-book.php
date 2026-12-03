@@ -286,6 +286,10 @@ final class ATC_Book {
 				$air_txt   = $res['airport'] ? ( $res['airport']['iata'] ? $res['airport']['iata'] . ' · ' . $res['airport']['city'] : $res['airport']['name'] ) : '–';
 				$place_txt = $res['destination']['label'] ?? ( $q['to'] ?: '–' );
 				$rev       = 'to_airport' === ( $q['dir'] ?? '' );
+				if ( ! empty( $res['p2p'] ) ) {
+					$air_txt = $res['destination']['label'] ?? $q['b_to']; // shown as "To"
+					$place_txt = $res['from']['label'] ?? $q['to'];       // shown as "From"
+				}
 				?>
 				<span><small>From</small><strong><?php echo esc_html( $rev ? $place_txt : $air_txt ); ?></strong></span>
 				<span><small>To</small><strong><?php echo esc_html( $rev ? $air_txt : $place_txt ); ?></strong></span>
@@ -422,6 +426,12 @@ final class ATC_Book {
 						<?php
 						$rev    = 'to_airport' === $q['dir'];
 						$a_ll   = $res['airport']['lat'] . ',' . $res['airport']['lng'];
+						if ( ! empty( $res['p2p'] ) ) {
+							// Hotel to hotel: A → B, the "airport" end of the drawing is the drop-off.
+							$res['airport'] = array_merge( $res['airport'], array( 'name' => $res['destination']['label'], 'label' => $res['destination']['label'], 'lat' => $res['destination']['lat'], 'lng' => $res['destination']['lng'] ) );
+							$res['destination'] = array_merge( $res['destination'], array( 'label' => $res['from']['label'], 'lat' => $res['from']['lat'], 'lng' => $res['from']['lng'], 'zone' => $res['from']['zone'] ) );
+							$a_ll = $res['airport']['lat'] . ',' . $res['airport']['lng'];
+						}
 						$p_ll   = $res['destination']['lat'] . ',' . $res['destination']['lng'];
 						$a_line = '<span><i class="ab-dot' . ( $rev ? ' is-to' : '' ) . '"></i>' . esc_html( $res['airport']['name'] ) . '</span>';
 						$p_line = '<span><i class="ab-dot' . ( $rev ? '' : ' is-to' ) . '"></i><span>' . esc_html( $res['destination']['label'] ) . ( $res['destination']['zone'] ? '<small class="ab-muted">Zone: ' . esc_html( $res['destination']['zone'] ) . '</small>' : '' ) . '</span></span>';
@@ -438,26 +448,22 @@ final class ATC_Book {
 	}
 
 	/**
-	 * Hotel to hotel: live prices from the point-to-point formula (providers who switched it on), then a request
-	 * form prefilled with the chosen ride. Our team confirms availability and sends the payment link.
+	 * Hotel to hotel: live prices from the point-to-point formula (providers who switched it on), booked through the
+	 * normal checkout (0.83.0). The request form stays for rides with no price or special needs.
 	 */
 	private static function p2p_results( array $q ): string {
 		$airport = ATC_Search::find_airport( $q['airport'] );
 		$pax     = (int) $q['adults'] + (int) $q['children'];
-		$res     = null === $q['lat'] || null === $q['blat'] ? array( 'reason' => 'no_places', 'offers' => array() ) : ATC_P2P::quote(
-			array( 'airport' => $q['airport'], 'alat' => $q['lat'], 'alng' => $q['lng'], 'blat' => $q['blat'], 'blng' => $q['blng'], 'pax' => $pax )
-		);
-		// One offer per vehicle category: the cheapest that fits.
+		$res     = ATC_P2P::as_search( $q );
+		// One offer per vehicle category: the cheapest (the search already dropped what doesn't fit or is too soon).
 		$best = array();
 		foreach ( (array) $res['offers'] as $o ) {
-			if ( ! $o['fits'] ) {
-				continue;
-			}
 			$k = $o['vehicle'];
 			if ( ! isset( $best[ $k ] ) || $o['retail'] < $best[ $k ]['retail'] ) {
 				$best[ $k ] = $o;
 			}
 		}
+		$rq = $res['query'];
 		$from  = $q['to'];
 		$to    = $q['b_to'];
 		$route = $from . ' → ' . $to;
@@ -475,7 +481,6 @@ final class ATC_Book {
 			<p class="ab-muted" style="margin:0 0 18px"><?php echo esc_html( ( '' !== $when ? $when . ' · ' : '' ) . $pax . ( 1 === $pax ? ' passenger' : ' passengers' ) ); ?></p>
 			<?php if ( $best ) : ?>
 				<?php foreach ( $best as $o ) : ?>
-					<?php $note = 'Hotel to hotel · ' . $o['vehicle'] . ' · USD ' . number_format( $o['retail'] / 100, 2 ) . ' one way (price shown on the site)'; ?>
 					<article class="ab-offer">
 						<div class="ab-offer-main">
 							<h2 class="ab-h3" style="margin:0"><?php echo esc_html( $o['vehicle'] ); ?></h2>
@@ -484,15 +489,16 @@ final class ATC_Book {
 						<div class="ab-price">
 							<small>One way, total</small>
 							<strong><?php echo esc_html( self::money( $o['retail'] ) ); ?></strong>
-							<a class="ab-btn is-accent" href="#ab-p2p-ask" data-ab-p2p-pick="<?php echo esc_attr( $note ); ?>">Request this ride</a>
+							<a class="ab-btn is-accent" href="<?php echo esc_url( home_url( '/checkout/?' . ATC_Search::query( $rq, array( 'service' => (int) $o['service_id'] ) ) ) ); ?>" data-ab-select>Select</a>
 						</div>
 					</article>
 				<?php endforeach; ?>
-				<p class="ab-muted" style="margin:14px 0">Prices are per vehicle, taxes included. Send the request below: we confirm your driver and send you a secure payment link, usually within a few hours. You don’t pay anything now.</p>
+				<p class="ab-muted" style="margin:14px 0">Prices are per vehicle, taxes included, with free cancellation up to <?php echo (int) ATC_Settings::get( 'free_cancel_hours' ); ?> hours before pickup. Book online now, or ask us below if your ride needs something special.</p>
 			<?php else : ?>
 				<div class="ab-nothing" role="status">
-					<h2><?php echo 'no_places' === ( $res['reason'] ?? '' ) ? 'Pick both places from the list' : 'We can’t price this ride online yet'; ?></h2>
-					<p><?php echo 'no_places' === ( $res['reason'] ?? '' ) ? 'Choose the pickup and the drop-off from the suggestions in the search box, or ask us for a price below.' : 'Ask us for a price below: we check with the local transport companies and email you, usually within a few hours.'; ?></p>
+					<?php $np = in_array( $res['reason'] ?? '', array( 'no_places', 'no_destination' ), true ); ?>
+					<h2><?php echo $np ? 'Pick both places from the list' : 'We can’t price this ride online yet'; ?></h2>
+					<p><?php echo $np ? 'Choose the pickup and the drop-off from the suggestions in the search box, or ask us for a price below.' : 'Ask us for a price below: we check with the local transport companies and email you, usually within a few hours.'; ?></p>
 				</div>
 			<?php endif; ?>
 			<div id="ab-p2p-ask">
@@ -500,16 +506,15 @@ final class ATC_Book {
 				echo ATC_Quotes::form( // phpcs:ignore -- escaped inside.
 					$quote + array(
 						'prefill' => array(
-							'title' => $best ? 'Request this ride' : 'Get a price by email',
+							'title' => $best ? 'Something special? Ask us' : 'Get a price by email',
 							'intro' => 'Your details, so we can confirm the ride and send you the payment link.',
 							'place' => $route,
-							'notes' => $best ? 'Hotel to hotel · ' . reset( $best )['vehicle'] . ' · USD ' . number_format( reset( $best )['retail'] / 100, 2 ) . ' one way (price shown on the site)' : 'Hotel to hotel',
+							'notes' => 'Hotel to hotel',
 						),
 					)
 				);
 				?>
 			</div>
-			<script>document.querySelectorAll('[data-ab-p2p-pick]').forEach(function (a) { a.addEventListener('click', function () { var t = document.querySelector('#ab-p2p-ask textarea[name=notes]'); if (t) t.value = a.getAttribute('data-ab-p2p-pick'); }); });</script>
 		</div></section>
 		<?php
 		return (string) ob_get_clean();
@@ -617,6 +622,9 @@ final class ATC_Book {
 					<span class="ab-muted"><?php echo esc_html( self::day( $q['date'] ) ); ?> · on landing</span>
 					<span><small class="ab-k">Return</small><?php echo esc_html( $to ); ?> → <strong><?php echo esc_html( $air['iata'] ?: $air['name'] ); ?></strong></span>
 					<span class="ab-muted"><?php echo esc_html( self::day( $q['return_date'] ) ); ?><?php echo ! empty( $legs[1]['pickup_at'] ) ? ' · pickup ' . esc_html( self::local( $legs[1]['pickup_at'], $tz, 'H:i' ) ) : ''; ?></span>
+				<?php elseif ( 'p2p' === ( $q['mode'] ?? '' ) ) : ?>
+					<span><?php echo esc_html( $q['to'] ); ?> → <strong><?php echo esc_html( $q['b_to'] ); ?></strong></span>
+					<span class="ab-muted"><?php echo esc_html( self::day( $q['date'] ) ); ?><?php echo ! empty( $legs[0]['pickup_at'] ) ? ' · pickup ' . esc_html( self::local( $legs[0]['pickup_at'], $tz, 'H:i' ) ) : ''; ?> · <?php echo (int) $pax; ?> passengers</span>
 				<?php elseif ( 'to_airport' === ( $q['dir'] ?? '' ) ) : ?>
 					<span><?php echo esc_html( $to ); ?> → <strong><?php echo esc_html( $air['iata'] ?: $air['name'] ); ?></strong></span>
 					<span class="ab-muted"><?php echo esc_html( self::day( $q['date'] ) ); ?><?php echo ! empty( $legs[0]['pickup_at'] ) ? ' · pickup ' . esc_html( self::local( $legs[0]['pickup_at'], $tz, 'H:i' ) ) : ''; ?> · <?php echo (int) $pax; ?> passengers</span>
@@ -680,7 +688,7 @@ final class ATC_Book {
 		<section class="ab-wrap ab-main">
 			<div class="ab-col">
 				<?php echo self::steps( 2 ); // phpcs:ignore ?>
-				<h1 class="ab-h1">Flight and details</h1>
+				<h1 class="ab-h1"><?php echo 'p2p' === ( $q['mode'] ?? '' ) ? 'Your details' : 'Flight and details'; ?></h1>
 				<noscript><div class="ab-nothing"><p>Please turn on JavaScript to finish your booking: our payment form needs it.</p></div></noscript>
 				<form class="ab-form" id="ab-details" data-ab-checkout="<?php echo esc_attr( wp_json_encode( $cfg ) ); ?>" novalidate>
 					<div class="ab-alert" role="alert" hidden data-ab-error></div>
@@ -704,7 +712,19 @@ final class ATC_Book {
 						<label class="ab-check"><input type="checkbox" name="whatsapp" value="1" <?php checked( $b ? ! empty( $b['snap']['whatsapp'] ) : true ); ?>> This number has WhatsApp</label>
 					</section>
 
-					<?php if ( $rev ) : ?>
+					<?php if ( 'p2p' === ( $q['mode'] ?? '' ) ) : ?>
+					<section class="ab-card ab-pad" aria-labelledby="ab-h-pickup">
+						<h2 id="ab-h-pickup">Your ride</h2>
+						<p class="ab-muted">The places the price is based on. To change them, change your search: other areas may have another price.</p>
+						<div class="ab-place"><span><small class="ab-muted">Pickup</small> <?php echo esc_html( $q['to'] ); ?></span><button type="button" class="ab-link" data-ab-edit>Change</button></div>
+						<div class="ab-place"><span><small class="ab-muted">Drop-off</small> <?php echo esc_html( $q['b_to'] ); ?></span></div>
+						<div class="ab-grid">
+							<div class="ab-field"><label for="ab-rdate">Pickup date</label><input id="ab-rdate" name="return_date" type="date" required value="<?php echo esc_attr( $v( 'return_date', $q['date'] ) ); ?>" min="<?php echo esc_attr( gmdate( 'Y-m-d' ) ); ?>"></div>
+							<div class="ab-field"><label for="ab-rpick">Pickup time</label><input id="ab-rpick" name="return_pickup" type="time" required value="<?php echo esc_attr( $v( 'return_pickup', $q['time'] ) ); ?>"></div>
+						</div>
+						<div class="ab-field"><label for="ab-hname">Name of the hotel reservation (optional)</label><input id="ab-hname" name="hotel_name" autocomplete="off" value="<?php echo esc_attr( $v( 'hotel_name' ) ); ?>" placeholder="If it is not the lead traveler’s name"></div>
+					</section>
+					<?php elseif ( $rev ) : ?>
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-pickup">
 						<h2 id="ab-h-pickup">Your pickup</h2>
 						<p class="ab-muted">The address the price is based on. To be picked up somewhere else, change your search: another area may have another price.</p>

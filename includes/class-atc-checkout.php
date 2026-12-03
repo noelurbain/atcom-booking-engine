@@ -61,6 +61,16 @@ final class ATC_Checkout {
 	public static function offer( array $q, int $service_id ) {
 		global $wpdb;
 		$res   = ATC_Search::run( $q );
+		if ( ! empty( $res['p2p'] ) ) {
+			// Hotel to hotel: the price comes from the point-to-point formula, not the price list.
+			foreach ( $res['offers'] as $o ) {
+				if ( (int) $o['service_id'] === $service_id ) {
+					[ $o['retail'], $o['provider_cents'] ] = self::with_surcharge( $res, (int) $o['party_id'], (int) $o['vehicle_type_id'], (int) $o['retail'], (int) $o['provider_cents'], 'one_way' );
+					return array( 'offer' => $o, 'search' => $res );
+				}
+			}
+			return new WP_Error( 'atc_offer_gone', 'That vehicle is no longer available for this trip. Please choose again.', array( 'status' => 409 ) );
+		}
 		$combo = (string) ( $q['combo'] ?? '' );
 		$dir   = 'round_trip' === $q['trip'] ? 'round_trip' : 'one_way';
 		foreach ( $res['offers'] as $o ) {
@@ -305,6 +315,8 @@ final class ATC_Checkout {
 			'timezone' => $s['airport']['timezone'],
 			'airport'  => $s['airport']['name'],
 			'to'       => $s['destination']['label'],
+			'from'     => ! empty( $s['p2p'] ) ? (string) ( $s['from']['label'] ?? $q['to'] ) : null,
+			'p2p'      => ! empty( $s['p2p'] ),
 			'zone'     => ! empty( $o['zone_id'] ) && (int) $o['zone_id'] !== (int) $s['destination']['zone_id'] ? (string) ( ATC_Catalog::zone( (int) $o['zone_id'] )['name'] ?? $s['destination']['zone'] ) : $s['destination']['zone'],
 			'vehicle'  => $o['name'],
 			'slug'     => $o['slug'],
@@ -377,7 +389,14 @@ final class ATC_Checkout {
 			'carry_ons'      => (int) ( $d['carry_ons'] ?? 0 ),
 			'notes'          => $d['notes'] ?? null,
 		);
-		if ( 'to_airport' === ( $q['dir'] ?? '' ) ) {
+		if ( 'p2p' === ( $q['mode'] ?? '' ) ) {
+			// Hotel to hotel: one ride from the pickup (query.to) to the drop-off (destination), no airport.
+			$leg               = $dep( (string) ( $s['from']['label'] ?? $q['to'] ) );
+			$leg['from_place'] = (string) ( $s['from']['label'] ?? $q['to'] );
+			$leg['to_place']   = (string) ( $s['destination']['label'] ?? $q['b_to'] );
+			$leg['flight_time'] = null;
+			$legs              = array( $leg );
+		} elseif ( 'to_airport' === ( $q['dir'] ?? '' ) ) {
 			$legs = array( $dep( $to ) );
 		} else {
 		$legs = array(

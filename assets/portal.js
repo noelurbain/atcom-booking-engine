@@ -1190,8 +1190,22 @@
           field('Mobile with WhatsApp', f.phone, 'Our team uses it on arrival days.'), field('Languages your drivers speak', f.languages),
           field('Website', f.website), field('Minimum notice before pickup', f.notice, 'The shorter your notice, the more bookings you get.')),
         field('About your company: areas you cover, years in business, what makes you different', f.about, 'This text appears on your public directory profile. Don\'t include phone numbers, emails or websites, travelers book through us.'),
-        h('div', { class: 'atc-actions' }, btn))
+        h('div', { class: 'atc-actions' }, btn)),
+      p2pCard()
     ]);
+  }
+
+  // Hotel to hotel: rides between two places in the provider's zones, priced from its own airport prices.
+  function p2pCard() {
+    var cb = h('input', { type: 'checkbox', checked: !!me.p2p });
+    cb.addEventListener('change', function () {
+      cb.disabled = true;
+      api('POST', '/p2p', { on: cb.checked ? 1 : 0 }).then(function (r) { cb.disabled = false; me.p2p = r.on; toast(r.on ? 'Hotel-to-hotel rides on.' : 'Hotel-to-hotel rides off.'); }).catch(function (x) { cb.disabled = false; cb.checked = !cb.checked; fail(x); });
+    });
+    return h('section', { class: 'card pad', style: 'gap:6px;margin-top:14px' },
+      h('h2', { text: 'Hotel-to-hotel rides' }),
+      h('label', { class: 'strong' }, cb, ' Travelers can book me between two hotels'),
+      h('p', { class: 'small atc-muted', text: 'Rides between two places you already price from your airport (no airport in the trip). The price is your price to the farther place, plus a little per extra km. You get the same share as on your airport rides.' }));
   }
 
   /* ---------- Directory profile ---------- */

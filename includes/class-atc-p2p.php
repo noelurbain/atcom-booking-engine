@@ -13,7 +13,8 @@
  * - What the provider gets keeps the same share as in the farther zone's price.
  * - Places outside every zone: no price (a quote request instead).
  *
- * Reads only, except the per-provider switch.
+ * Bookable since 0.83.0 (4 Dec 2026): the offers go through the normal checkout (as_search) with one ride A → B.
+ * Switch: Control setting "on for all live providers" (atc_p2p_all) plus each provider's own choice (Control or portal).
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -53,20 +54,43 @@ final class ATC_P2P {
 		return array( 'rules' => self::rules() );
 	}
 
+	/** Control setting: hotel to hotel is on for every live provider unless the provider switched it off. */
+	const ALL = 'atc_p2p_all';
+
+	public static function all_on(): bool {
+		return (bool) get_option( self::ALL, false );
+	}
+
+	public static function set_all( bool $on ): array {
+		update_option( self::ALL, $on ? 1 : 0, false );
+		ATC_Install::log( 'settings', 0, $on ? 'p2p_all_on' : 'p2p_all_off', array() );
+		return array( 'ok' => true, 'all' => $on );
+	}
+
+	/** Control → Point to point: the setting and how many providers chose on or off themselves. */
+	public static function counts(): array {
+		$all = (array) get_option( self::OPTION, array() );
+		return array( 'all' => self::all_on(), 'on' => count( array_filter( $all ) ), 'off' => count( $all ) - count( array_filter( $all ) ) );
+	}
+
+	/** A provider's own choice (1 on, 0 off) wins; with no choice, the Control setting decides. */
 	public static function on( int $party_id ): bool {
-		return ! empty( ( (array) get_option( self::OPTION, array() ) )[ $party_id ] );
+		$all = (array) get_option( self::OPTION, array() );
+		return array_key_exists( $party_id, $all ) ? ! empty( $all[ $party_id ] ) : self::all_on();
+	}
+
+	/** null when the provider never chose (follows the Control setting). */
+	public static function choice( int $party_id ): ?bool {
+		$all = (array) get_option( self::OPTION, array() );
+		return array_key_exists( $party_id, $all ) ? ! empty( $all[ $party_id ] ) : null;
 	}
 
 	public static function set( int $party_id, bool $on ) {
 		if ( ! ATC_Catalog::party( $party_id ) ) {
 			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );
 		}
-		$all = (array) get_option( self::OPTION, array() );
-		if ( $on ) {
-			$all[ $party_id ] = 1;
-		} else {
-			unset( $all[ $party_id ] );
-		}
+		$all              = (array) get_option( self::OPTION, array() );
+		$all[ $party_id ] = $on ? 1 : 0; // an explicit choice, kept even when the Control setting changes
 		update_option( self::OPTION, $all, false );
 		ATC_Install::log( 'party', $party_id, $on ? 'p2p_on' : 'p2p_off', array() );
 		return array( 'ok' => true, 'on' => $on );
@@ -154,7 +178,7 @@ final class ATC_P2P {
 		$ids = array_unique( array_merge( array_keys( $za ), array_keys( $zb ) ) );
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT s.id service_id, s.party_id, s.max_passengers, p.name provider, v.id vehicle_type_id, v.name vehicle, v.sort, pr.zone_id, pr.retail_cents, pr.provider_cents
+				'SELECT s.id service_id, s.party_id, s.max_passengers, s.max_bags, COALESCE(s.min_notice_minutes, p.min_notice_minutes, 1440) min_notice_minutes, p.name provider, v.id vehicle_type_id, v.name vehicle, v.slug, v.sort, pr.zone_id, pr.retail_cents, pr.provider_cents
 				FROM ' . self::t( 'services' ) . ' s
 				JOIN ' . self::t( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live' AND p.type = 'provider'
 				JOIN " . self::t( 'service_zones' ) . ' sz ON sz.service_id = s.id
@@ -228,6 +252,11 @@ final class ATC_P2P {
 			$offers[] = array(
 				'service_id'     => $c['sid'],
 				'party_id'       => $c['pid'],
+				'vehicle_type_id' => (int) $c['info']['vehicle_type_id'],
+				'slug'           => (string) $c['info']['slug'],
+				'max_bags'       => (int) $c['info']['max_bags'],
+				'min_notice'     => null === $c['info']['min_notice_minutes'] ? 1440 : (int) $c['info']['min_notice_minutes'],
+				'zone_id'        => (int) $c['fz'],
 				'provider'       => $c['info']['provider'],
 				'vehicle'        => $c['info']['vehicle'],
 				'vehicle_sort'   => (int) $c['info']['sort'],
@@ -253,6 +282,58 @@ final class ATC_P2P {
 		);
 	}
 
+	/**
+	 * Hotel to hotel in the shape of ATC_Search::run(), so the normal checkout, payment, emails and portal work:
+	 * the "destination" is the drop-off (B), the pickup (A) stays in query.to. Offers: providers switched on,
+	 * vehicles that fit, the minimum notice respected.
+	 */
+	public static function as_search( array $q ): array {
+		$airport = ATC_Search::find_airport( $q['airport'] );
+		$res     = array( 'query' => $q, 'airport' => null, 'destination' => null, 'offers' => array(), 'reason' => null, 'p2p' => true );
+		if ( ! $airport ) {
+			$res['reason'] = 'no_airport';
+			return $res;
+		}
+		$res['airport'] = array(
+			'id'       => (int) $airport['id'],
+			'iata'     => $airport['iata'],
+			'name'     => $airport['name'],
+			'label'    => ATC_Catalog::airport_label( $airport ),
+			'city'     => $airport['city'],
+			'country'  => $airport['country'],
+			'lat'      => null === $airport['lat'] ? null : (float) $airport['lat'],
+			'lng'      => null === $airport['lng'] ? null : (float) $airport['lng'],
+			'timezone' => $airport['timezone'],
+		);
+		$res['query']['airport_code'] = $airport['iata'] ?: (string) $airport['id'];
+		if ( null === $q['lat'] || null === $q['blat'] ) {
+			$res['reason'] = 'no_destination';
+			return $res;
+		}
+		$utc           = ATC_Search::pickup_utc( $q, $airport );
+		$res['pickup'] = array( 'utc' => $utc, 'date' => $q['date'], 'time' => $q['time'] );
+		$pax           = (int) $q['adults'] + (int) $q['children'];
+		$got           = self::quote( array( 'airport' => (int) $airport['id'], 'alat' => $q['lat'], 'alng' => $q['lng'], 'blat' => $q['blat'], 'blng' => $q['blng'], 'pax' => $pax ) );
+		$res['destination'] = array( 'label' => (string) $q['b_to'], 'lat' => (float) $q['blat'], 'lng' => (float) $q['blng'], 'pid' => '', 'zone_id' => null, 'zone' => (string) ( $got['b_zones'][0] ?? '' ) );
+		$res['from']        = array( 'label' => (string) $q['to'], 'lat' => (float) $q['lat'], 'lng' => (float) $q['lng'], 'zone' => (string) ( $got['a_zones'][0] ?? '' ) );
+		$lead               = null === $utc ? null : ( strtotime( $utc . ' UTC' ) - time() ) / 60;
+		$blocked            = null === $utc ? array() : ATC_Blocks::covering( array_column( (array) $got['offers'], 'party_id' ), (string) $utc );
+		foreach ( (array) $got['offers'] as $o ) {
+			if ( ! $o['fits'] || ( null !== $lead && $lead < $o['min_notice'] ) ) {
+				continue;
+			}
+			if ( $blocked && ATC_Blocks::is_blocked( $blocked, (int) $o['party_id'], (int) $o['vehicle_type_id'] ) ) {
+				continue;
+			}
+			$res['offers'][] = $o + array( 'name' => $o['vehicle'], 'units' => null );
+		}
+		usort( $res['offers'], static fn( $x, $y ) => $x['vehicle_sort'] <=> $y['vehicle_sort'] ?: $x['retail'] <=> $y['retail'] );
+		if ( ! $res['offers'] ) {
+			$res['reason'] = $got['reason'] ?: 'none';
+		}
+		return $res;
+	}
+
 	/** Control → Point to point: the airport's shared zones (with centers) and its providers with their switch. */
 	public static function setup( string $code ) {
 		global $wpdb;
@@ -275,8 +356,9 @@ final class ATC_P2P {
 		return array(
 			'airport'   => array( 'id' => $airport_id, 'iata' => $airport['iata'], 'name' => $airport['name'] ),
 			'zones'     => $zones,
-			'providers' => array_map( static fn( $p ) => array( 'id' => (int) $p['id'], 'name' => $p['name'], 'on' => self::on( (int) $p['id'] ) ), $parties ),
+			'providers' => array_map( static fn( $p ) => array( 'id' => (int) $p['id'], 'name' => $p['name'], 'on' => self::on( (int) $p['id'] ), 'choice' => self::choice( (int) $p['id'] ) ), $parties ),
 			'rules'     => self::rules(),
+			'all'       => self::all_on(),
 		);
 	}
 }

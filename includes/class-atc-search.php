@@ -73,7 +73,7 @@ final class ATC_Search {
 		$adults   = '' !== $s( 'adults' ) ? (int) $s( 'adults' ) : ( '' !== $s( 'pax' ) ? (int) $s( 'pax' ) : 2 );
 		$children = (int) $s( 'children' );
 		// to_airport: from a hotel or address to the airport (one way); the place stays in 'to'.
-		$dir = 'to_airport' === $s( 'dir' ) ? 'to_airport' : 'from_airport';
+		$dir = 'to_airport' === $s( 'dir' ) || 'p2p' === $s( 'mode' ) ? 'to_airport' : 'from_airport'; // hotel to hotel: a one-way pickup ride too
 		return array(
 			'dir'         => $dir,
 			'airport'     => $s( 'airport' ) ?: $s( 'pickup' ),
@@ -119,6 +119,10 @@ final class ATC_Search {
 				'sort'        => 'rating' === ( $q['sort'] ?? '' ) ? 'rating' : '',
 				'sid'         => ! empty( $q['sid'] ) ? (int) $q['sid'] : '',
 				'combo'       => (string) ( $q['combo'] ?? '' ),
+				'mode'        => 'p2p' === ( $q['mode'] ?? '' ) ? 'p2p' : '',
+				'b_to'        => 'p2p' === ( $q['mode'] ?? '' ) ? (string) ( $q['b_to'] ?? '' ) : '',
+				'blat'        => 'p2p' === ( $q['mode'] ?? '' ) && null !== ( $q['blat'] ?? null ) ? $q['blat'] : '',
+				'blng'        => 'p2p' === ( $q['mode'] ?? '' ) && null !== ( $q['blng'] ?? null ) ? $q['blng'] : '',
 			),
 			static fn( $v ) => '' !== $v && null !== $v
 		);
@@ -369,6 +373,9 @@ final class ATC_Search {
 	}
 
 	public static function run( array $q ): array {
+		if ( 'p2p' === ( $q['mode'] ?? '' ) ) {
+			return ATC_P2P::as_search( $q );
+		}
 		$airport = self::find_airport( $q['airport'] );
 		$res     = array( 'query' => $q, 'airport' => null, 'destination' => null, 'offers' => array(), 'reason' => null );
 		if ( ! $airport ) {

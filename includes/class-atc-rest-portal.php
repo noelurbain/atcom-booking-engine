@@ -84,6 +84,7 @@ final class ATC_REST_Portal {
 			'account'       => ATC_Partner::account( get_current_user_id() ),
 			'prices'        => ATC_Catalog::price_table( $pid ),
 			'to_confirm'    => self::to_confirm( $pid ),
+			'p2p'           => ATC_P2P::on( $pid ),
 			'directory_url' => ( function () use ( $pid ) {
 				$post = ATC_Directory::post_id( $pid );
 				return $post && 'publish' === get_post_status( $post ) ? get_permalink( $post ) : '';
@@ -392,6 +393,7 @@ final class ATC_REST_Portal {
 			)
 		);
 		// Extras the provider offers.
+		self::route( '/p2p', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_P2P::set( self::pid(), ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/extras', array( 'GET' => static fn() => rest_ensure_response( ATC_Extras::for_provider( self::pid() ) ) ) );
 		self::route( '/extras/(?P<id>\\d+)', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Extras::save_offer( self::pid(), (int) $r['id'], self::body( $r ) ) ) ) );
 
