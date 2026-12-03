@@ -546,6 +546,35 @@ class ATC_Quotes {
 			return self::err( 'Request not found.', 404 );
 		}
 		$in = self::body( $r );
+		// Corrections from our team (the traveler's email said otherwise): direction, place, date, time.
+		if ( isset( $in['dir'] ) && in_array( $in['dir'], array( 'to_airport', 'from_airport' ), true ) ) {
+			$q['dir'] = $in['dir'];
+		}
+		if ( ! empty( $in['place'] ) ) {
+			$q['place'] = sanitize_text_field( (string) $in['place'] );
+		}
+		if ( ! empty( $in['date'] ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $in['date'] ) ) {
+			$q['pickup_date'] = (string) $in['date'];
+		}
+		if ( ! empty( $in['time'] ) && preg_match( '/^\d{2}:\d{2}$/', (string) $in['time'] ) ) {
+			$q['pickup_time'] = (string) $in['time'];
+		}
+		// "redo": the booking made from this request is still unpaid and wrong: cancel it and make it again.
+		if ( ! empty( $in['redo'] ) && ! empty( $q['snap']['booking'] ) ) {
+			$old = $wpdb->get_row( $wpdb->prepare( 'SELECT id, status FROM ' . ATC_Schema::table( 'bookings' ) . ' WHERE number = %s', (string) $q['snap']['booking'] ), ARRAY_A ); // phpcs:ignore
+			if ( $old && 'held' !== $old['status'] ) {
+				return self::err( 'Booking ' . $q['snap']['booking'] . ' is already ' . $old['status'] . ': it can only be made again while unpaid.' );
+			}
+			if ( $old ) {
+				$wpdb->update( ATC_Schema::table( 'bookings' ), array( 'status' => 'cancelled', 'updated_at' => self::now() ), array( 'id' => (int) $old['id'] ) );
+				$wpdb->update( ATC_Schema::table( 'booking_legs' ), array( 'status' => 'cancelled' ), array( 'booking_id' => (int) $old['id'] ) );
+				ATC_Bookings::add_note( (string) $q['snap']['booking'], 'Made again from quote ' . $q['number'] . ' with corrected trip details; this unpaid booking is cancelled (no email sent).' );
+			}
+			$in['price']  = $in['price'] ?? (float) ( $q['snap']['booked']['price'] ?? 0 );
+			$in['amount'] = $in['amount'] ?? (float) ( $q['snap']['booked']['amount'] ?? 0 );
+			$in['company'] = $in['company'] ?? (string) ( $q['snap']['booked']['company'] ?? '' );
+			unset( $q['snap']['booking'], $q['snap']['booked'] );
+		}
 		if ( ! empty( $q['snap']['booking'] ) ) {
 			// Already booked: give the same payment link again, and email it only when asked ("send": true).
 			$num = (string) $q['snap']['booking'];
