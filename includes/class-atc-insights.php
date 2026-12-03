@@ -322,7 +322,16 @@ if(t!=='booking flow')s('atc_start',t+'|'+p);}catch(e){}})();</script>
 		$top_aff  = $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.name, COUNT(*) n, SUM(b.total_cents) sales FROM {$bk} b JOIN {$pt} p ON p.id = b.affiliate_id WHERE b.status IN ('confirmed','completed') AND b.created_at BETWEEN %s AND %s GROUP BY p.id ORDER BY n DESC LIMIT 8", $a, $b ), ARRAY_A ); // phpcs:ignore
 		$funnel   = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) started, SUM(snapshot LIKE %s) details, SUM(status IN ('confirmed','completed')) paid, SUM(CASE WHEN status IN ('confirmed','completed') THEN total_cents ELSE 0 END) sales FROM {$bk} WHERE created_at BETWEEN %s AND %s AND snapshot NOT LIKE %s", '%"details"%', $a, $b, '%"legacy":true%' ), ARRAY_A ); // phpcs:ignore
 
+		// Paid bookings per day (new site), drawn on the same chart as searches.
+		$paid_day = array();
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT DATE(created_at) d, COUNT(*) n FROM {$bk} WHERE status IN ('confirmed','completed') AND snapshot NOT LIKE %s AND created_at BETWEEN %s AND %s GROUP BY d", '%"legacy":true%', $a, $b ), ARRAY_A ) as $r ) { // phpcs:ignore
+			$paid_day[ (string) $r['d'] ] = (int) $r['n'];
+		}
+		$legacy = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$bk} WHERE status IN ('confirmed','completed') AND snapshot LIKE %s AND created_at BETWEEN %s AND %s", '%"legacy":true%', $a, $b ) ); // phpcs:ignore
+
 		return array(
+			'paid_per_day' => $paid_day,
+			'legacy_paid'  => $legacy,
 			'from'      => $from,
 			'to'        => $to,
 			'searches'  => (int) $tot['n'],

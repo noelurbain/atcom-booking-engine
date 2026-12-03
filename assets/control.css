@@ -370,3 +370,23 @@ tr.click:hover td{background:#FBFAF7}
 .dir-tiles{grid-template-columns:repeat(7,minmax(0,1fr))}
 .ob-tile.on{border-color:#1F1F22;box-shadow:inset 0 0 0 1px #1F1F22}
 @media (max-width:900px){.dir-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Searches per day (line chart) */
+.atc-main .daychart-wrap{position:relative}
+.atc-main .daychart{width:100%;height:auto;display:block;overflow:visible;cursor:crosshair}
+.atc-main .daychart .grid{stroke:var(--line);stroke-width:1}
+.atc-main .daychart .axis{font-size:11px;fill:#8a8a8a}
+.atc-main .daychart .ln{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.atc-main .daychart .ln.s1,.atc-main .daychart .pt.s1{stroke:#F5A33A}
+.atc-main .daychart .ln.s2{stroke:#5B8DEF;stroke-dasharray:4 3}
+.atc-main .daychart .ln.s3{stroke:#2E9E5B}
+.atc-main .daychart .pt{fill:#fff;stroke-width:1.6}
+.atc-main .daychart .pt.s2{stroke:#5B8DEF}
+.atc-main .daychart .pt.s3{fill:#2E9E5B;stroke:#fff}
+.atc-main .daychart .guide{stroke:#999;stroke-width:1;stroke-dasharray:3 3}
+.atc-main .daytip{position:absolute;top:6px;background:#1b1b1b;color:#fff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;pointer-events:none;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:2}
+.atc-main .daytip strong{display:block;margin-bottom:2px}
+.atc-main .daylegend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 6px;color:#555}
+.atc-main .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.atc-main .dot.s1{background:#F5A33A}.atc-main .dot.s2{background:#5B8DEF}.atc-main .dot.s3{background:#2E9E5B}
+.atc-main .funnel{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}

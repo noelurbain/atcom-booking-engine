@@ -194,6 +194,7 @@
 
   function route() {
     var parts = path().split('/');
+    if (parts[0] === 'searches') parts[0] = 'insights'; // the menu calls this page "Searches"
     document.querySelectorAll('a[data-view]').forEach(function (a) {
       a.classList.toggle('on', a.getAttribute('data-view') === (parts[0] === 'import' ? 'providers' : parts[0]));
     });
@@ -763,6 +764,72 @@
     loadSetup();
   }
 
+  /* Searches per day: a line chart with numbers on the side and the day's figures on hover.
+     Every day of the period is drawn, days without searches at 0. */
+  function dayChart(r) {
+    var by = {};
+    (r.per_day || []).forEach(function (d) { by[d.day] = d; });
+    var paidBy = r.paid_per_day || {};
+    var days = [];
+    var d0 = new Date(r.from + 'T00:00:00Z'), d1 = new Date(r.to + 'T00:00:00Z');
+    if (isNaN(d0) || isNaN(d1)) return h('p', { class: 'small atc-muted', text: 'No dates.' });
+    for (var t = d0.getTime(); t <= d1.getTime() && days.length < 400; t += 86400000) {
+      var key = new Date(t).toISOString().slice(0, 10), x = by[key] || {};
+      days.push({ day: key, searches: x.searches || 0, visitors: x.visitors || 0, paid: paidBy[key] || 0 });
+    }
+    var NS = 'http://www.w3.org/2000/svg';
+    var sv = function (tag, at) { var el = document.createElementNS(NS, tag); Object.keys(at || {}).forEach(function (k) { el.setAttribute(k, at[k]); }); return el; };
+    var W = 640, H = 220, L = 40, R = 12, T = 12, B = 28, iw = W - L - R, ih = H - T - B;
+    var top = Math.max.apply(null, days.map(function (d) { return d.searches; }).concat([1]));
+    var raw = top / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var step = Math.max(1, mag * ([1, 2, 2.5, 5, 10].filter(function (m) { return m * mag >= raw; })[0] || 10));
+    var ymax = step * 4; // four tidy grid lines
+    var n = days.length, xs = function (i) { return L + (n > 1 ? i * iw / (n - 1) : iw / 2); }, ys = function (v) { return T + ih - v * ih / ymax; };
+    var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'daychart', role: 'img', 'aria-label': 'Searches per day' });
+    for (var g = 0; g <= 4; g++) {
+      var v = Math.round(ymax * g / 4), y = ys(v);
+      svg.appendChild(sv('line', { x1: L, x2: W - R, y1: y, y2: y, class: 'grid' }));
+      var lab = sv('text', { x: L - 6, y: y + 4, 'text-anchor': 'end', class: 'axis' }); lab.textContent = v.toLocaleString('en-US'); svg.appendChild(lab);
+    }
+    var every = Math.max(1, Math.ceil(n / 7));
+    days.forEach(function (d, i) {
+      if (i % every && i !== n - 1) return;
+      var lab = sv('text', { x: xs(i), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle', class: 'axis' });
+      lab.textContent = new Date(d.day + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      svg.appendChild(lab);
+    });
+    var series = [['searches', 'Searches', 's1'], ['visitors', 'Visitors', 's2'], ['paid', 'Paid bookings', 's3']];
+    series.forEach(function (s) {
+      var pts = days.map(function (d, i) { return xs(i).toFixed(1) + ',' + ys(d[s[0]]).toFixed(1); }).join(' ');
+      svg.appendChild(sv('polyline', { points: pts, class: 'ln ' + s[2] }));
+      if (n <= 45) days.forEach(function (d, i) { if (s[0] !== 'paid' || d.paid) svg.appendChild(sv('circle', { cx: xs(i), cy: ys(d[s[0]]), r: s[0] === 'paid' ? 3.5 : 2.5, class: 'pt ' + s[2] })); });
+    });
+    var guide = sv('line', { y1: T, y2: T + ih, class: 'guide', style: 'display:none' });
+    svg.appendChild(guide);
+    var tip = h('div', { class: 'daytip', style: 'display:none' });
+    var wrap = h('div', { class: 'daychart-wrap' }, svg, tip);
+    var show = function (ev) {
+      var box = svg.getBoundingClientRect();
+      var px = (ev.clientX - box.left) * W / box.width;
+      var i = n > 1 ? Math.round((px - L) * (n - 1) / iw) : 0;
+      i = Math.max(0, Math.min(n - 1, i));
+      var d = days[i], gx = xs(i);
+      guide.setAttribute('x1', gx); guide.setAttribute('x2', gx); guide.style.display = '';
+      clear(tip);
+      add(tip, [h('strong', { text: new Date(d.day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) })]
+        .concat(series.map(function (s) { return h('div', null, h('i', { class: 'dot ' + s[2] }), h('span', { text: s[1] + ': ' }), h('b', { text: d[s[0]].toLocaleString('en-US') })); })));
+      tip.style.display = '';
+      var left = gx * box.width / W, tw = tip.offsetWidth || 160;
+      tip.style.left = Math.max(0, Math.min(box.width - tw, left + 12 > box.width - tw ? left - tw - 12 : left + 12)) + 'px';
+    };
+    svg.addEventListener('mousemove', show);
+    svg.addEventListener('touchstart', function (e) { if (e.touches[0]) show(e.touches[0]); }, { passive: true });
+    svg.addEventListener('mouseleave', function () { tip.style.display = 'none'; guide.style.display = 'none'; });
+    var total = function (k) { return days.reduce(function (a, d) { return a + d[k]; }, 0); };
+    var legend = h('div', { class: 'daylegend small' }, series.map(function (s) { return h('span', null, h('i', { class: 'dot ' + s[2] }), s[1] + ' · ' + total(s[0]).toLocaleString('en-US')); }));
+    return h('div', null, legend, wrap, h('p', { class: 'small atc-muted', style: 'margin:6px 0 0', text: 'Days in UTC. Hover (or tap) the chart for each day’s numbers.' }));
+  }
+
   function viewInsights() {
     clear(app);
     var st = { days: 30, who: 'people', tab: 'airports', all: {} };
@@ -795,7 +862,6 @@
       clear(body);
       var f = r.funnel, tv = r.travelers, sp = r.steps;
       var pct = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '–'; };
-      var max = Math.max.apply(null, r.per_day.map(function (d) { return d.searches; }).concat([1]));
       var tabs = [
         ['countries', 'By country', (r.countries || []).length],
         ['pages', 'By page', r.pages ? r.pages.start_type.length : 0],
@@ -888,13 +954,13 @@
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Unique visitors' }), h('span', { class: 'big', text: String(r.visitors) })),
           h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Searches with nothing to sell' }), h('span', { class: 'big', text: String(r.none) }), h('span', { class: 'small atc-muted', text: r.searches ? Math.round(100 * r.none / r.searches) + '%' : '' })),
           h('div', { class: 'stat' + (r.no_provider_airports ? ' warn' : '') }, h('span', { class: 'small atc-muted strong', text: 'Airports searched with no provider' }), h('span', { class: 'big', text: String(r.no_provider_airports) })),
-          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Paid bookings' }), h('span', { class: 'big', text: String(f.paid) }), h('span', { class: 'small atc-muted', text: cash(f.sales) + (r.searches ? ' · ' + (100 * f.paid / r.searches).toFixed(1) + '% of searches' : '') }))),
+          h('div', { class: 'stat' }, h('span', { class: 'small atc-muted strong', text: 'Paid bookings (new site)' }), h('span', { class: 'big', text: String(f.paid) }), h('span', { class: 'small atc-muted', text: cash(f.sales) + (r.searches ? ' · ' + (100 * f.paid / r.searches).toFixed(1) + '% of searches' : '') + (r.legacy_paid ? ' · plus ' + r.legacy_paid + ' from the old site (on the Dashboard)' : '') }))),
         h('div', { class: 'atc-two' },
-          h('section', { class: 'card pad' }, h('h2', { text: 'Searches per day' }), r.per_day.length > 1 ? h('div', { class: 'bars', style: 'height:90px' }, r.per_day.map(function (d) { return h('span', { title: d.day + ': ' + d.searches + ' searches, ' + d.visitors + ' visitors', style: 'height:' + Math.max(2, Math.round(100 * d.searches / max)) + '%' }); })) : h('p', { class: 'small atc-muted', text: 'Pick a longer period to see the trend.' })),
+          h('section', { class: 'card pad' }, h('h2', { text: 'Searches per day' }), dayChart(r)),
           h('section', { class: 'card pad' }, h('h2', { text: 'Where they drop off' }), h('div', { class: 'funnel' },
-            [['Saw results', sp.searches], ['Chose a vehicle', sp.selected], ['Contact details', sp.started], ['Payment page', sp.payment], ['Pressed Pay', sp.tried], ['Paid', sp.paid]].map(function (x, i, all) {
+            [['Searches', sp.searches], ['Found something to book', Math.max(0, sp.searches - r.none)], ['Chose a vehicle', sp.selected], ['Contact details', sp.started], ['Payment page', sp.payment], ['Pressed Pay', sp.tried], ['Paid', sp.paid]].map(function (x, i, all) {
               return h('div', null, h('strong', { text: String(x[1]) }), h('span', { class: 'small atc-muted', text: x[0] + (i && all[i - 1][1] ? ' · ' + Math.round(100 * x[1] / all[i - 1][1]) + '%' : '') }));
-            })))),
+            })), h('p', { class: 'small atc-muted', style: 'margin:10px 0 0', text: 'Each % is of the step before. These steps follow searches we could track (people from ' + (r.people_since || 'the start') + '), so "Paid" here (' + sp.paid + ') is lower than the Paid bookings tile (' + f.paid + '), which also counts bookings made from a quote, by our team or by a visitor we could not follow.' }))),
         bar,
         section,
         h('p', { class: 'small atc-muted', text: r.who === 'people'
