@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class ATC_I18n {
 
-	const LANGS   = array( 'es' => 'Español', 'de' => 'Deutsch', 'fr' => 'Français' );
+	const LANGS   = array( 'es' => 'Español', 'de' => 'Deutsch', 'fr' => 'Français', 'pt' => 'Português' );
 	const SLUGS   = 'atc_i18n_slugs';   // lang => [ localized path => English path ]
 	const PREFIX  = 'atc_i18n_prefix';  // lang => [ English first segment, … ] engine pages served under /es/ with their English path
 	const CACHE   = 'atc_i18n_mem_';
@@ -43,6 +43,12 @@ final class ATC_I18n {
 			'/^Zone: (.+)$/u' => 'Zone : $1',
 			'/^Popular routes from ([A-Z]{3})$/u' => 'Trajets populaires depuis $1',
 			'/^(.+) · ([A-Z]{3}) · book online$/u' => '$1 · $2 · réservation en ligne',
+		),
+		'pt' => array(
+			'/^by (.+)$/u'   => 'por $1',
+			'/^Zone: (.+)$/u' => 'Zona: $1',
+			'/^Popular routes from ([A-Z]{3})$/u' => 'Rotas populares a partir de $1',
+			'/^(.+) · ([A-Z]{3}) · book online$/u' => '$1 · $2 · reserve online',
 		),
 	);
 
@@ -745,11 +751,13 @@ final class ATC_I18n {
 			'es' => array( 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom' ),
 			'de' => array( 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.', 'So.' ),
 			'fr' => array( 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.' ),
+			'pt' => array( 'seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.', 'dom.' ),
 		);
 		$M = array(
 			'es' => array( 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic' ),
 			'de' => array( 'Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.' ),
 			'fr' => array( 'janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.' ),
+			'pt' => array( 'jan.', 'fev.', 'mar.', 'abr.', 'mai.', 'jun.', 'jul.', 'ago.', 'set.', 'out.', 'nov.', 'dez.' ),
 		);
 		if ( ! isset( $D[ $l ], $days[ $m[1] ], $mons[ $m[3] ] ) ) {
 			return $d;

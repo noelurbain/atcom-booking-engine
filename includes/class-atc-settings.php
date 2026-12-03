@@ -42,6 +42,7 @@ final class ATC_Settings {
 			'posthog_region'         => 'us',     // us | eu
 			'es_index'               => 0,   // Spanish pages (/es/) open to Google; off until Noel has checked them
 			'de_index'               => 0,   // German pages (/de/)
+			'pt_index'               => 0,   // Portuguese pages (/pt/)
 			'fr_index'               => 0,   // French pages (/fr/)
 			'cash_on'                => 0,   // pay the driver in cash, card held as a guarantee (CAT at CUN first)
 			'cash_airports'          => 'CUN',
@@ -129,6 +130,7 @@ final class ATC_Settings {
 		$out['posthog_key']    = isset( $in['posthog_key'] ) && preg_match( '/^phc_[A-Za-z0-9]{20,}$/', trim( (string) $in['posthog_key'] ) ) ? trim( (string) $in['posthog_key'] ) : '';
 		$out['es_index']       = empty( $in['es_index'] ) ? 0 : 1;
 		$out['de_index']       = empty( $in['de_index'] ) ? 0 : 1;
+		$out['pt_index']       = empty( $in['pt_index'] ) ? 0 : 1;
 		$out['fr_index']       = empty( $in['fr_index'] ) ? 0 : 1;
 		$out['cash_on']        = empty( $in['cash_on'] ) ? 0 : 1;
 		$out['connect_on']     = empty( $in['connect_on'] ) ? 0 : 1;

@@ -1,6 +1,6 @@
 <?php
 /**
- * The page translator: puts every English page into Spanish, German and French, one page at a time.
+ * The page translator: puts every English page into Spanish, German, French and Portuguese, one page at a time.
  *
  * For each language, it takes the next page that has no address in that language yet, gives it one
  * ("transporte-aeropuerto-londres") and keeps it "staged": the page works only for the translator, is
@@ -30,11 +30,11 @@ final class ATC_I18n_Auto {
 		'claude-haiku-5-5'  => array( 0.10, 0.50 ),
 		'claude-sonnet-5-5' => array( 2.0, 10.0 ),
 	);
-	const NAMES = array( 'es' => 'Spanish (neutral Latin American, informal "tú")', 'de' => 'German (formal "Sie")', 'fr' => 'French (formal "vous")' );
+	const NAMES = array( 'es' => 'Spanish (neutral Latin American, informal "tú")', 'de' => 'German (formal "Sie")', 'fr' => 'French (formal "vous")', 'pt' => 'Brazilian Portuguese (friendly "você")' );
 	const PREFIX = array(
-		'atc_booking' => array( 'es' => 'transporte-aeropuerto-', 'de' => 'flughafentransfer-', 'fr' => 'transfert-aeroport-' ),
-		'atc_airport' => array( 'es' => 'aeropuertos/', 'de' => 'flughaefen/', 'fr' => 'aeroports/' ),
-		'atc_airline' => array( 'es' => 'aerolineas/', 'de' => 'fluggesellschaften/', 'fr' => 'compagnies-aeriennes/' ),
+		'atc_booking' => array( 'es' => 'transporte-aeropuerto-', 'de' => 'flughafentransfer-', 'fr' => 'transfert-aeroport-', 'pt' => 'transfer-aeroporto-' ),
+		'atc_airport' => array( 'es' => 'aeropuertos/', 'de' => 'flughaefen/', 'fr' => 'aeroports/', 'pt' => 'aeroportos/' ),
+		'atc_airline' => array( 'es' => 'aerolineas/', 'de' => 'fluggesellschaften/', 'fr' => 'compagnies-aeriennes/', 'pt' => 'companhias-aereas/' ),
 	);
 
 	public static function init(): void {
@@ -490,7 +490,7 @@ final class ATC_I18n_Auto {
 		}
 		$rules = 'Rules: lowercase ASCII, words joined by hyphens, no accents, no stop-word clutter, short. '
 			. 'Booking pages ("{place}-airport-transportation") become "' . self::PREFIX['atc_booking'][ $l ] . '{place}" with the place name as people write it in that language (London → ' . ( 'de' === $l ? 'london' : 'londres' ) . ', Rome → ' . ( 'de' === $l ? 'rom' : 'roma' ) . ', Cancún → cancun). '
-			. 'Route pages ("{airport}-airport-to-{place}") become ' . array( 'es' => '"aeropuerto-{airport}-a-{place}"', 'de' => '"flughafen-{airport}-nach-{place}"', 'fr' => '"aeroport-{airport}-a-{place}"' )[ $l ] . '. '
+			. 'Route pages ("{airport}-airport-to-{place}") become ' . array( 'es' => '"aeropuerto-{airport}-a-{place}"', 'de' => '"flughafen-{airport}-nach-{place}"', 'fr' => '"aeroport-{airport}-a-{place}"', 'pt' => '"aeroporto-{airport}-para-{place}"' )[ $l ] . '. '
 			. 'Other pages: a natural translation of the English address; keep any "/" path segments, translating each segment.';
 		$items = array();
 		foreach ( $ask as $id => $a ) {
@@ -616,8 +616,8 @@ final class ATC_I18n_Auto {
 			. 'Translate from English into ' . self::NAMES[ $l ] . '. The texts come from one web page, in page order; a sentence can be split into several texts around a link or bold words, so translate each piece so that the pieces read naturally when put back together in the same order. '
 			. 'Keep exactly: placeholders like {1} {2} (each one, same number of times), the brand "Airport Transportation", IATA codes (CUN, JFK), flight numbers, company, hotel and product names, vehicle model names, currency codes, emoji, arrows and symbols. '
 			. 'Money: ' . ( 'fr' === $l ? '"USD {1}" becomes "{1} USD".' : 'keep "USD {1}".' ) . ' Use the usual name of cities and countries in the target language (London → ' . ( 'de' === $l ? 'London' : 'Londres' ) . '), but keep official airport names. '
-			. 'Important: "Airport Transportation" alone is our brand and stays in English, but "{Place} Airport Transportation" (a page name, title or heading) is a description and must be translated as ' . array( 'es' => '"Transporte Aeropuerto {Place}"', 'de' => '"Flughafentransfer {Place}"', 'fr' => '"Transfert Aéroport {Place}"' )[ $l ] . ', with the place name as written in that language; a page title like "London Airport Transportation | LHR Private Transfers" becomes ' . array( 'es' => '"Transporte Aeropuerto Londres | Traslados Privados LHR"', 'de' => '"Flughafentransfer London | LHR Privattransfers"', 'fr' => '"Transfert Aéroport Londres | Transferts privés LHR"' )[ $l ] . '. '
-			. 'That rule is only for texts containing the words "Airport Transportation". "{Place} Airport" alone is the airport itself: ' . array( 'es' => '"Aeropuerto de {Place}"', 'de' => '"Flughafen {Place}"', 'fr' => '"Aéroport de {Place}"' )[ $l ] . ' (e.g. "Antalya Airport (AYT): Terminals, Transport and Tips" → ' . array( 'es' => '"Aeropuerto de Antalya (AYT): terminales, transporte y consejos"', 'de' => '"Flughafen Antalya (AYT): Terminals, Transport und Tipps"', 'fr' => '"Aéroport d’Antalya (AYT) : terminaux, transports et conseils"' )[ $l ] . '). '
+			. 'Important: "Airport Transportation" alone is our brand and stays in English, but "{Place} Airport Transportation" (a page name, title or heading) is a description and must be translated as ' . array( 'es' => '"Transporte Aeropuerto {Place}"', 'de' => '"Flughafentransfer {Place}"', 'fr' => '"Transfert Aéroport {Place}"', 'pt' => '"Transfer Aeroporto {Place}"' )[ $l ] . ', with the place name as written in that language; a page title like "London Airport Transportation | LHR Private Transfers" becomes ' . array( 'es' => '"Transporte Aeropuerto Londres | Traslados Privados LHR"', 'de' => '"Flughafentransfer London | LHR Privattransfers"', 'fr' => '"Transfert Aéroport Londres | Transferts privés LHR"', 'pt' => '"Transfer Aeroporto Londres | Transfers Privados LHR"' )[ $l ] . '. '
+			. 'That rule is only for texts containing the words "Airport Transportation". "{Place} Airport" alone is the airport itself: ' . array( 'es' => '"Aeropuerto de {Place}"', 'de' => '"Flughafen {Place}"', 'fr' => '"Aéroport de {Place}"', 'pt' => '"Aeroporto de {Place}"' )[ $l ] . ' (e.g. "Antalya Airport (AYT): Terminals, Transport and Tips" → ' . array( 'es' => '"Aeropuerto de Antalya (AYT): terminales, transporte y consejos"', 'de' => '"Flughafen Antalya (AYT): Terminals, Transport und Tipps"', 'fr' => '"Aéroport d’Antalya (AYT) : terminaux, transports et conseils"', 'pt' => '"Aeroporto de Antalya (AYT): terminais, transporte e dicas"' )[ $l ] . '). '
 			. 'A text that is only a proper name, a code or a number stays as it is. Do not add or drop information, no quotation marks around texts. Clear, warm, simple travel copy; follow the glossary. '
 			. 'The texts come as an object of numbered texts {"1": "…", "2": "…"}. Answer JSON {"t": {"1": "…", "2": "…"}} with the translation of each text under the same number; never merge or split texts.';
 	}
@@ -626,22 +626,8 @@ final class ATC_I18n_Auto {
 	private static function translate_many( array $calls ): int {
 		$reqs = array();
 		foreach ( $calls as $i => $c ) {
-			$gl         = self::glossary( $c['l'] );
-			$reqs[ $i ] = array(
-				'url'     => 'https://api.openai.com/v1/responses',
-				'type'    => 'POST',
-				'headers' => array( 'Authorization' => 'Bearer ' . self::key(), 'Content-Type' => 'application/json' ),
-				'data'    => wp_json_encode(
-					array(
-						'model'        => $c['model'],
-						'instructions' => self::system_prompt( $c['l'] ),
-						'input'        => "Answer in JSON.\n" . wp_json_encode( array( 'page' => $c['title'], 'glossary' => $gl ? $gl : new stdClass(), 'texts' => self::numbered( $c['keys'] ) ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
-						'text'         => array( 'format' => array( 'type' => 'json_object' ) ),
-						'temperature'  => 0.2,
-					)
-				),
-				'options' => array( 'timeout' => 150 ),
-			);
+			// OpenAI or Claude (claude-… models), same prompt and glossary.
+			$reqs[ $i ] = self::request_for( (string) $c['model'], (string) $c['l'], (string) $c['title'], (array) $c['keys'] );
 		}
 		$res   = self::multi( $reqs, 16 );
 		$saved = 0;
@@ -651,18 +637,16 @@ final class ATC_I18n_Auto {
 		$rejected = 0;
 		foreach ( $calls as $i => $c ) {
 			[ $code, $body ] = $res[ $i ] ?? array( 0, '' );
-			$data = json_decode( (string) $body, true );
+			[ $t, $in, $out, $err ] = self::read_answer( (string) $c['model'], (int) $code, (string) $body );
 			$p    = self::PRICE[ $c['model'] ] ?? array( 2.5, 10.0 );
-			$cost += ( (int) ( $data['usage']['input_tokens'] ?? 0 ) * $p[0] + (int) ( $data['usage']['output_tokens'] ?? 0 ) * $p[1] ) / 1e6;
-			if ( 200 !== $code ) {
-				$errs[] = $code . ' ' . mb_substr( (string) ( $data['error']['message'] ?? '' ), 0, 120 );
+			$cost += ( $in * $p[0] + $out * $p[1] ) / 1e6;
+			if ( 200 !== (int) $code ) {
+				$errs[] = $err;
 				continue;
 			}
-			$j = self::output_json( (array) $data );
-			self::$last_debug = array( 'code' => $code, 'n' => count( $c['keys'] ), 'answer' => mb_substr( wp_json_encode( $j, JSON_UNESCAPED_UNICODE ), 0, 1500 ) );
-			$t = $j['t'] ?? null;
-			if ( ! is_array( $t ) ) {
-				foreach ( $j as $v ) { // some models name the list differently
+			self::$last_debug = array( 'code' => $code, 'n' => count( $c['keys'] ), 'answer' => mb_substr( wp_json_encode( $t, JSON_UNESCAPED_UNICODE ), 0, 1500 ) );
+			if ( is_array( $t ) && ! isset( $t['1'] ) && array_keys( $t ) !== range( 0, count( $t ) - 1 ) ) {
+				foreach ( $t as $v ) { // some models name the list differently
 					if ( is_array( $v ) ) {
 						$t = $v;
 						break;
@@ -703,7 +687,7 @@ final class ATC_I18n_Auto {
 		$o['spent']   = round( (float) $o['spent'] + $cost, 4 );
 		$o['strings'] = (int) $o['strings'] + $saved;
 		if ( $errs ) {
-			self::log( $o, 'OpenAI: ' . count( $errs ) . ' of ' . count( $calls ) . ' calls failed (' . $errs[0] . ')' );
+			self::log( $o, 'Translator: ' . count( $errs ) . ' of ' . count( $calls ) . ' calls failed (' . $errs[0] . ')' );
 			if ( 0 === strpos( $errs[0], '401' ) ) {
 				$o['on'] = false;
 			}
