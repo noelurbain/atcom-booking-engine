@@ -163,8 +163,13 @@ final class ATC_I18n_Auto {
 					$post = (int) $post;
 					$en   = trim( (string) wp_parse_url( (string) get_permalink( $post ), PHP_URL_PATH ), '/' );
 					$loc  = array_search( $en, $stg, true );
-					if ( false === $loc || 'publish' !== get_post_status( $post ) ) {
+					if ( 'publish' !== get_post_status( $post ) ) {
 						self::set_state( $l, $post, 'skip' );
+						continue;
+					}
+					if ( false === $loc ) {
+						// Its address went missing (an interrupted step): give it a new one on the next round.
+						self::clear_state( $l, $post );
 						continue;
 					}
 					$jobs[] = array( 'l' => $l, 'post' => $post, 'loc' => (string) $loc, 'en' => $en );
@@ -338,6 +343,12 @@ final class ATC_I18n_Auto {
 	private static function set_state( string $l, int $post, string $st ): void {
 		$state                  = self::state();
 		$state[ $l ][ $post ]   = $st;
+		update_option( self::STATE, $state, false );
+	}
+
+	private static function clear_state( string $l, int $post ): void {
+		$state = self::state();
+		unset( $state[ $l ][ $post ] );
 		update_option( self::STATE, $state, false );
 	}
 
