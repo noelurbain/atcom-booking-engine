@@ -31,6 +31,7 @@ class ATC_Images {
 		register_rest_route( self::NS, '/control/images', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'rest_list' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/images/(?P<id>\d+)', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_make' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/routes/(?P<id>\d+)/meta', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_route_meta' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/media/(?P<id>\d+)/copy', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_copy' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/images/(?P<id>\d+)/alt', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_alt' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/images/(?P<id>\d+)/prompt', array( 'methods' => 'GET', 'callback' => static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'prompt' => self::prompt( (int) $r['id'] ) ) ), 'permission_callback' => $team ) );
 	}
@@ -178,14 +179,49 @@ class ATC_Images {
 
 	public static function rest_make( WP_REST_Request $r ) {
 		$id = (int) $r['id'];
-		if ( ! in_array( get_post_type( $id ), array( 'atc_route', 'atc_booking' ), true ) ) {
+		if ( ! in_array( get_post_type( $id ), array( 'atc_route', 'atc_booking', 'post' ), true ) ) {
 			return new WP_Error( 'atc_not_found', 'Page not found.', array( 'status' => 404 ) );
 		}
 		$body   = (array) $r->get_json_params();
 		$prompt = trim( (string) ( $body['prompt'] ?? '' ) );
 		$alt    = sanitize_text_field( (string) ( $body['alt'] ?? '' ) );
-		$res    = self::make( $id, '' !== $prompt ? $prompt : self::prompt( $id ), $alt );
+		$file   = sanitize_title( (string) ( $body['filename'] ?? '' ) );
+		$res    = self::make( $id, '' !== $prompt ? $prompt : self::prompt( $id ), $alt, $file, ! isset( $body['featured'] ) || ! empty( $body['featured'] ) );
 		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * POST /control/media/{id}/copy {filename, alt, title, parent, featured}: the same picture saved again under an
+	 * SEO-friendly file name (old hashed names from the old site), with ALT text. The old file stays, so nothing breaks.
+	 */
+	public static function rest_copy( WP_REST_Request $r ) {
+		$id   = (int) $r['id'];
+		$path = get_attached_file( $id );
+		if ( ! $path || ! file_exists( $path ) || 'attachment' !== get_post_type( $id ) ) {
+			return new WP_Error( 'atc_not_found', 'Image not found.', array( 'status' => 404 ) );
+		}
+		$b      = (array) $r->get_json_params();
+		$name   = sanitize_title( (string) ( $b['filename'] ?? '' ) );
+		$parent = (int) ( $b['parent'] ?? 0 );
+		if ( '' === $name ) {
+			return new WP_Error( 'atc_name', 'Give a file name.', array( 'status' => 400 ) );
+		}
+		$ext = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
+		$up  = wp_upload_bits( $name . '.' . $ext, null, (string) file_get_contents( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! empty( $up['error'] ) ) {
+			return new WP_Error( 'atc_upload', 'Saving the image failed: ' . $up['error'], array( 'status' => 500 ) );
+		}
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		$att = wp_insert_attachment( array( 'post_mime_type' => (string) get_post_mime_type( $id ), 'post_title' => sanitize_text_field( (string) ( $b['title'] ?? str_replace( '-', ' ', $name ) ) ), 'post_status' => 'inherit' ), $up['file'], $parent );
+		if ( is_wp_error( $att ) || ! $att ) {
+			return new WP_Error( 'atc_upload', 'The image could not be added to the Media Library.', array( 'status' => 500 ) );
+		}
+		wp_update_attachment_metadata( $att, wp_generate_attachment_metadata( $att, $up['file'] ) );
+		update_post_meta( $att, '_wp_attachment_image_alt', sanitize_text_field( (string) ( $b['alt'] ?? '' ) ) );
+		if ( $parent && ! empty( $b['featured'] ) ) {
+			set_post_thumbnail( $parent, $att );
+		}
+		return rest_ensure_response( array( 'media' => $att, 'from' => $id, 'url' => (string) wp_get_attachment_image_url( $att, 'large' ), 'full' => $up['url'], 'file' => basename( $up['file'] ) ) );
 	}
 
 	/** ALT text a generated image gets when none is written: what it shows and the route ("Tulum – private transfer from Cancún Airport"). */
@@ -277,7 +313,7 @@ class ATC_Images {
 	}
 
 	/** @return array|WP_Error */
-	public static function make( int $post_id, string $prompt, string $alt = '' ) {
+	public static function make( int $post_id, string $prompt, string $alt = '', string $filename = '', bool $featured = true ) {
 		$key = self::key();
 		if ( '' === $key ) {
 			return new WP_Error( 'atc_no_key', 'Add your OpenAI key to wp-config.php first: define( \'ATC_OPENAI_KEY\', \'sk-...\' );', array( 'status' => 400 ) );
@@ -291,7 +327,7 @@ class ATC_Images {
 		}
 		$ext = "\x89PNG" === substr( $bytes, 0, 4 ) ? 'png' : ( "\xFF\xD8" === substr( $bytes, 0, 2 ) ? 'jpg' : 'webp' );
 
-		$slug = get_post_field( 'post_name', $post_id );
+		$slug = '' !== $filename ? $filename : get_post_field( 'post_name', $post_id );
 		$up   = wp_upload_bits( $slug . '.' . $ext, null, $bytes );
 		if ( ! empty( $up['error'] ) ) {
 			return new WP_Error( 'atc_upload', 'Saving the image failed: ' . $up['error'], array( 'status' => 500 ) );
@@ -315,6 +351,9 @@ class ATC_Images {
 		update_post_meta( $att, '_wp_attachment_image_alt', '' !== $alt ? $alt : self::default_alt( $post_id ) );
 
 		$old = (int) get_post_thumbnail_id( $post_id );
+		if ( ! $featured ) {
+			return array( 'id' => $post_id, 'media' => $att, 'file' => basename( $up['file'] ), 'url' => (string) wp_get_attachment_image_url( $att, 'large' ), 'full' => $up['url'], 'prompt' => $prompt );
+		}
 		set_post_thumbnail( $post_id, $att );
 		update_post_meta(
 			$post_id,
