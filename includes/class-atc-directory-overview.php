@@ -132,6 +132,11 @@ final class ATC_Directory_Overview {
 		$r['p_status']  = $pr ? (string) $pr['status'] : '';
 		$r['joined']    = $pr ? substr( (string) $pr['created_at'], 0, 10 ) : '';
 		$r['agreement'] = $pr ? ! empty( $pr['agreement_accepted_at'] ) : false;
+		$r['own']       = $pr && in_array( (int) $pr['id'], (array) get_option( 'atc_own_parties', array( 313, 328, 341, 461, 475 ) ), true );
+		if ( $r['own'] ) {
+			$r['agreement'] = true;
+			$r['backlink']  = 'own';
+		}
 		$r['prices']    = $prices;
 		$r['bookings']  = (int) ( $b['n'] ?? 0 );
 		$r['completed'] = (int) ( $b['done'] ?? 0 );

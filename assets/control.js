@@ -3644,7 +3644,7 @@
       working: ['Working with us', 'green', 'Has had confirmed or completed bookings.'],
       paused: ['Paused', 'red', 'Provider paused or suspended.']
     };
-    var bl = { found: ['Links to us', 'green'], missing: ['No link', 'red'], error: ['Site error', 'orange'], unchecked: ['Not checked', 'grey'], no_site: ['No website', 'grey'], no_profile: ['No profile', 'grey'] };
+    var bl = { own: ['Our company', 'blue'], found: ['Links to us', 'green'], missing: ['No link', 'red'], error: ['Site error', 'orange'], unchecked: ['Not checked', 'grey'], no_site: ['No website', 'grey'], no_profile: ['No profile', 'grey'] };
     var filters = [
       ['all', 'All', function () { return true; }],
       ['not_signed', 'Not signed up', function (r) { return !r.party; }],
@@ -3656,7 +3656,8 @@
       ['selling', 'Selling', function (r) { return r.stage === 'selling' || r.stage === 'working'; }],
       ['working', 'With bookings', function (r) { return r.stage === 'working'; }],
       ['bl_found', 'Backlink', function (r) { return r.backlink === 'found'; }],
-      ['bl_missing', 'Signed up, no backlink', function (r) { return r.party && r.backlink !== 'found'; }],
+      ['bl_missing', 'Signed up, no backlink', function (r) { return r.party && r.backlink !== 'found' && !r.own; }],
+      ['own', 'Ours', function (r) { return !!r.own; }],
       ['claim', 'Claim waiting', function (r) { return r.claim > 0; }],
       ['offline', 'Profile offline', function (r) { return r.id && !r.online; }]
     ];
