@@ -851,9 +851,18 @@ final class ATC_I18n_Auto {
 		if ( ! isset( self::NAMES[ $l ] ) || ! get_post( $post ) ) {
 			return array( 'error' => 'bad post or language' );
 		}
-		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND scope = %s AND CHAR_LENGTH(src) > 2 ORDER BY id LIMIT %d", $l, 'post:' . $post, max( 5, min( 200, $limit ) ) ), ARRAY_A ); // phpcs:ignore
-		if ( ! $rows ) {
-			return array( 'error' => 'no texts stored for this page in ' . $l );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 170 ); // phpcs:ignore
+		}
+		$tbl  = ATC_Schema::table( 'i18n' );
+		// The English texts of the page (the Spanish scope holds the fullest list), skipping code fragments.
+		$srcs = (array) $wpdb->get_col( $wpdb->prepare( "SELECT src FROM $tbl WHERE lang = 'es' AND scope = %s AND CHAR_LENGTH(src) > 2 AND src NOT LIKE %s AND src NOT LIKE %s ORDER BY id LIMIT %d", 'post:' . $post, '%getBoundingClientRect%', '%addEventListener%', max( 5, min( 200, $limit ) ) ) ); // phpcs:ignore
+		if ( ! $srcs ) {
+			return array( 'error' => 'no texts stored for this page' );
+		}
+		$rows = array();
+		foreach ( $srcs as $src ) {
+			$rows[] = array( 'src' => $src, 'dst' => (string) $wpdb->get_var( $wpdb->prepare( "SELECT dst FROM $tbl WHERE lang = %s AND src = %s AND status = 'done' ORDER BY id LIMIT 1", $l, $src ) ) ); // phpcs:ignore
 		}
 		$keys  = array_column( $rows, 'src' );
 		$title = html_entity_decode( get_the_title( $post ), ENT_QUOTES, 'UTF-8' );
@@ -861,27 +870,27 @@ final class ATC_I18n_Auto {
 		foreach ( $rows as $r ) {
 			$out['texts'][] = array( 'src' => $r['src'], 'live' => $r['dst'] );
 		}
-		foreach ( $models as $m ) {
-			$m = sanitize_text_field( (string) $m );
-			if ( ! isset( self::PRICE[ $m ] ) ) {
-				continue;
-			}
-			$t0    = microtime( true );
-			$reqs  = array();
-			$parts = self::chunks( $keys );
+		$models = array_values( array_filter( array_map( static fn( $m ) => sanitize_text_field( (string) $m ), $models ), static fn( $m ) => isset( self::PRICE[ $m ] ) ) );
+		$parts  = self::chunks( $keys );
+		$reqs   = array();
+		foreach ( $models as $mi => $m ) {
 			foreach ( $parts as $i => $chunk ) {
-				$reqs[ $i ] = self::request_for( $m, $l, $title, $chunk );
+				$reqs[ $mi . ':' . $i ] = self::request_for( $m, $l, $title, $chunk );
 			}
-			$res  = self::multi( $reqs, 8 );
+		}
+		$t0  = microtime( true );
+		$res = self::multi( $reqs, 24 ); // every model and chunk at once
+		$secs = round( microtime( true ) - $t0, 1 );
+		foreach ( $models as $mi => $m ) {
 			$in   = 0;
 			$outt = 0;
 			$errs = array();
 			$done = array();
 			foreach ( $parts as $i => $chunk ) {
-				[ $code, $body ]            = $res[ $i ] ?? array( 0, '' );
-				[ $t, $ti, $to, $err ]      = self::read_answer( $m, (int) $code, (string) $body );
-				$in                        += $ti;
-				$outt                      += $to;
+				[ $code, $body ]       = $res[ $mi . ':' . $i ] ?? array( 0, '' );
+				[ $t, $ti, $to, $err ] = self::read_answer( $m, (int) $code, (string) $body );
+				$in                   += $ti;
+				$outt                 += $to;
 				if ( $err ) {
 					$errs[] = $err;
 				}
@@ -897,7 +906,7 @@ final class ATC_I18n_Auto {
 			$out['models'][ $m ] = array(
 				'usd'     => round( ( $in * $p[0] + $outt * $p[1] ) / 1e6, 5 ),
 				'tokens'  => array( $in, $outt ),
-				'secs'    => round( microtime( true ) - $t0, 1 ),
+				'secs'    => $secs,
 				'missing' => count( array_filter( $done, static fn( $d ) => '' === $d ) ),
 				'errors'  => array_slice( $errs, 0, 3 ),
 			);
