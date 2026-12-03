@@ -251,10 +251,12 @@ final class ATC_I18n_Auto {
 				}
 			}
 			$saved = 0;
-			foreach ( array_chunk( $calls, 16 ) as $wave ) {
-				if ( time() - $t0 > $secs - 20 ) {
+			$waves = 0;
+			foreach ( array_chunk( $calls, 10 ) as $wave ) {
+				if ( $waves >= 2 && time() - $t0 > $secs - 20 ) { // always at least two waves per step
 					break;
 				}
+				++$waves;
 				$saved += self::translate_many( $wave );
 				// A try counts only for pages whose texts were really sent.
 				foreach ( $wave as $c ) {
