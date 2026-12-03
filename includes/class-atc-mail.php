@@ -791,7 +791,7 @@ final class ATC_Mail {
 		$key  = ATC_Checkout::key_of( $b );
 		$b    = ATC_Checkout::find( $number );
 		$url  = add_query_arg( array( 'b' => $b['number'], 'k' => $key ), home_url( '/checkout/' ) );
-		$mid  = '' !== trim( $text ) ? self::p( esc_html( trim( $text ) ) ) : self::p( 'Your details are saved, so it only takes a minute to finish: check your flight, then pay securely by card. The price is fixed for the vehicle, and you can cancel for free up to 24 hours before pickup.' ) . self::p( 'If something stopped you (a question about the vehicle, the luggage, the payment or anything else), just reply to this email and I’ll help you personally.' );
+		$mid  = '' !== trim( $text ) ? implode( '', array_map( static fn( $l ) => self::p( esc_html( $l ) ), array_filter( array_map( 'trim', preg_split( '/\R/', trim( $text ) ) ) ) ) ) : self::p( 'Your details are saved, so it only takes a minute to finish: check your flight, then pay securely by card. The price is fixed for the vehicle, and you can cancel for free up to 24 hours before pickup.' ) . self::p( 'If something stopped you (a question about the vehicle, the luggage, the payment or anything else), just reply to this email and I’ll help you personally.' );
 		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', I saw you started booking your private transfer with us but didn’t finish.' )
 			. self::table( self::trip_rows( $b ) ) . $mid
 			. self::p( '<span translate="no">Cristian Flores</span><br>Customer Service, Airport Transportation' );
