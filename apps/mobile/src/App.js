@@ -47,6 +47,11 @@ function Start({ go }) {
         <Text style={[s.p, { color: c.muted }]}>Confirm rides, assign drivers and close rides from your phone.</Text>
         <Button title="Sign in" kind="plain" onPress={() => go('login')} />
       </View>
+      <View style={[s.row, { justifyContent: 'center', gap: 20, marginTop: 8 }]}>
+        <Pressable onPress={() => Linking.openURL('https://airporttransportation.com/privacy-policy/')}><Text style={[s.small, { color: c.muted }]}>Privacy policy</Text></Pressable>
+        <Pressable onPress={() => Linking.openURL('https://airporttransportation.com/delete-account/')}><Text style={[s.small, { color: c.muted }]}>Delete my data</Text></Pressable>
+        <Pressable onPress={() => Linking.openURL('https://airporttransportation.com/')}><Text style={[s.small, { color: c.muted }]}>Website</Text></Pressable>
+      </View>
     </ScrollView>
   );
 }
