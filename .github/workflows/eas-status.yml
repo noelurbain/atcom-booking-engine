@@ -25,4 +25,4 @@ jobs:
       - if: ${{ inputs.build != '' }}
         run: |
           eas build:view ${{ inputs.build }} --json > b.json
-          for u in $(node -e "const b=require('./b.json');(b.logFiles||[]).forEach(x=>console.log(x))"); do echo "=== LOG"; curl -sL "$u" | tail -c 20000; done
+          for u in $(node -e "const b=require('./b.json');(b.logFiles||[]).forEach(x=>console.log(x))"); do echo "=== LOG"; curl -sL "$u" -o l.gz; (gunzip -c l.gz 2>/dev/null || cat l.gz) | grep -iE "error|fail|cannot|unable|not found|resolve" | tail -60; done
