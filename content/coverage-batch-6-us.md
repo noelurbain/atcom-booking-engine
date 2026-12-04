@@ -24,3 +24,7 @@ ATX Limousines, Austin Limousine Service, Austin Prestige Limo, Onyx Chauffeur, 
 
 - Columbia Limo Service 10823 was marked invited (meta copied from 10586) so it wasn't emailed twice. BWI Chauffeur and DCA Limos both got one (no choice made).
 - Estimate sources: 55 of 92 prices come from Detailed Drivers (PHX 18/18, SFO 15/15, AUS 13/15, BWI 7/15, MDW 2/11, DCA 0/18) — likely high, replace when locals send prices.
+
+## Fixes, 4 Dec ~22:40 Paris
+- Zones redrawn (PUT /zones/{id} with a /suggest shape): Round Rock 1936 → Round Rock city boundary (104 km²); The Domain 1935 → North Burnet box (17 km²); Camelback / Biltmore 1941 → Camelback East (94 km²); McCormick Place 1962 → Near South Side (5 km²).
+- Columbia merged: BWI prices (8 rows) moved onto Columbia Limousine Service 10586 (now linked to BWI + DCA); duplicate 10823 set to draft; /companies/apply BWI re-run (15 estimates).
