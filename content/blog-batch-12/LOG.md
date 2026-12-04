@@ -20,5 +20,12 @@ Live prices used (4 Dec, after the new La Misión SJD rates): SJD minivan/Premiu
 Caveats: Marietas Hidden Beach access kept vague ("limited, licensed tours only"); MXN tour prices from MT&L (may change); restaurant price ranges from MT&L.
 Site hit 508 Resource Limit several times during publishing (retries worked).
 
-## Next batches
-Still kept and not rewritten after batch 12: 1525 Paradisus Punta Cana (facts unconfirmed), 1380 (company registered), 1682 (About). Old-post rewrite is essentially done; next step proposed: live price shortcodes in the ~120 rewritten posts so prices update themselves.
+## Batch 13 — 4 Dec 2026 night (done; commit 7b0ce15; content/blog-batch-13/)
+| Post | New title | Words | Featured | Notes |
+|---|---|---|---|---|
+| 1525 | Paradisus Punta Cana: Is It Open, and Where to Stay Instead | ~980 | 10797 | Resort closed, Meliá rebuild announced (Dominican Today, Jun 2024), no date; Palma Real and Falcon's facts from TravelPulse; prices as live shortcodes |
+| 1682 | About Airport Transportation: Who We Are and How We Work | ~850 | 10800 | Corporate (no family background); 180 airports / 55 countries / 83 live providers on 4 Dec |
+**Merge:** 1380 "officially registered U.S. company" → 1682.
+
+## Status
+All kept old posts are rewritten (batches 1–13). Prices in 99 posts are live shortcodes (see claude/live-prices.md).
