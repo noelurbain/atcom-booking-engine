@@ -20,6 +20,9 @@ final class ATC_Live_Prices {
 
 	const VER = 'atc_lp_ver';
 
+	/** Airports where a price in a post may differ from today's (known price changes); elsewhere only exact matches are wrapped. */
+	private static $allow = array();
+
 	public static function init(): void {
 		add_shortcode( 'atc_price', array( __CLASS__, 'shortcode' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
@@ -56,27 +59,116 @@ final class ATC_Live_Prices {
 		if ( is_array( $hit ) ) {
 			return $hit;
 		}
+		// Every live price at this airport, by service and zone.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT z.name zone, v.slug, pr.direction, MIN(pr.retail_cents) c
+				'SELECT s.id sid, s.party_id pid, pr.zone_id zid, v.slug, pr.direction dir, pr.retail_cents c
 				FROM ' . self::t( 'prices' ) . ' pr
 				JOIN ' . self::t( 'services' ) . " s ON s.id = pr.service_id AND s.status = 'live'
 				JOIN " . self::t( 'service_zones' ) . ' sz ON sz.service_id = s.id AND sz.zone_id = pr.zone_id
 				JOIN ' . self::t( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live' AND p.type = 'provider'
 				JOIN " . self::t( 'airports' ) . ' a ON a.id = s.airport_id AND a.iata = %s
-				JOIN ' . self::t( 'zones' ) . " z ON z.id = pr.zone_id AND z.status = 'active'
-				JOIN " . self::t( 'vehicle_types' ) . ' v ON v.id = s.vehicle_type_id
-				WHERE pr.retail_cents > 0 AND pr.valid_from IS NULL
-				GROUP BY z.name, v.slug, pr.direction',
+				JOIN ' . self::t( 'vehicle_types' ) . ' v ON v.id = s.vehicle_type_id
+				WHERE pr.retail_cents > 0 AND pr.valid_from IS NULL',
 				$iata
 			),
 			ARRAY_A
 		);
-		$out = array( 'zones' => array(), 'p' => array() );
+		$zones = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT z.id, z.name, z.polygon, z.party_id FROM ' . self::t( 'zones' ) . ' z
+				JOIN ' . self::t( 'airports' ) . " a ON a.id = z.airport_id AND a.iata = %s
+				LEFT JOIN " . self::t( 'parties' ) . " p ON p.id = z.party_id
+				WHERE z.status = 'active' AND ( z.party_id IS NULL OR p.status = 'live' )",
+				$iata
+			),
+			ARRAY_A
+		);
+		$by = array(); // service => zone => dir => [slug, cents]; service => party
+		$party = array();
 		foreach ( (array) $rows as $r ) {
-			$z                                   = self::norm( $r['zone'] );
-			$out['zones'][ $z ]                  = $r['zone'];
-			$out['p'][ $z ][ $r['slug'] ][ $r['direction'] ] = (int) ceil( (int) $r['c'] / 100 );
+			$by[ (int) $r['sid'] ][ (int) $r['zid'] ][ $r['dir'] ] = array( $r['slug'], (int) $r['c'] );
+			$party[ (int) $r['sid'] ] = (int) $r['pid'];
+		}
+		$poly = array();
+		foreach ( (array) $zones as $z ) {
+			$pp                    = json_decode( (string) $z['polygon'], true );
+			$poly[ (int) $z['id'] ] = ( is_array( $pp ) && count( $pp ) >= 3 ) ? $pp : null;
+		}
+		$box = static function ( $pp ) {
+			$la = array_column( $pp, 0 );
+			$ln = array_column( $pp, 1 );
+			return ( max( $la ) - min( $la ) ) * ( max( $ln ) - min( $ln ) );
+		};
+		$out = array( 'zones' => array(), 'p' => array() );
+		foreach ( (array) $zones as $z ) {
+			$zid = (int) $z['id'];
+			// The prices a traveler sees for an address in the middle of this zone, as the search works them out:
+			// a provider's own zone there wins for that provider; otherwise the first shared zone it prices,
+			// this zone first, then the other shared zones around the point from the smallest.
+			$shared = $z['party_id'] ? array() : array( $zid );
+			$own    = $z['party_id'] ? array( (int) $z['party_id'] => $zid ) : array();
+			if ( $poly[ $zid ] ) {
+				$lat  = array_sum( array_column( $poly[ $zid ], 0 ) ) / count( $poly[ $zid ] );
+				$lng  = array_sum( array_column( $poly[ $zid ], 1 ) ) / count( $poly[ $zid ] );
+				$more = array();
+				$owna = array();
+				foreach ( (array) $zones as $o ) {
+					$oid = (int) $o['id'];
+					if ( $oid === $zid || ! $poly[ $oid ] || ! ATC_Geo::point_in_polygon( $lat, $lng, $poly[ $oid ] ) ) {
+						continue;
+					}
+					if ( $o['party_id'] ) {
+						$pid = (int) $o['party_id'];
+						$a   = $box( $poly[ $oid ] );
+						if ( ! isset( $own[ $pid ] ) || ( isset( $owna[ $pid ] ) && $a < $owna[ $pid ] ) ) {
+							$own[ $pid ]  = $oid;
+							$owna[ $pid ] = $a;
+						}
+					} else {
+						$more[ $oid ] = $box( $poly[ $oid ] );
+					}
+				}
+				asort( $more );
+				$shared = array_merge( $shared, array_keys( $more ) );
+			}
+			$best = array();
+			foreach ( $by as $sid => $zs ) {
+				$pid = $party[ $sid ];
+				$use = null;
+				if ( isset( $own[ $pid ] ) ) {
+					$use = isset( $zs[ $own[ $pid ] ] ) ? $own[ $pid ] : null;
+				} else {
+					foreach ( $shared as $sz ) {
+						if ( isset( $zs[ $sz ] ) ) {
+							$use = $sz;
+							break;
+						}
+					}
+				}
+				if ( null === $use ) {
+					continue;
+				}
+				foreach ( $zs[ $use ] as $dir => $sc ) {
+					$c = (int) ceil( $sc[1] / 100 );
+					if ( ! isset( $best[ $sc[0] ][ $dir ] ) || $c < $best[ $sc[0] ][ $dir ] ) {
+						$best[ $sc[0] ][ $dir ] = $c;
+					}
+				}
+			}
+			if ( ! $best ) {
+				continue;
+			}
+			$nz = self::norm( $z['name'] );
+			// Two zones with one name (ours and a provider's): keep the lower price of each.
+			$out['zones'][ $nz ] = $out['zones'][ $nz ] ?? $z['name'];
+			foreach ( $best as $slug => $dirs ) {
+				foreach ( $dirs as $dir => $c ) {
+					if ( ! isset( $out['p'][ $nz ][ $slug ][ $dir ] ) || $c < $out['p'][ $nz ][ $slug ][ $dir ] ) {
+						$out['p'][ $nz ][ $slug ][ $dir ] = $c;
+					}
+				}
+			}
 		}
 		set_transient( $key, $out, HOUR_IN_SECONDS );
 		return $out;
@@ -150,6 +242,7 @@ final class ATC_Live_Prices {
 	public static function rest_convert( WP_REST_Request $r ) {
 		$b     = (array) $r->get_json_params();
 		$apply = ! empty( $b['apply'] );
+		self::$allow = array_map( 'strtoupper', (array) ( $b['allow_changes'] ?? array() ) );
 		$out   = array();
 		foreach ( (array) ( $b['posts'] ?? array() ) as $id => $iatas ) {
 			$out[ (int) $id ] = self::convert( (int) $id, array_filter( array_map( 'trim', explode( ',', (string) $iatas ) ) ), $apply );
@@ -338,8 +431,12 @@ final class ATC_Live_Prices {
 				}
 				if ( $zone ) {
 					$now = self::price( $zone[0], $zone[1], $v, $d );
-					if ( null === $now ) {
+					if ( preg_match( '/\b(taxis?|cabs?|bus(es)?|uber|lyft|didi|rideshare|shuttles?|trains?|metro|rail|tram|ado|fares?|tickets?)\b/i', $clause ) ) {
+						$why = 'taxi, bus or ticket price';
+					} elseif ( null === $now ) {
 						$why = 'no live price for ' . $zone[1] . ' / ' . $v . ' / ' . $d;
+					} elseif ( $now !== $n && ( count( $maps ) > 1 || false !== strpos( $zone[1], '|' ) || ! in_array( $zone[0], self::$allow, true ) ) ) {
+						$why = 'live price is ' . $now . ', not ' . $n . ' (' . $zone[1] . ' / ' . $v . ')';
 					} elseif ( $now < $n * 0.6 || $now > $n * 1.67 ) {
 						$why = 'live price ' . $now . ' too far from ' . $n . ' (' . $zone[1] . ' / ' . $v . ')';
 					} else {
