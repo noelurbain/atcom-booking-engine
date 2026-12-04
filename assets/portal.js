@@ -1349,7 +1349,7 @@
       var on = !!s && s.status !== 'paused';
       var pax = h('input', { type: 'number', min: 1, max: 60, value: s ? s.max_passengers : t.max_passengers });
       var bags = h('input', { type: 'number', min: 0, max: 60, value: s ? s.max_bags : t.max_bags });
-      var wait = h('input', { type: 'number', min: 0, max: 240, value: s ? s.free_wait_minutes : 60 });
+      var wait = h('input', { type: 'number', min: 0, max: 1440, title: '1440 = no waiting-time limit', value: s ? s.free_wait_minutes : 60 });
       var box = h('input', { type: 'checkbox', checked: on });
       // Warn when a registered car of this category seats fewer passengers than the category sells.
       var capWarn = h('p', { class: 'cap-warn', hidden: true });

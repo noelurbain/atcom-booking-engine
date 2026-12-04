@@ -398,7 +398,7 @@ final class ATC_Book {
 							<div class="ab-info">
 								<h2><?php echo esc_html( $o['name'] ); ?></h2>
 								<span class="ab-muted"><?php echo esc_html( self::capacity( $o ) ); ?></span>
-								<span>Private · Flight monitored · <?php echo (int) $o['free_wait']; ?> min free waiting · Free cancellation up to <?php echo (int) $free; ?> h</span>
+								<span>Private · Flight monitored · <?php echo esc_html( ATC_Catalog::wait_label( (int) $o['free_wait'] ) ); ?> · Free cancellation up to <?php echo (int) $free; ?> h</span>
 								<?php if ( ! empty( $o['estimate'] ) ) : ?>
 									<span class="ab-by">by a local partner we confirm within 24 hours · your card is only charged once your driver is confirmed</span>
 								<?php else : ?>

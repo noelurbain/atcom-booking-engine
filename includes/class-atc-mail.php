@@ -185,7 +185,7 @@ final class ATC_Mail {
 				$cell = static function ( $x ) use ( $usd, $hide ) {
 					return $x ? ( $hide ? '' : 'Traveler pays ' . $usd( $x[0] ) . '<br>' ) . '<strong>You get ' . $usd( $x[1] ) . '</strong>' : '<span style="color:#6D6D71">Not offered</span>';
 				};
-				$out .= '<tr><td style="' . $td . '"><strong>' . self::e( $r['vehicle'] ) . '</strong><br><span style="color:#6D6D71">Up to ' . $r['pax'] . ' passengers, ' . $r['bags'] . ' bags<br>' . $r['wait'] . ' min free waiting</span></td>'
+				$out .= '<tr><td style="' . $td . '"><strong>' . self::e( $r['vehicle'] ) . '</strong><br><span style="color:#6D6D71">Up to ' . $r['pax'] . ' passengers, ' . $r['bags'] . ' bags<br>' . self::e( ATC_Catalog::wait_label( $r['wait'] ) ) . '</span></td>'
 					. '<td style="' . $td . '">' . self::e( $r['zone'] ) . '</td>'
 					. '<td style="' . $td . '">' . $cell( $r['one_way'] ?? null ) . '</td>'
 					. '<td style="' . $td . '">' . $cell( $r['round_trip'] ?? null ) . '</td></tr>';

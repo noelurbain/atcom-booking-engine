@@ -832,6 +832,14 @@ final class ATC_Catalog {
 		return $rows;
 	}
 
+	/** Free waiting minutes at or above this mean the driver waits with no time limit. */
+	const WAIT_UNLIMITED = 1440;
+
+	/** How free waiting reads for travelers and providers. */
+	public static function wait_label( int $minutes ): string {
+		return $minutes >= self::WAIT_UNLIMITED ? 'No waiting-time limit' : $minutes . ' min free waiting';
+	}
+
 	/** Create or update the service for (provider, airport, vehicle category), with its zones. */
 	public static function save_service( int $party_id, array $in ) {
 		global $wpdb;
@@ -848,7 +856,7 @@ final class ATC_Catalog {
 		$data = array(
 			'max_passengers'     => max( 1, min( 60, (int) ( $in['max_passengers'] ?? $type['max_passengers'] ) ) ),
 			'max_bags'           => max( 0, min( 60, (int) ( $in['max_bags'] ?? $type['max_bags'] ) ) ),
-			'free_wait_minutes'  => max( 0, min( 240, (int) ( $in['free_wait_minutes'] ?? 60 ) ) ),
+			'free_wait_minutes'  => max( 0, min( self::WAIT_UNLIMITED, (int) ( $in['free_wait_minutes'] ?? 60 ) ) ),
 			'min_notice_minutes' => max( 0, min( 10080, (int) ( $in['min_notice_minutes'] ?? 1440 ) ) ),
 			'status'             => in_array( $in['status'] ?? '', array( 'draft', 'live', 'paused' ), true ) ? $in['status'] : 'draft',
 			'updated_at'         => self::now(),
