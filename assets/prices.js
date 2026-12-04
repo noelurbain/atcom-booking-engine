@@ -156,10 +156,10 @@
             types.map(function (t) {
               var c = cell(z.id, t.id);
               var on = sel && sel.zone.id === z.id && sel.type.id === t.id;
-              return h('td', { class: off(t) ? 'pe-offcol' : null }, h('button', { type: 'button', class: 'pe-c' + (on ? ' on' : '') + (c || off(t) ? '' : ' empty'), 'aria-label': z.name + ', ' + t.name + (c ? ', USD ' + dollars(c.retail) : ', no price'),
+              return h('td', { class: off(t) ? 'pe-offcol' : null }, h('button', { type: 'button', class: 'pe-c' + (on ? ' on' : '') + (c || off(t) ? '' : ' empty'), 'aria-label': z.name + ', ' + t.name + (c ? ', USD ' + dollars(c.retail === null ? c.provider : c.retail) : ', no price'),
                 onclick: function () { sel = { zone: z, type: t }; render(); var ed = root.querySelector('.pe-edit'); if (ed && window.matchMedia('(max-width:900px)').matches) ed.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } },
-                h('span', { class: 'pe-r', text: c ? 'USD ' + dollars(c.retail) : (off(t) ? '–' : 'Add price') }),
-                h('span', { class: 'pe-p', text: c ? (who === 'provider' ? 'you get ' : 'provider gets ') + dollars(c.provider) + (who === 'staff' && c.retail > retailFromProvider(c.provider, bp) ? ' · raised' : '') : (off(t) ? 'not sold' : 'not offered') })));
+                h('span', { class: 'pe-r', text: c ? 'USD ' + dollars(c.retail === null ? c.provider : c.retail) : (off(t) ? '–' : 'Add price') }),
+                h('span', { class: 'pe-p', text: c ? (c.retail === null ? 'you get paid' : (who === 'provider' ? 'you get ' : 'provider gets ') + dollars(c.provider)) + (who === 'staff' && c.retail !== null && c.retail > retailFromProvider(c.provider, bp) ? ' · raised' : '') : (off(t) ? 'not sold' : 'not offered') })));
             }));
         })))) : h('p', { class: 'atc-muted pad-x', text: 'Add the zones you serve and a vehicle category to start.' });
 
@@ -167,7 +167,7 @@
         h('div', { class: 'atc-head' },
           h('div', null,
             h(opts.h1 ? 'h1' : 'h2', { class: 'pe-h', text: 'Prices · ' + g.airport.label }),
-            h('p', { class: 'atc-muted', text: 'Price per vehicle, not per person, in US dollars. Commission ' + (bp / 100) + '% of the Suggested retail price.' })),
+            h('p', { class: 'atc-muted', text: g.retail_hidden ? 'What you get paid per vehicle, not per person, in US dollars.' : 'Price per vehicle, not per person, in US dollars. Commission ' + (bp / 100) + '% of the Suggested retail price.' + (g.raised ? ' Some traveler prices here are raised above the standard commission: the provider sees only what they get paid.' : '') })),
           h('div', { class: 'atc-actions' },
             airportSel,
             h('button', { class: 'btn', type: 'button', text: 'Download Excel', onclick: download }),
@@ -189,7 +189,7 @@
       var c = cell(z.id, t.id);
       var retail = h('input', { type: 'text', inputmode: 'decimal', id: 'pe-retail', value: c ? dollars(c.retail) : '' });
       var paid = h('input', { type: 'text', inputmode: 'decimal', id: 'pe-paid', value: c ? dollars(c.provider) : '' });
-      var typed = null; // which box the person typed in last
+      var typed = g.retail_hidden ? 'provider' : null; // which box the person typed in last
       var note = h('p', { class: 'small', role: 'status' });
       // Our team only: raise the traveler price without changing what the provider gets.
       var keep = who === 'staff' ? h('input', { type: 'checkbox', id: 'pe-keep' }) : null;
@@ -231,12 +231,12 @@
       return h('aside', { class: 'pe-edit', 'aria-label': 'Edit price' },
         h('div', null, h('div', { class: 'pe-kicker', text: 'EDIT PRICE' }), h('div', { class: 'pe-title2', text: z.name }), h('div', { class: 'atc-muted small', text: t.name + ' · ' + (dir === 'one_way' ? 'One way' : 'Round trip') })),
         h('div', { class: 'pe-two' },
-          h('label', { class: 'field', for: 'pe-retail' }, h('span', { text: 'Suggested retail price' }), h('span', { class: 'pe-money' }, h('span', { text: 'USD' }), retail)),
+          g.retail_hidden ? null : h('label', { class: 'field', for: 'pe-retail' }, h('span', { text: 'Suggested retail price' }), h('span', { class: 'pe-money' }, h('span', { text: 'USD' }), retail)),
           h('label', { class: 'field', for: 'pe-paid' }, h('span', { text: who === 'provider' ? 'Amount you will get paid' : 'Amount the provider gets paid' }), h('span', { class: 'pe-money' }, h('span', { text: 'USD' }), paid))),
-        h('div', { class: 'pe-rate' }, h('span', { text: 'Commission rate' }), h('strong', { text: (bp / 100).toFixed(2) + '%' })),
+        g.retail_hidden ? null : h('div', { class: 'pe-rate' }, h('span', { text: 'Commission rate' }), h('strong', { text: (bp / 100).toFixed(2) + '%' })),
         keep ? h('label', { class: 'field', for: 'pe-keep', style: 'display:flex;gap:8px;align-items:center' }, keep, h('span', { text: 'Keep what the provider gets (only raise the traveler price)' })) : null,
         keep ? margin : null,
-        h('p', { class: 'small atc-muted', text: 'Type either box; the other fills in. The traveler pays the Suggested retail price, with no fees added.' + (other ? ' ' + (dir === 'one_way' ? 'Round trip' : 'One way') + ' here: USD ' + dollars(other.retail) + '.' : '') }),
+        h('p', { class: 'small atc-muted', text: g.retail_hidden ? 'Type the amount you will get paid for the whole trip.' : 'Type either box; the other fills in. The traveler pays the Suggested retail price, with no fees added.' + (other ? ' ' + (dir === 'one_way' ? 'Round trip' : 'One way') + ' here: USD ' + dollars(other.retail) + '.' : '') }),
         note,
         h('div', { class: 'atc-actions' }, saveBtn, removeBtn));
     }

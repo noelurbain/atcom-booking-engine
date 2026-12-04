@@ -327,7 +327,7 @@ final class ATC_API {
 					$aid = (int) ( $a[0]['id'] ?? 0 );
 				}
 				// Each price: "provider" = what the company gets paid (net), "retail" = what travelers pay (public).
-				return rest_ensure_response( ATC_Prices::grid( self::pid(), $aid ) );
+				return rest_ensure_response( ATC_Prices::grid( self::pid(), $aid, true ) );
 			}
 		);
 
@@ -347,7 +347,7 @@ final class ATC_API {
 					return new WP_Error( 'atc_api_airport', 'Give airport_id of one of your airports (GET /airports).', array( 'status' => 400 ) );
 				}
 				$res = ATC_Prices::save( self::pid(), $aid, (array) ( $b['cells'] ?? array() ) );
-				return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid ) ) );
+				return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid, true ) ) );
 			}
 		);
 

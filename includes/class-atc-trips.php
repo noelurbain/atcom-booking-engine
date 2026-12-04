@@ -145,7 +145,8 @@ final class ATC_Trips {
 				'when'          => self::local( $l['pickup_at'], $tz, 'D j M Y · H:i' ),
 				'flight_time'   => $l['flight_time'] ? self::local( $l['flight_time'], $tz, 'H:i' ) : '',
 				'carry_ons'     => (int) $l['carry_ons'],
-				'retail'        => (int) $l['retail_cents'],
+				// Hidden from the provider when we raised our margin on this ride.
+				'retail'        => ATC_Prices::is_raised( (int) $l['retail_cents'], (int) $l['provider_cents'], ATC_Prices::commission_bp( (int) $l['party_id'] ) ) ? null : (int) $l['retail_cents'],
 				'leg_status'    => $l['status'],
 				'driver_id'     => (int) $l['driver_id'],
 				'vehicle_id'    => (int) $l['vehicle_id'],

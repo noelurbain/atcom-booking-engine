@@ -517,11 +517,11 @@ final class ATC_REST_Portal {
 		self::route(
 			'/prices',
 			array(
-				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Prices::grid( self::pid(), $airport( $r ) ) ),
+				'GET'  => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Prices::grid( self::pid(), $airport( $r ), true ) ),
 				'POST' => static function ( WP_REST_Request $r ) use ( $airport ) {
 					$aid = $airport( $r );
 					$res = ATC_Prices::save( self::pid(), $aid, (array) ( self::body( $r )['cells'] ?? array() ) );
-					return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid ) ) );
+					return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid, true ) ) );
 				},
 			)
 		);
@@ -540,7 +540,7 @@ final class ATC_REST_Portal {
 					$b   = self::body( $r );
 					$aid = $airport( $r );
 					$res = ATC_Prices::apply( self::pid(), $aid, (array) ( $b['lines'] ?? array() ), (array) ( $b['places'] ?? array() ), (array) ( $b['vehicles'] ?? array() ), (string) ( $b['basis'] ?? 'provider' ), (array) ( $b['found'] ?? array() ) );
-					return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid ) ) );
+					return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( self::pid(), $aid, true ) ) );
 				},
 			)
 		);

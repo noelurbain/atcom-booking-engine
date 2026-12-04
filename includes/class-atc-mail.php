@@ -108,7 +108,7 @@ final class ATC_Mail {
 	public static function provider_live( array $p ): void {
 		$pay  = empty( ATC_Partner::payout_summary( (int) $p['id'] )['set'] );
 		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : '' ) . $p['name'] . ' is now live: travelers can find and book you.' ) )
-			. self::p( 'The table below shows the prices, vehicles and waiting times travelers book you at, and what you get paid for each trip. Bookings at these prices are firm. To change anything, use Prices and Vehicles in your portal before your first booking, or simply reply to this email.', true )
+			. self::p( 'The table below shows your prices, vehicles and waiting times, and what you get paid for each trip. Bookings at these prices are firm. To change anything, use Prices and Vehicles in your portal before your first booking, or simply reply to this email.', true )
 			. self::price_sheet( (int) $p['id'] )
 			. self::p( 'Confirm each booking in the portal as soon as it arrives.' )
 			. ( $pay ? self::p( 'Add your payout details: we hold your payments until you do.' ) : '' )
@@ -122,12 +122,13 @@ final class ATC_Mail {
 		if ( ! $p || 'provider' !== ( $p['type'] ?? '' ) ) {
 			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );
 		}
-		$sheet = self::price_sheet( $party_id );
+		$hid   = false;
+		$sheet = self::price_sheet( $party_id, $hid );
 		if ( '' === $sheet ) {
 			return new WP_Error( 'atc_empty', 'This provider has no live prices.', array( 'status' => 409 ) );
 		}
 		$body = self::p( self::e( ( $p['contact_name'] ? 'Hi ' . $p['contact_name'] . ', ' : 'Hello, ' ) . 'here are the prices and vehicles travelers can book ' . $p['name'] . ' at on Airport Transportation today.' ) )
-			. self::p( 'Bookings at these prices are firm, so each one should be a price you are happy to drive for. "You get" is what we pay you for the whole trip; the traveler pays the price on the left. To change anything, open your portal or simply reply to this email and we will do it for you.', true )
+			. self::p( 'Bookings at these prices are firm, so each one should be a price you are happy to drive for. "You get" is what we pay you for the whole trip' . ( $hid ? '' : '; the traveler pays the price on the left' ) . '. To change anything, open your portal or simply reply to this email and we will do it for you.', true )
 			. $sheet;
 		$sent = self::send( self::provider_to( $p ), 'Your live prices on Airport Transportation', self::wrap( 'Your prices and vehicles', $body, 'Open my prices', home_url( '/portal/prices/' ) ), array( 'kind' => 'provider_price_sheet' ) );
 		ATC_Install::log( 'party', $party_id, 'price_sheet_sent', array( 'sent' => (bool) $sent ) );
@@ -138,7 +139,8 @@ final class ATC_Mail {
 	 * Every live price of a provider, per airport: vehicle, passengers and bags, free waiting, zone, and for one way
 	 * and round trip what the traveler pays and what the provider gets. Empty when nothing is live.
 	 */
-	public static function price_sheet( int $party_id ): string {
+	public static function price_sheet( int $party_id, &$hid = null ): string {
+		$hid = false;
 		global $wpdb;
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -157,12 +159,18 @@ final class ATC_Mail {
 		if ( ! $rows ) {
 			return '';
 		}
+		$bp = ATC_Prices::commission_bp( $party_id );
 		$by = array();
 		foreach ( $rows as $r ) {
 			$k                                   = $r['iata'] . '|' . $r['vehicle'] . '|' . $r['zone'];
 			$by[ $r['iata'] ]['name']            = $r['airport'];
 			$by[ $r['iata'] ]['rows'][ $k ]      = ( $by[ $r['iata'] ]['rows'][ $k ] ?? array() ) + array( 'vehicle' => $r['vehicle'], 'pax' => (int) $r['pax'], 'bags' => (int) $r['bags'], 'wait' => (int) $r['wait'], 'zone' => $r['zone'] );
 			$by[ $r['iata'] ]['rows'][ $k ][ $r['direction'] ] = array( (int) $r['retail_cents'], (int) $r['provider_cents'] );
+			// Where we raised our margin, the sheet for that airport shows only what the provider gets (Noel, 4 Dec 2026).
+			if ( ATC_Prices::is_raised( (int) $r['retail_cents'], (int) $r['provider_cents'], $bp ) ) {
+				$by[ $r['iata'] ]['hide'] = true;
+				$hid                      = true;
+			}
 		}
 		$usd = static fn( $c ) => 'USD ' . number_format( $c / 100, 2 );
 		$th  = 'padding:8px 6px;border-bottom:2px solid #15171C;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;text-align:left;color:#6D6D71';
@@ -173,8 +181,9 @@ final class ATC_Mail {
 				. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 10px"><tr>'
 				. '<th style="' . $th . '">Vehicle</th><th style="' . $th . '">Destination zone</th><th style="' . $th . '">One way</th><th style="' . $th . '">Round trip</th></tr>';
 			foreach ( $a['rows'] as $r ) {
-				$cell = static function ( $x ) use ( $usd ) {
-					return $x ? 'Traveler pays ' . $usd( $x[0] ) . '<br><strong>You get ' . $usd( $x[1] ) . '</strong>' : '<span style="color:#6D6D71">Not offered</span>';
+				$hide = ! empty( $a['hide'] );
+				$cell = static function ( $x ) use ( $usd, $hide ) {
+					return $x ? ( $hide ? '' : 'Traveler pays ' . $usd( $x[0] ) . '<br>' ) . '<strong>You get ' . $usd( $x[1] ) . '</strong>' : '<span style="color:#6D6D71">Not offered</span>';
 				};
 				$out .= '<tr><td style="' . $td . '"><strong>' . self::e( $r['vehicle'] ) . '</strong><br><span style="color:#6D6D71">Up to ' . $r['pax'] . ' passengers, ' . $r['bags'] . ' bags<br>' . $r['wait'] . ' min free waiting</span></td>'
 					. '<td style="' . $td . '">' . self::e( $r['zone'] ) . '</td>'

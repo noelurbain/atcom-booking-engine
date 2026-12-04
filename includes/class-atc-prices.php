@@ -31,6 +31,11 @@ final class ATC_Prices {
 		return current_time( 'mysql', true );
 	}
 
+	/** True when our team raised the traveler price above the provider amount + standard commission. */
+	public static function is_raised( int $retail_cents, int $provider_cents, int $commission_bp ): bool {
+		return $retail_cents > ATC_Money::retail_from_provider( $provider_cents, $commission_bp );
+	}
+
 	public static function commission_bp( int $party_id ): int {
 		$p = ATC_Catalog::party( $party_id );
 		return ( $p && null !== $p['commission_bp'] ) ? (int) $p['commission_bp'] : (int) ATC_Settings::get( 'provider_commission_bp' );
@@ -72,7 +77,7 @@ final class ATC_Prices {
 	}
 
 	/** Everything the price grid needs for one airport. */
-	public static function grid( int $party_id, int $airport_id ): array {
+	public static function grid( int $party_id, int $airport_id, bool $for_provider = false ): array {
 		global $wpdb;
 		$airport = ATC_Catalog::airport( $airport_id );
 		if ( ! $airport ) {
@@ -98,6 +103,21 @@ final class ATC_Prices {
 				$served[ (int) $p['zone_id'] ]      = true;
 			}
 		}
+		// Where we raised our margin, the provider never sees what travelers pay at this airport (Noel, 4 Dec 2026).
+		$bp     = self::commission_bp( $party_id );
+		$raised = false;
+		foreach ( $cells as $dirs ) {
+			foreach ( $dirs as $c ) {
+				$raised = $raised || self::is_raised( $c['retail'], $c['provider'], $bp );
+			}
+		}
+		if ( $for_provider && $raised ) {
+			foreach ( $cells as $k => $dirs ) {
+				foreach ( $dirs as $d => $c ) {
+					$cells[ $k ][ $d ]['retail'] = null;
+				}
+			}
+		}
 		$zones = self::zone_rows( $party_id, $airport_id );
 		foreach ( $zones as &$z ) {
 			$z['served'] = isset( $served[ $z['id'] ] );
@@ -111,7 +131,9 @@ final class ATC_Prices {
 		return array(
 			'airport'       => array( 'id' => (int) $airport['id'], 'label' => ATC_Catalog::airport_label( $airport ), 'iata' => $airport['iata'] ),
 			'airports'      => self::airports_for( $party_id ),
-			'commission_bp' => self::commission_bp( $party_id ),
+			'commission_bp' => $bp,
+			'retail_hidden' => $for_provider && $raised,
+			'raised'        => ! $for_provider && $raised,
 			'zones'         => $zones,
 			'vehicle_types' => $types,
 			'cells'         => (object) $cells,
