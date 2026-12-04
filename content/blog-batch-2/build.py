@@ -155,7 +155,7 @@ P.append(dict(id=1535, old_att=5934,
   "Car seats you requested are already fitted. The drive north to Uvero Alto takes about 45 minutes."]) +
  "<h2>What it costs for a family of four</h2><p>A minivan for the family is USD 70 one way or USD 140 round trip, with room for suitcases and a stroller. Shared shuttles charge per person and stop at other resorts on the way, which adds time with tired children.</p>"
  + LATE +
- "<h2>Nearby: other resorts and trips</h2><p>Uvero Alto is close to <a href='/punta-cana-airport-to-arena-gorda-macao/'>Macao and Arena Gorda</a> (USD 60 sedan) and to <a href='/punta-cana-airport-to-miches/'>Miches</a> further north (USD 110). For Bávaro and Cap Cana, see our <a href='/punta-cana-airport-transportation/'>Punta Cana Airport Transportation</a> page.</p>"
+ "<h2>Nearby: other resorts and trips</h2><p>Uvero Alto is close to <a href='/punta-cana-airport-to-arena-gorda-macao/'>Macao and Arena Gorda</a> (from USD 35 sedan) and to <a href='/punta-cana-airport-to-miches/'>Miches</a> further north (USD 110). For Bávaro and Cap Cana, see our <a href='/punta-cana-airport-transportation/'>Punta Cana Airport Transportation</a> page.</p>"
  + faq('Nickelodeon Punta Cana', [
   ('How far is Nickelodeon Punta Cana from the airport?', 'About 45 minutes by road; the resort is in Uvero Alto, north of Bávaro.'),
   ('Does Nickelodeon Punta Cana include airport transfers?', 'No. You arrange your own; our private car costs USD 55 (sedan) or USD 70 (minivan) one way.'),
@@ -184,11 +184,11 @@ P.append(dict(id=1390, old_att=4622,
  + FIG +
  "<h2>When you land: getting to your hotel</h2>"
  + tbl(['Area', 'Private sedan, one way', 'Private minivan'], [
-  ["<a href='/punta-cana-airport-to-punta-cana-village/'>Punta Cana Village &amp; Puntacana Resort</a>", 'USD 40', 'USD 55'],
-  ["<a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a>", 'USD 40', 'USD 55'],
-  ["<a href='/punta-cana-airport-to-bavaro/'>Bávaro</a>", 'USD 50', 'USD 60'],
-  ["<a href='/punta-cana-airport-to-cabeza-de-toro/'>Cabeza de Toro &amp; Cabo Engaño</a>", 'USD 50', 'USD 60'],
-  ["<a href='/punta-cana-airport-to-arena-gorda-macao/'>Arena Gorda / Macao</a>", 'USD 50 / USD 60', 'USD 60 / USD 75'],
+  ["<a href='/punta-cana-airport-to-punta-cana-village/'>Punta Cana Village &amp; Puntacana Resort</a>", 'USD 35', 'USD 40'],
+  ["<a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a>", 'USD 35', 'USD 40'],
+  ["<a href='/punta-cana-airport-to-bavaro/'>Bávaro</a>", 'USD 35', 'USD 40'],
+  ["<a href='/punta-cana-airport-to-cabeza-de-toro/'>Cabeza de Toro &amp; Cabo Engaño</a>", 'USD 35', 'USD 40'],
+  ["<a href='/punta-cana-airport-to-arena-gorda-macao/'>Arena Gorda / Macao</a>", 'USD 35 / USD 55', 'USD 40 / USD 70'],
   ["<a href='/punta-cana-airport-to-uvero-alto/'>Uvero Alto</a>", 'USD 55', 'USD 70'],
   ["<a href='/punta-cana-airport-to-bayahibe/'>Bayahibe</a>", 'USD 100', 'USD 120'],
   ["<a href='/punta-cana-airport-to-la-romana/'>La Romana</a>", 'USD 130', 'USD 160'],
@@ -202,7 +202,7 @@ P.append(dict(id=1390, old_att=4622,
  + faq('Flights to Punta Cana', [
   ('How many passengers does Punta Cana Airport handle?', 'About 7.8 million in its latest full year, which makes it the Caribbean’s main tourism hub.'),
   ('Which new routes start in 2026?', 'Recent additions include American Airlines’ Saturday flights from Indianapolis, Nashville, Pittsburgh and Raleigh–Durham through April 2026, and JetSMART flights from Medellín and Cali.'),
-  ('How far is Bávaro from Punta Cana Airport?', 'About 20–30 minutes by road; a private sedan costs USD 50 one way.'),
+  ('How far is Bávaro from Punta Cana Airport?', 'About 20–30 minutes by road; a private sedan costs from USD 35 one way.'),
   ('Do I need to fill in a form to enter the Dominican Republic?', 'Yes, the online e-ticket for entry and exit; keep the QR code on your phone.'),
   ('Can I book a transfer from PUJ to Santo Domingo?', 'Yes, from USD 240 per sedan one way.')]) +
  src([('Routes Online: Punta Cana Airport new routes and passenger figures', 'https://www.routesonline.com/airports/8756/punta-cana-international-airport/news/299665647/punta-cana-airport-strengthens-its-regional-leadership-with-new-routes-and-greater-international-connectivity')])
@@ -228,8 +228,8 @@ P.append(dict(id=1538, old_att=5949,
  "<h2>Who can use it</h2><p>Canapolis belongs to Hyatt Ziva Cap Cana and is part of the resort's pools for its guests. Non-guests sometimes buy all-inclusive day passes through day-pass sites; availability and what the pass includes change, so confirm with the resort before you go.</p>"
  "<h2>Getting there from Punta Cana Airport</h2>"
  + tbl(['Option', 'Price (one way)', 'Notes'], [
-  ["Private sedan to <a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a>", 'USD 40', 'Up to 3 passengers'],
-  ['Private minivan to Cap Cana', 'USD 55', 'Families and groups'],
+  ["Private sedan to <a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a>", 'USD 35', 'Up to 3 passengers'],
+  ['Private minivan to Cap Cana', 'USD 40', 'Families and groups'],
   ['Airport taxi', 'Set at the taxi stand', 'No car seats']]) +
  "<p>Cap Cana is a gated community; tell your driver the resort name and the guard at the entrance waves you through to the hotel.</p>"
  + LATE +
@@ -238,7 +238,7 @@ P.append(dict(id=1538, old_att=5949,
   ('Where is Canapolis water park?', 'At Hyatt Ziva Cap Cana, by Juanillo Beach in Cap Cana, Dominican Republic.'),
   ('What is the height requirement for the slides?', 'A minimum of 1.20 m (3.94 ft) for the big slides.'),
   ('Can non-guests visit Canapolis?', 'Only with a day pass when the resort offers one; confirm with the resort first.'),
-  ('How far is Cap Cana from Punta Cana Airport?', 'About 15–20 minutes by road; a private sedan costs USD 40 one way.'),
+  ('How far is Cap Cana from Punta Cana Airport?', 'About 15–20 minutes by road; a private sedan costs from USD 35 one way.'),
   ('What are Canapolis opening hours?', 'Listings show about 8:00 to 17:00 daily; check with the resort.')]) +
  src([('Hyatt Ziva Cap Cana: area attractions and pools', 'https://www.hyatt.com/en-US/hotel/dominican-republic/hyatt-ziva-cap-cana/pujif/area-attractions'),
       ('Hopsa: Canapolis Water Park', 'https://hopsa.io/en/attractions/dominikana,parki-wodne,canapolis-water-park-5c2978ccde')])
@@ -267,7 +267,7 @@ P.append(dict(id=1542, old_att=5970,
  "<li>Kids enjoy the cenote and trails; ziplines have age and weight rules.</li></ul>"
  "<h2>Getting there</h2>"
  + tbl(['From', 'Private ride', 'Notes'], [
-  ["Punta Cana Airport (arrival day)", "<a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a> sedan USD 40", 'Drop your bags at the hotel first'],
+  ["Punta Cana Airport (arrival day)", "<a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a> sedan from USD 35", 'Drop your bags at the hotel first'],
   ['Bávaro and Punta Cana hotels', 'Ask your hotel desk or a park package with pickup', 'Many packages include hotel pickup'],
   ['Cap Cana hotels', 'Short taxi ride inside Cap Cana', 'Gated community']]) +
  "<h2>Arriving in Punta Cana?</h2><p>Book your airport transfer to Cap Cana, Bávaro or anywhere in the area on our <a href='/punta-cana-airport-transportation/'>Punta Cana Airport Transportation</a> page, from USD 35 per vehicle.</p>"
@@ -276,7 +276,7 @@ P.append(dict(id=1542, old_att=5970,
   ('How far is Scape Park from Punta Cana Airport?', 'About 15–20 minutes by road.'),
   ('Do I need to book Scape Park in advance?', 'It is best to, especially in high season; packages often include lunch and hotel pickup.'),
   ('Is Scape Park good for kids?', 'Yes for the cenote and trails; ziplines have age and weight limits.'),
-  ('How do I get from the airport to Cap Cana?', 'A private sedan costs USD 40 one way, a minivan USD 55 (December 2026).')]) +
+  ('How do I get from the airport to Cap Cana?', 'A private sedan costs from USD 35 one way, a minivan from USD 40 (December 2026).')]) +
  src([('Go Dominican Republic (official tourism site): Scape Park', 'https://www.godominicanrepublic.com/que-hacer/scape-park'), ('Hyatt Ziva Cap Cana: area attractions', 'https://www.hyatt.com/en-US/hotel/dominican-republic/hyatt-ziva-cap-cana/pujif/area-attractions')])
  )))
 
@@ -304,9 +304,9 @@ P.append(dict(id=1560, old_att=6148,
  "<li><strong>Bayahibe and La Romana,</strong> on the southern coast, where some beaches look west across the sea.</li></ul>"
  "<h2>Getting around</h2>"
  + tbl(['From Punta Cana Airport to', 'Private sedan, one way'], [
-  ["<a href='/punta-cana-airport-to-bavaro/'>Bávaro</a>", 'USD 50'],
-  ["<a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a>", 'USD 40'],
-  ["<a href='/punta-cana-airport-to-arena-gorda-macao/'>Macao</a>", 'USD 60'],
+  ["<a href='/punta-cana-airport-to-bavaro/'>Bávaro</a>", 'USD 35'],
+  ["<a href='/punta-cana-airport-to-cap-cana/'>Cap Cana</a>", 'USD 35'],
+  ["<a href='/punta-cana-airport-to-arena-gorda-macao/'>Macao</a>", 'USD 55'],
   ["<a href='/punta-cana-airport-to-bayahibe/'>Bayahibe</a>", 'USD 100']]) +
  "<p>Book on our <a href='/punta-cana-airport-transportation/'>Punta Cana Airport Transportation</a> page.</p>"
  + faq('Sunrise and sunset in Punta Cana', [
@@ -446,7 +446,7 @@ X[1390] = (
  "<h2>About Punta Cana International Airport</h2><p>PUJ opened in the 1980s, built and run by the Grupo Puntacana, and is often described as the world's first privately owned international airport. Its terminals are known for their open-air design and palm-thatched roofs, so you feel the warm air as soon as you step off the plane. Arrivals are spread across Terminal A and Terminal B; your boarding pass or the airline's site tells you which one you use.</p>"
  "<h2>No nonstop from your city?</h2><p>Many travelers connect through a big hub with daily service to Punta Cana. From the United States, common connections run through Miami, Charlotte, Atlanta, Newark and New York JFK; from Europe, through Madrid or Paris; from Latin America, through Panama City or Bogotá. Leave enough time for the connection, because a missed onward flight often means the next day in high season.</p>"
  "<h2>Best time to book</h2><p>Winter (December to April) is the busiest and most expensive season, with the most nonstop flights. Summer has fewer seasonal routes but lower prices, and hurricane season runs June to November. Booking flights early for Christmas, New Year, Easter and US school holidays makes the biggest difference.</p>"
- "<h2>What it costs for a family of four</h2><p>Once you land, a private minivan for four to Bávaro is USD 60 one way, and USD 55 to Cap Cana or Punta Cana Village. Taxis at the stand charge per car too, but they don't carry car seats and you negotiate at the curb after a long flight.</p>")
+ "<h2>What it costs for a family of four</h2><p>Once you land, a private minivan for four to Bávaro, Cap Cana or Punta Cana Village is from USD 40 one way. Taxis at the stand charge per car too, but they don't carry car seats and you negotiate at the curb after a long flight.</p>")
 X[1538] = (
  "<h2>Staying at Hyatt Ziva Cap Cana</h2><p>Hyatt Ziva Cap Cana is an all-inclusive resort for all ages on Juanillo Beach, with Canapolis as its water park. Its sister resort next door, Hyatt Zilara Cap Cana, is adults only, so couples who want quiet and families who want slides can stay side by side. Both sit inside Cap Cana, about 15–20 minutes from the airport.</p>"
  "<h2>A day at Canapolis with kids</h2><ul>"
@@ -459,7 +459,7 @@ X[1538] = (
   "Walk out of the open-air terminal without stopping for offers inside.",
   "Your driver waits outside with your name sign at the meeting point in your confirmation.",
   "Car seats you asked for are already fitted; the ride to Cap Cana takes about 15–20 minutes."]) +
- "<h2>What it costs for a family of four</h2><p>A private minivan from the airport to Cap Cana is USD 55 one way, or USD 110 for the round trip, with space for suitcases and a stroller. A sedan at USD 40 suits up to three passengers with normal luggage.</p>"
+ "<h2>What it costs for a family of four</h2><p>A private minivan from the airport to Cap Cana is from USD 40 one way, or USD 80 for the round trip, with space for suitcases and a stroller. A sedan from USD 35 suits up to three passengers with normal luggage.</p>"
  + LATE +
  "<h2>Going back to the airport</h2><p>Cap Cana is the closest resort area to PUJ. Leave about 3 hours before an international flight, plus the short drive. Book the return with your arrival and the pickup time is set for you.</p>")
 X[1542] = (
@@ -474,7 +474,7 @@ X[1542] = (
   "Walk out of the open-air terminal; drivers wait outside with name signs.",
   "Ride about 15–20 minutes to your Cap Cana hotel and plan the park for another day.",
   "On park day, use the package pickup or a short taxi inside Cap Cana."]) +
- "<h2>What it costs for a family of four</h2><p>A private minivan from Punta Cana Airport to Cap Cana is USD 55 one way for the family, USD 40 for a sedan with up to three passengers. From Bávaro hotels, many park packages include the pickup, so compare that before booking a separate car.</p>"
+ "<h2>What it costs for a family of four</h2><p>A private minivan from Punta Cana Airport to Cap Cana is from USD 40 one way for the family, from USD 35 for a sedan with up to three passengers. From Bávaro hotels, many park packages include the pickup, so compare that before booking a separate car.</p>"
  + LATE)
 X[1560] = (
  "<h2>Sunrise and sunset times through the year</h2>"
