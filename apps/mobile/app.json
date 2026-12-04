@@ -36,8 +36,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
-      },
-      "versionCode": 1
+      }
     },
     "extra": {
       "apiBase": "https://airporttransportation.com/wp-json/atc/api/v1"
@@ -48,7 +47,17 @@
       "backgroundColor": "#F5F3EF"
     },
     "plugins": [
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "buildToolsVersion": "36.0.0"
+          }
+        }
+      ]
     ]
   }
 }
