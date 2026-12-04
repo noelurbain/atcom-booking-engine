@@ -1,7 +1,7 @@
 # Coverage batch 6 — US airports (4 Dec 2026, night)
 
 Airports with no seller before tonight: AUS 380, PHX 555, SFO 582, BWI 409, DCA 435, MDW 522.
-Run through `/companies/setup` with apply (Local partner 475 estimates = median + 25%). Source data: content/coverage-batch-6/build.py.
+Run through `/companies/setup` with apply. Local partner 475 estimates follow the per-company rule (one real company's price + 25%: only price, cheaper of 2, middle of 3+; platforms only where no local company shows a price). Not a median. Source data: content/coverage-batch-6/build.py.
 
 | Airport | Zones created | Estimates applied | New companies |
 |---|---|---|---|
