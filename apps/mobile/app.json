@@ -9,7 +9,10 @@
     "ios": {
       "bundleIdentifier": "com.airporttransportation.app",
       "supportsTablet": true,
-      "associatedDomains": ["applinks:airporttransportation.com"]
+      "associatedDomains": [
+        "applinks:airporttransportation.com"
+      ],
+      "buildNumber": "1"
     },
     "android": {
       "package": "com.airporttransportation.app",
@@ -17,11 +20,32 @@
         {
           "action": "VIEW",
           "autoVerify": true,
-          "data": [{ "scheme": "https", "host": "airporttransportation.com", "pathPrefix": "/my-bookings" }],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "data": [
+            {
+              "scheme": "https",
+              "host": "airporttransportation.com",
+              "pathPrefix": "/my-bookings"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "versionCode": 1
     },
-    "extra": { "apiBase": "https://airporttransportation.com/wp-json/atc/api/v1" }
+    "extra": {
+      "apiBase": "https://airporttransportation.com/wp-json/atc/api/v1"
+    },
+    "owner": "airport-transportation",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "backgroundColor": "#F5F3EF"
+    }
   }
 }
