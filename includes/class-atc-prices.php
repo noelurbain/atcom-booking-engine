@@ -150,7 +150,7 @@ final class ATC_Prices {
 	 *
 	 * @return array|WP_Error {saved, cleared, flagged[]}
 	 */
-	public static function save( int $party_id, int $airport_id, array $cells, bool $resume = false ) {
+	public static function save( int $party_id, int $airport_id, array $cells, bool $resume = false, bool $staff = false ) {
 		global $wpdb;
 		if ( ! ATC_Catalog::airport( $airport_id ) ) {
 			return new WP_Error( 'atc_airport', 'Unknown airport.', array( 'status' => 400 ) );
@@ -186,10 +186,22 @@ final class ATC_Prices {
 				}
 				continue;
 			}
-			if ( isset( $c['retail'] ) && '' !== $c['retail'] && null !== $c['retail'] ) {
+			$has_r = isset( $c['retail'] ) && '' !== $c['retail'] && null !== $c['retail'];
+			$has_p = isset( $c['provider'] ) && '' !== $c['provider'] && null !== $c['provider'];
+			if ( $staff && $has_r && $has_p ) {
+				// Our team only: raise the traveler price and keep what the provider gets (our margin grows).
+				// Never below the provider amount + commission.
+				$provider = max( 0, (int) $c['provider'] );
+				$floor    = ATC_Money::retail_from_provider( $provider, $bp );
+				$retail   = max( 0, (int) $c['retail'] );
+				if ( $retail < $floor ) {
+					$out['flagged'][] = $zones[ $zid ]['name'] . ' · ' . $types[ $vid ] . ': traveler price raised to USD ' . number_format( $floor / 100, 2 ) . ', the lowest that keeps our commission.';
+					$retail = $floor;
+				}
+			} elseif ( $has_r ) {
 				$retail   = max( 0, (int) $c['retail'] );
 				$provider = ATC_Money::provider_from_retail( $retail, $bp );
-			} elseif ( isset( $c['provider'] ) && '' !== $c['provider'] && null !== $c['provider'] ) {
+			} elseif ( $has_p ) {
 				$provider = max( 0, (int) $c['provider'] );
 				$retail   = ATC_Money::retail_from_provider( $provider, $bp );
 			} else {

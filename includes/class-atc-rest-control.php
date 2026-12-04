@@ -569,7 +569,7 @@ final class ATC_REST_Control {
 				'POST' => static function ( WP_REST_Request $r ) {
 					$b   = self::body( $r );
 					$aid = (int) ( $b['airport_id'] ?? 0 );
-					$res = ATC_Prices::save( (int) $r['id'], $aid, (array) ( $b['cells'] ?? array() ) );
+					$res = ATC_Prices::save( (int) $r['id'], $aid, (array) ( $b['cells'] ?? array() ), false, true );
 					return is_wp_error( $res ) ? $res : rest_ensure_response( $res + array( 'grid' => ATC_Prices::grid( (int) $r['id'], $aid ) ) );
 				},
 			)

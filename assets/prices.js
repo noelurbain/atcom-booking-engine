@@ -159,7 +159,7 @@
               return h('td', { class: off(t) ? 'pe-offcol' : null }, h('button', { type: 'button', class: 'pe-c' + (on ? ' on' : '') + (c || off(t) ? '' : ' empty'), 'aria-label': z.name + ', ' + t.name + (c ? ', USD ' + dollars(c.retail) : ', no price'),
                 onclick: function () { sel = { zone: z, type: t }; render(); var ed = root.querySelector('.pe-edit'); if (ed && window.matchMedia('(max-width:900px)').matches) ed.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } },
                 h('span', { class: 'pe-r', text: c ? 'USD ' + dollars(c.retail) : (off(t) ? '–' : 'Add price') }),
-                h('span', { class: 'pe-p', text: c ? (who === 'provider' ? 'you get ' : 'provider gets ') + dollars(c.provider) : (off(t) ? 'not sold' : 'not offered') })));
+                h('span', { class: 'pe-p', text: c ? (who === 'provider' ? 'you get ' : 'provider gets ') + dollars(c.provider) + (who === 'staff' && c.retail > retailFromProvider(c.provider, bp) ? ' · raised' : '') : (off(t) ? 'not sold' : 'not offered') })));
             }));
         })))) : h('p', { class: 'atc-muted pad-x', text: 'Add the zones you serve and a vehicle category to start.' });
 
@@ -191,18 +191,28 @@
       var paid = h('input', { type: 'text', inputmode: 'decimal', id: 'pe-paid', value: c ? dollars(c.provider) : '' });
       var typed = null; // which box the person typed in last
       var note = h('p', { class: 'small', role: 'status' });
+      // Our team only: raise the traveler price without changing what the provider gets.
+      var keep = who === 'staff' ? h('input', { type: 'checkbox', id: 'pe-keep' }) : null;
+      var margin = h('p', { class: 'small atc-muted' });
+      function showMargin() {
+        if (!keep) return;
+        var r = cents(retail.value), p = cents(paid.value);
+        margin.textContent = r && p !== null ? 'Our margin: USD ' + dollars(r - p) + ' (' + Math.round((r - p) * 1000 / r) / 10 + '%)' + (r > retailFromProvider(p, bp) ? ' · traveler price raised above the standard ' + dollars(retailFromProvider(p, bp)) : '') : '';
+      }
       retail.addEventListener('input', function () {
         typed = 'retail';
         var v = cents(retail.value);
-        paid.value = v === null ? '' : dollars(providerFromRetail(v, bp));
+        if (!(keep && keep.checked)) paid.value = v === null ? '' : dollars(providerFromRetail(v, bp));
         warn(v);
+        showMargin();
       });
       paid.addEventListener('input', function () {
         typed = 'provider';
         var v = cents(paid.value);
         var r = v === null ? null : retailFromProvider(v, bp);
-        retail.value = r === null ? '' : dollars(r);
+        if (!(keep && keep.checked)) retail.value = r === null ? '' : dollars(r);
         warn(r);
+        showMargin();
       });
       function warn(r) {
         var lim = g.limits || { min: 1000, max: 500000 };
@@ -211,7 +221,8 @@
       }
       var saveBtn = h('button', { class: 'btn dark grow', type: 'button', text: 'Save price', onclick: function () {
         var cellIn = { zone_id: z.id, vehicle_type_id: t.id, direction: dir };
-        if (typed === 'provider') cellIn.provider = cents(paid.value); else cellIn.retail = cents(retail.value);
+        if (keep && keep.checked) { cellIn.retail = cents(retail.value); cellIn.provider = cents(paid.value); }
+        else if (typed === 'provider') cellIn.provider = cents(paid.value); else cellIn.retail = cents(retail.value);
         if ((cellIn.retail === null || cellIn.retail === undefined) && (cellIn.provider === null || cellIn.provider === undefined)) { opts.toast('Type a price first.', true); return; }
         send([cellIn], 'Saved.');
       } });
@@ -223,6 +234,8 @@
           h('label', { class: 'field', for: 'pe-retail' }, h('span', { text: 'Suggested retail price' }), h('span', { class: 'pe-money' }, h('span', { text: 'USD' }), retail)),
           h('label', { class: 'field', for: 'pe-paid' }, h('span', { text: who === 'provider' ? 'Amount you will get paid' : 'Amount the provider gets paid' }), h('span', { class: 'pe-money' }, h('span', { text: 'USD' }), paid))),
         h('div', { class: 'pe-rate' }, h('span', { text: 'Commission rate' }), h('strong', { text: (bp / 100).toFixed(2) + '%' })),
+        keep ? h('label', { class: 'field', for: 'pe-keep', style: 'display:flex;gap:8px;align-items:center' }, keep, h('span', { text: 'Keep what the provider gets (only raise the traveler price)' })) : null,
+        keep ? margin : null,
         h('p', { class: 'small atc-muted', text: 'Type either box; the other fills in. The traveler pays the Suggested retail price, with no fees added.' + (other ? ' ' + (dir === 'one_way' ? 'Round trip' : 'One way') + ' here: USD ' + dollars(other.retail) + '.' : '') }),
         note,
         h('div', { class: 'atc-actions' }, saveBtn, removeBtn));
