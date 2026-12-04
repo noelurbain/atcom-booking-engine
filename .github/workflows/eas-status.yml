@@ -25,4 +25,4 @@ jobs:
       - if: ${{ inputs.build != '' }}
         run: |
           eas build:view ${{ inputs.build }} --json > b.json
-          python3 ../../.github/scripts/eas-log.py b.json
+          node ../../.github/scripts/eas-log.js b.json
