@@ -16,8 +16,11 @@ Run through `/companies/setup` with apply. Local partner 475 estimates follow th
 - Too small (point-sized): Camelback / Biltmore 0.1 km², Round Rock 0.2 km² (downtown only, should be the city), McCormick Place 0.2 km², The Domain 0.4 km².
 - Large but OK: Tempe 150 km², Napa 188 km², Palo Alto 105 km², Bethesda 63 km².
 
-## Claim invites — waiting for Noel's OK (17)
+## Claim invites — SENT 4 Dec ~21:50 Paris (17 sent, 0 failed, Noel approved)
 ATX Limousines, Austin Limousine Service, Austin Prestige Limo, Onyx Chauffeur, Baltimore Car Service, BWI Chauffeur, DCA Limos, Karvaan Rides, Chicago Airport Black Car, Prestige Lux Limo, Skyline Chicago Limo, A Limousine Service, Nier Transportation, Phoenix Professional Car Service, BlueSky Limo, iBlack Limo, SFO Black Ride.
 - Excluded: Columbia Limo Service 10823 — duplicate of Columbia Limousine Service 10586 (same email, invited today 15:29 for DCA). Merge candidates.
 - BWI Chauffeur and DCA Limos are the same company (same phone/address) — two emails to one owner unless one is dropped.
 - Already invited: Echo, SF Black Car, Singh (3 Dec / 4 Dec).
+
+- Columbia Limo Service 10823 was marked invited (meta copied from 10586) so it wasn't emailed twice. BWI Chauffeur and DCA Limos both got one (no choice made).
+- Estimate sources: 55 of 92 prices come from Detailed Drivers (PHX 18/18, SFO 15/15, AUS 13/15, BWI 7/15, MDW 2/11, DCA 0/18) — likely high, replace when locals send prices.
