@@ -1,5 +1,6 @@
 """Blog batch 6 (4 Dec 2026): 8 Punta Cana resorts + 2 Miami hotel guides."""
 from common import *
+from extra import EXTRA, ARRIVE, season, family
 P = []
 PUJ = lnk('punta-cana-airport-transportation', 'Punta Cana Airport Transportation')
 MIA = lnk('miami-airport-transportation', 'Miami Airport Transportation')
@@ -11,14 +12,22 @@ def resort(pid, att, name, short, area, zone, sedan, van, facts, who, nearby, ti
     c += upd('Punta Cana Airport Transportation')
     c += h2(name + ' at a glance') + tbl(['', ''], facts)
     c += FIG
+    x = EXTRA[pid]
+    c += h2('Rooms and suites') + ul(x['rooms'])
+    c += h2('Restaurants and bars') + p(x['dining'])
+    c += h2('Pools, beach and things to do') + p(x['play'])
     c += h2('Who it suits') + p(who)
     c += h2('Getting there from Punta Cana Airport') + p('The resort is in the ' + area + ' area. Most flights land at Punta Cana International Airport (PUJ); see our guide to ' + ARR + ' for the e-ticket, terminals and the way out. A pre-booked driver meets you outside arrivals and takes you straight to the lobby: our price to the ' + zone + ' zone is USD ' + str(sedan) + ' by sedan and USD ' + str(van) + ' by minivan, per vehicle, with child seats on request. Airport taxis also wait outside; agree the fare before you leave.')
+    c += ARRIVE
+    c += family(sedan, van, zone)
+    c += LATE
     c += h2('Nearby') + ul(nearby)
     c += h2('Tips for your stay') + ul(tips)
+    c += season()
     c += h2('Going back to the airport') + p('Book the ride back when you book the arrival. Leave the resort about 3 hours before an international flight, which includes the drive and check-in at PUJ.')
     c += p('See prices and book on our ' + PUJ + ' page.' + PER)
-    c += faq(name, faqs)
-    c += src(sources)
+    c += faq(name, faqs + x['faqs'])
+    c += src(sources + x['src'])
     P.append(dict(id=pid, old_att=att, title=title, excerpt=excerpt, image=img(img_fn, img_alt, prompt), inline=img(inl_fn, name), content=c))
 
 
@@ -124,6 +133,24 @@ c += h2('Tips') + ul([
     '<strong>Early flights:</strong> an airport hotel lets you check in at the terminal within minutes; for a 6 am flight it can save a very early drive across Miami.',
     '<strong>Cruise passengers:</strong> PortMiami is about 20–30 minutes from the airport; our transfer to the cruise terminals starts at USD 94.',
     '<strong>Rental cars:</strong> the MIA Mover train links the terminal to the Rental Car Center and the Miami Intermodal Center.'])
+c += h2('Who should stay near the airport') + ul([
+    '<strong>Early departures:</strong> with a flight before 8 am, staying a few minutes from the terminal avoids a pre-dawn drive across the causeways.',
+    '<strong>Late arrivals:</strong> landing near midnight, it can be easier to sleep close by and head to the beach in the morning.',
+    '<strong>Short layovers and missed connections:</strong> the in-terminal hotel means no shuttle and no traffic.',
+    '<strong>Cruise passengers:</strong> fly in the day before, sleep near the airport or downtown, and reach PortMiami in the morning without stress.',
+    '<strong>Business travelers:</strong> many offices are in Doral and around the airport.'])
+c += h2('What to choose between') + p('The <strong>in-terminal hotel</strong> wins on convenience: you walk from your room to check-in. Hotels around <strong>Blue Lagoon</strong> and <strong>LeJeune Road</strong> are a short shuttle ride away and often cheaper, with free shuttles on a loop. <strong>Doral</strong>, west of the airport, has larger business hotels, golf resorts and big shopping malls, about 15 minutes away. <strong>Coral Gables</strong>, to the south, has a walkable centre with restaurants on Miracle Mile and is a calm base for a first night.')
+c += h2('Arriving at Miami Airport, step by step') + ol([
+    'Clear immigration and customs (international flights) and collect your bags on the arrivals level.',
+    '<strong>Private transfer:</strong> your driver meets you at the meeting point in your confirmation, with a sign showing your name, and has tracked your flight.',
+    '<strong>Taxi:</strong> follow the signs to the taxi rank outside arrivals.',
+    '<strong>Ride apps:</strong> follow the signs to the rideshare pickup area.',
+    '<strong>Rental cars and Metrorail:</strong> take the free MIA Mover train from the terminal to the Miami Intermodal Center, home of the Rental Car Center and the Metrorail Orange Line.'])
+c += h2('Late arrivals, children and accessibility') + ul([
+    '<strong>Late flights:</strong> hotel shuttles stop at night at some hotels; check the last run, or book a car that waits for you.',
+    '<strong>Child seats:</strong> taxis and ride apps rarely carry them; add them to a private transfer when you book.',
+    '<strong>Wheelchairs:</strong> tell us when you book so the right vehicle is sent; ask your hotel for an accessible room and shuttle.'])
+c += h2('Best time to visit Miami') + p('November to April is the dry season, with warm days, low humidity and the highest hotel prices, especially at Christmas, New Year, spring break and during Art Basel in early December. May to October is hot and humid, with afternoon thunderstorms most days. The Atlantic hurricane season runs from 1 June to 30 November, peaking in August to October.')
 c += h2('Going into the city instead') + p('If you have more than a night, consider staying where you will spend your time. Our private transfers from MIA: Downtown and Brickell from USD 94, Miami Beach from USD 107, Key Biscayne from USD 125, Bal Harbour and Sunny Isles from USD 125, Fort Lauderdale from USD 150, per vehicle.')
 c += p('See prices and book on our ' + MIA + ' page.' + PER)
 c += faq('hotels near Miami Airport', [
@@ -131,7 +158,10 @@ c += faq('hotels near Miami Airport', [
     ('Do hotels near MIA have free shuttles?', 'Many do; check the pickup point and hours with your hotel.'),
     ('How far is Doral from Miami Airport?', 'About 15 minutes by car.'),
     ('How much is a private transfer from MIA to Miami Beach?', 'From USD 107 per sedan with Airport Transportation (December 2026).'),
-    ('How do I get from MIA to the rental cars?', 'Take the MIA Mover train to the Rental Car Center.')])
+    ('How do I get from MIA to the rental cars?', 'Take the MIA Mover train to the Rental Car Center.'),
+    ('How far is PortMiami from Miami Airport?', 'About 20–30 minutes by car; our transfer to the cruise terminals starts at USD 94 per sedan.'),
+    ('Do airport hotel shuttles run all night?', 'Not always; check the last shuttle time with your hotel before a late flight.'),
+    ('Is Coral Gables a good place to stay near the airport?', 'Yes, it is about 15–20 minutes away, with restaurants and a calmer feel; our transfer starts at USD 88.')])
 c += src([('Travel Weekly: Miami International Airport Hotel (Concourse E)', 'https://www.travelweekly.com/Hotels/Miami/Miami-International-Airport-Hotel-p3794996')])
 P.append(dict(id=1498, old_att=None, title='Hotels Near Miami Airport (MIA): Where to Stay and How', excerpt='Hotels near Miami International Airport: the in-terminal hotel at Concourse E, Blue Lagoon and Doral, free shuttles, and private transfers from USD 88.',
     image=img('hotels-near-miami-airport', 'Hotel near Miami airport at dusk', 'Photorealistic wide photo of a modern hotel building with palm trees at dusk near an airport, a plane in the evening sky, no text, no logos, no visible faces.'),
@@ -148,6 +178,7 @@ c += h2('Miami neighborhoods at a glance') + tbl(['Area', 'Best for', 'Private t
     ['Key Biscayne', 'Calm beaches, nature', 'From USD 125'],
     ['Bal Harbour, Sunny Isles and Aventura', 'Upscale beaches and shopping', 'From USD 125']])
 c += FIG
+c += h2('The neighborhoods in more detail') + p('<strong>South Beach</strong> is the classic first visit: Ocean Drive\'s Art Deco hotels, the wide beach at Lummus Park, Lincoln Road for shopping and a busy nightlife. Mid-Beach and North Beach, further up the island, are quieter with larger resorts.') + p('<strong>Brickell and Downtown</strong> are the high-rise heart of the city: rooftop bars, restaurants, Bayfront Park and the museums at Museum Park, with the free Metromover linking the area and PortMiami a short ride away.') + p('<strong>Wynwood, Edgewater and the Design District</strong> are known for street art, galleries, breweries and designer shops; they suit travelers who care more about food and culture than the beach.') + p('<strong>Coral Gables and Coconut Grove</strong>, south of downtown, are green and residential, with Mediterranean-style streets, the Venetian Pool, bayside parks and good restaurants, and are the closest of these areas to the airport.') + p('<strong>Key Biscayne</strong> is an island of calm beaches and state parks across the Rickenbacker Causeway. <strong>Bal Harbour, Sunny Isles and Aventura</strong>, in the north, offer high-rise beach hotels, the Bal Harbour Shops and Aventura Mall.')
 c += h2('How to choose') + ul([
     '<strong>Beach holiday:</strong> Miami Beach, or Sunny Isles for a calmer stretch of sand.',
     '<strong>City break and food:</strong> Brickell and Downtown.',
@@ -155,6 +186,14 @@ c += h2('How to choose') + ul([
     '<strong>Families:</strong> Coral Gables or Key Biscayne.',
     '<strong>Before a cruise:</strong> Downtown, close to PortMiami.'])
 c += h2('Getting from the airport') + p('From MIA you can take a taxi, a ride app, Metrorail\'s Orange Line from the Miami Intermodal Center (reached by the MIA Mover train), or a pre-booked private transfer. With luggage and a family, a private car that waits for you is the simplest: our sedans start at USD 88 to Coral Gables and Doral, USD 94 to Downtown, Brickell and Wynwood, and USD 107 to Miami Beach; minivans start at USD 182.')
+c += h2('Arriving at Miami Airport, step by step') + ol([
+    'Clear immigration and customs (international flights) and collect your bags on the arrivals level.',
+    '<strong>Private transfer:</strong> your driver meets you at the meeting point in your confirmation, with a sign showing your name, and has tracked your flight.',
+    '<strong>Taxi:</strong> follow the signs to the taxi rank outside arrivals.',
+    '<strong>Ride apps:</strong> follow the signs to the rideshare pickup area.',
+    '<strong>Rental cars and Metrorail:</strong> take the free MIA Mover train from the terminal to the Miami Intermodal Center, home of the Rental Car Center and the Metrorail Orange Line.'])
+c += h2('What the airport ride costs for a family of four') + p('A family with four suitcases needs a minivan: from USD 182 to Coral Gables and USD 188 to Downtown, Brickell or Wynwood, and USD 219 to Miami Beach, per vehicle, one way. A couple with two cases fits in a sedan from USD 88. The price is fixed when you book, child seats can be added, and the driver waits if your flight is late.')
+c += h2('Best time to visit Miami') + p('November to April is the dry season, with warm days, low humidity and the highest hotel prices, especially at Christmas, New Year, spring break and during Art Basel in early December. May to October is hot and humid, with afternoon thunderstorms most days. The Atlantic hurricane season runs from 1 June to 30 November, peaking in August to October.')
 c += h2('Tips for first-timers') + ul([
     'Hotel parking in Miami Beach and Brickell is expensive; you may not need a car.',
     'Traffic on the causeways to Miami Beach is heavy at rush hour; plan airport runs with extra time.',
@@ -165,7 +204,10 @@ c += faq('where to stay in Miami', [
     ('How far is South Beach from Miami Airport?', 'About 20–30 minutes by car, longer at rush hour.'),
     ('Which Miami area is best for families?', 'Coral Gables or Key Biscayne.'),
     ('How much is a private transfer from MIA to Miami Beach?', 'From USD 107 per sedan with Airport Transportation (December 2026).'),
-    ('Do I need a car in Miami?', 'Not if you stay in Miami Beach, Brickell or Downtown; parking there is expensive.')])
+    ('Do I need a car in Miami?', 'Not if you stay in Miami Beach, Brickell or Downtown; parking there is expensive.'),
+    ('Where should I stay before a cruise from Miami?', 'Downtown or Brickell, a short ride from PortMiami.'),
+    ('When is the best time to visit Miami?', 'November to April, the dry season; book early for Christmas, spring break and Art Basel week.'),
+    ('How much is a minivan from Miami Airport to Miami Beach?', 'From USD 219 per vehicle with Airport Transportation (December 2026).')])
 P.append(dict(id=1496, old_att=None, title='Where to Stay in Miami for First-Timers, and Getting There', excerpt='Where to stay in Miami for the first time: South Beach, Brickell, Wynwood, Coral Gables or Key Biscayne, and private transfers from MIA from USD 88.',
     image=img('where-to-stay-in-miami-first-time', 'Miami Beach Art Deco street at sunset', 'Photorealistic wide photo of a Miami Beach street with pastel Art Deco hotels and palm trees at sunset, a few parked cars, no text, no logos, no visible faces.'),
     inline=img('miami-neighborhoods-guide', 'Miami neighborhoods'), content=c))
