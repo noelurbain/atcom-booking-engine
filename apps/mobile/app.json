@@ -3,7 +3,7 @@
     "name": "Airport Transportation",
     "slug": "airport-transportation",
     "scheme": "airporttransportation",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -46,6 +46,9 @@
     "icon": "./assets/icon.png",
     "splash": {
       "backgroundColor": "#F5F3EF"
-    }
+    },
+    "plugins": [
+      "expo-asset"
+    ]
   }
 }
