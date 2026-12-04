@@ -11,8 +11,33 @@ final class ATC_Book {
 
 	public static function init(): void {
 		add_action( 'init', array( __CLASS__, 'rewrite' ) );
+		add_action( 'wp_footer', array( __CLASS__, 'js_cookie' ), 1 );
 		add_filter( 'query_vars', static fn( $v ) => array_merge( $v, array( 'atc_book', 'atc_number' ) ) );
 		add_action( 'template_redirect', array( __CLASS__, 'maybe_render' ), 2 );
+	}
+
+	/** Every page a browser runs marks it with a cookie: searches need it (see js_gate). */
+	public static function js_cookie(): void {
+		echo "<script>document.cookie='atc_js=1;path=/;max-age=31536000;SameSite=Lax';</script>\n";
+	}
+
+	/**
+	 * Robots open search and checkout links by the tens of thousands a day (they don't run JavaScript), and each one
+	 * runs a full price search on the server. A browser that has not been on the site yet gets a tiny page that sets
+	 * the cookie and reloads itself at once; robots stop there. If cookies are blocked, the reload (jsr=1) goes through.
+	 */
+	private static function js_gate(): void {
+		if ( ! empty( $_COOKIE['atc_js'] ) || ! empty( $_GET['jsr'] ) || is_user_logged_in() ) { // phpcs:ignore WordPress.Security.NonceVerification
+			return;
+		}
+		nocache_headers();
+		header( 'X-Robots-Tag: noindex, nofollow' );
+		header( 'Content-Type: text/html; charset=utf-8' );
+		echo '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Finding your ride · Airport Transportation</title></head>'
+			. '<body style="font-family:system-ui,sans-serif;text-align:center;padding:40px 16px;color:#333"><p>Finding your ride…</p>'
+			. "<script>document.cookie='atc_js=1;path=/;max-age=31536000;SameSite=Lax';var u=new URL(location.href);if(!document.cookie.match(/atc_js=1/)){u.searchParams.set('jsr','1');}location.replace(u.toString());</script>"
+			. '<noscript><p>Please turn on JavaScript to see prices.</p></noscript></body></html>';
+		exit;
 	}
 
 	public static function rewrite(): void {
@@ -167,6 +192,7 @@ final class ATC_Book {
 			get_footer();
 			exit;
 		}
+		self::js_gate();
 		self::assets();
 		$q   = ATC_Search::parse( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification -- a public search.
 		if ( 'search' === $view && 'p2p' === $q['mode'] ) {

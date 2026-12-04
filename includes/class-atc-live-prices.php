@@ -26,11 +26,30 @@ final class ATC_Live_Prices {
 	public static function init(): void {
 		add_shortcode( 'atc_price', array( __CLASS__, 'shortcode' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_action( 'atc_lp_purge', array( __CLASS__, 'purge' ) );
 	}
 
 	/** Called after prices change: the next page view reads fresh prices. */
 	public static function flush(): void {
 		update_option( self::VER, (int) get_option( self::VER, 0 ) + 1, false );
+		// Posts showing live prices are cached by the CDN for weeks: purge them a few minutes after the change
+		// (one purge for many saves in a row).
+		if ( ! wp_next_scheduled( 'atc_lp_purge' ) ) {
+			wp_schedule_single_event( time() + 180, 'atc_lp_purge' );
+		}
+	}
+
+	/** Purge the CDN copies of every post that shows a live price (Rocket.net CDN plugin). */
+	public static function purge(): void {
+		global $wpdb;
+		if ( ! class_exists( 'CDN_Clear_Cache_Api' ) ) {
+			return;
+		}
+		$ids  = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_content LIKE '%[atc\\_price %'" ); // phpcs:ignore
+		$urls = array_values( array_filter( array_map( 'get_permalink', array_map( 'intval', (array) $ids ) ) ) );
+		foreach ( array_chunk( $urls, 30 ) as $chunk ) {
+			CDN_Clear_Cache_Api::cache_api_call( $chunk, 'purge' );
+		}
 	}
 
 	private static function t( string $n ): string {
