@@ -254,6 +254,7 @@ final class ATC_Prices {
 		}
 		if ( $out['saved'] || $out['cleared'] ) {
 			ATC_Install::log( 'party', $party_id, 'prices_saved', array( 'airport_id' => $airport_id, 'saved' => $out['saved'], 'cleared' => $out['cleared'] ) );
+			ATC_Live_Prices::flush();
 		}
 		return $out;
 	}
