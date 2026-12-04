@@ -1,5 +1,10 @@
 name: EAS build status
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build id for logs (optional)
+        required: false
 jobs:
   status:
     runs-on: ubuntu-latest
@@ -17,3 +22,7 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
       - run: eas init --non-interactive --force
       - run: eas build:list --platform android --limit 3 --json --non-interactive
+      - if: ${{ inputs.build != '' }}
+        run: |
+          eas build:view ${{ inputs.build }} --json > b.json
+          for u in $(node -e "const b=require('./b.json');(b.logFiles||[]).forEach(x=>console.log(x))"); do echo "=== LOG"; curl -sL "$u" | tail -c 20000; done
