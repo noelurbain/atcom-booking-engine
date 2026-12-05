@@ -151,6 +151,7 @@ final class ATC_Reviews {
 				'source' => 'Verified ride',
 				'url'    => '',
 				'place'  => $air ? (string) ( $air['city'] ?: $air['name'] ) : '',
+				'iata'   => $air ? strtoupper( (string) $air['iata'] ) : '',
 			);
 		}
 		foreach ( array( self::OPT, self::OPT_CAT ) as $opt ) {
@@ -163,6 +164,7 @@ final class ATC_Reviews {
 					'source' => $c['source'],
 					'url'    => $c['url'],
 					'place'  => $c['place'],
+					'iata'   => '',
 				);
 			}
 		}
@@ -175,9 +177,74 @@ final class ATC_Reviews {
 		return $all;
 	}
 
-	/** The newest reviews with words, for the block on the home, booking, route and Destinations pages. */
+	/**
+	 * The newest reviews with words, for the block on the home, booking, route and Destinations pages.
+	 * On a booking page (or a route page under one), that airport's reviews come first: rides from that
+	 * airport, and platform reviews whose place is the airport's city or one of its destinations (Noel,
+	 * 5 Dec 2026). The rest of the site's reviews fill the block after them.
+	 */
 	public static function latest( int $n = 4 ): array {
-		return array_slice( self::all( max( 4, self::min_rating() ), true ), 0, max( 1, $n ) );
+		$all  = self::all( max( 4, self::min_rating() ), true );
+		$here = self::page_airport();
+		if ( $here ) {
+			$names = self::place_names( $here );
+			$local = array();
+			$other = array();
+			foreach ( $all as $r ) {
+				$is = ( '' !== $r['iata'] && $r['iata'] === $here['iata'] ) || ( '' === $r['iata'] && '' !== $r['place'] && isset( $names[ self::norm( $r['place'] ) ] ) );
+				if ( $is ) {
+					$local[] = $r;
+				} else {
+					$other[] = $r;
+				}
+			}
+			$all = array_merge( $local, $other );
+		}
+		return array_slice( $all, 0, max( 1, $n ) );
+	}
+
+	/** The airport row (with iata) of the booking or route page being shown, else null. */
+	private static function page_airport(): ?array {
+		if ( ! is_singular( array( 'atc_booking', 'atc_route' ) ) ) {
+			return null;
+		}
+		$id = (int) get_queried_object_id();
+		$m  = get_post_meta( $id, '_atc', true );
+		$m  = is_array( $m ) ? $m : array();
+		if ( 'atc_route' === get_post_type( $id ) ) {
+			$parent = ! empty( $m['parent'] ) ? get_page_by_path( trim( (string) $m['parent'], '/' ), OBJECT, 'atc_booking' ) : null;
+			$m      = $parent ? get_post_meta( $parent->ID, '_atc', true ) : array();
+			$m      = is_array( $m ) ? $m : array();
+		}
+		$iata = strtoupper( trim( (string) ( $m['iata'] ?? '' ) ) );
+		if ( ! preg_match( '/^[A-Z]{3}$/', $iata ) ) {
+			return null;
+		}
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, iata, name, city FROM ' . ATC_Schema::table( 'airports' ) . ' WHERE iata = %s', $iata ), ARRAY_A ); // phpcs:ignore
+		return $row ?: null;
+	}
+
+	/** Place names that count as this airport: its city, its name and its active destinations. */
+	private static function place_names( array $air ): array {
+		$out = array();
+		foreach ( array( $air['city'], $air['name'] ) as $s ) {
+			$out[ self::norm( (string) $s ) ] = true;
+		}
+		foreach ( ATC_Catalog::zones( (int) $air['id'] ) as $z ) {
+			$out[ self::norm( (string) $z['name'] ) ] = true;
+		}
+		// Region names travelers use that are not a destination of their own.
+		$regions = array( 'CUN' => array( 'riviera maya', 'mexican caribbean' ), 'SJD' => array( 'los cabos', 'cabo' ), 'PVR' => array( 'riviera nayarit', 'vallarta' ) );
+		foreach ( $regions[ strtoupper( (string) $air['iata'] ) ] ?? array() as $s ) {
+			$out[ $s ] = true;
+		}
+		unset( $out[''] );
+		return $out;
+	}
+
+	private static function norm( string $s ): string {
+		return strtolower( trim( remove_accents( $s ) ) );
 	}
 
 	/** One review card (same look as the block in the theme). */
