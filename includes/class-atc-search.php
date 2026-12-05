@@ -146,20 +146,24 @@ final class ATC_Search {
 	/** Live offers for a zone and direction, before the passenger and notice checks. */
 	private static function raw_offers( int $airport_id, int $zone_id, string $direction ): array {
 		global $wpdb;
+		// A round trip uses the round-trip price, or twice the one-way price when the provider set none (5 Dec 2026).
+		$rt = 'round_trip' === $direction;
 		return $wpdb->get_results(
 			$wpdb->prepare(
 				'SELECT s.id service_id, s.party_id, s.max_passengers, s.max_bags, s.free_wait_minutes,
-					COALESCE(s.min_notice_minutes, p.min_notice_minutes, 1440) min_notice, p.name provider, p.rating_avg, p.rating_count, v.id vehicle_type_id, v.slug, v.name, v.sort, pr.retail_cents, pr.provider_cents
+					COALESCE(s.min_notice_minutes, p.min_notice_minutes, 1440) min_notice, p.name provider, p.rating_avg, p.rating_count, v.id vehicle_type_id, v.slug, v.name, v.sort, '
+					. ( $rt ? 'COALESCE(rt.retail_cents, 2 * pr.retail_cents) retail_cents, COALESCE(rt.provider_cents, 2 * pr.provider_cents) provider_cents' : 'pr.retail_cents, pr.provider_cents' ) . '
 				FROM ' . self::t( 'services' ) . ' s
 				JOIN ' . self::t( 'parties' ) . " p ON p.id = s.party_id AND p.status = 'live' AND p.type = 'provider'
 				JOIN " . self::t( 'service_zones' ) . ' sz ON sz.service_id = s.id AND sz.zone_id = %d
-				JOIN ' . self::t( 'prices' ) . ' pr ON pr.service_id = s.id AND pr.zone_id = %d AND pr.direction = %s AND pr.valid_from IS NULL
+				' . ( $rt ? 'LEFT ' : '' ) . 'JOIN ' . self::t( 'prices' ) . ' pr ON pr.service_id = s.id AND pr.zone_id = %d AND pr.direction = %s AND pr.valid_from IS NULL'
+				. ( $rt ? ' LEFT JOIN ' . self::t( 'prices' ) . " rt ON rt.service_id = s.id AND rt.zone_id = sz.zone_id AND rt.direction = 'round_trip' AND rt.valid_from IS NULL AND rt.retail_cents > 0" : '' ) . '
 				JOIN ' . self::t( 'vehicle_types' ) . " v ON v.id = s.vehicle_type_id
-				WHERE s.status = 'live' AND s.airport_id = %d AND pr.retail_cents > 0
-				ORDER BY v.sort, pr.retail_cents",
+				WHERE s.status = 'live' AND s.airport_id = %d AND " . ( $rt ? '(rt.retail_cents > 0 OR pr.retail_cents > 0)' : 'pr.retail_cents > 0' ) . '
+				ORDER BY v.sort, retail_cents',
 				$zone_id,
 				$zone_id,
-				$direction,
+				$rt ? 'one_way' : $direction,
 				$airport_id
 			),
 			ARRAY_A

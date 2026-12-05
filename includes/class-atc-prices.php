@@ -17,6 +17,28 @@ defined( 'ABSPATH' ) || exit;
 
 final class ATC_Prices {
 
+	/**
+	 * The live price of one service for one zone and direction. A round trip with no round-trip price falls back
+	 * to twice the one-way price (Noel, 5 Dec 2026): providers who only priced one way still sell round trips.
+	 * Returns [retail_cents, provider_cents] or null.
+	 */
+	public static function lookup( int $service_id, int $zone_id, string $direction ): ?array {
+		global $wpdb;
+		$t   = ATC_Schema::table( 'prices' );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT retail_cents, provider_cents FROM {$t} WHERE service_id = %d AND zone_id = %d AND direction = %s AND valid_from IS NULL", $service_id, $zone_id, $direction ), ARRAY_A ); // phpcs:ignore
+		if ( $row && (int) $row['retail_cents'] > 0 ) {
+			return array( 'retail_cents' => (int) $row['retail_cents'], 'provider_cents' => (int) $row['provider_cents'] );
+		}
+		if ( 'round_trip' !== $direction ) {
+			return null;
+		}
+		$ow = $wpdb->get_row( $wpdb->prepare( "SELECT retail_cents, provider_cents FROM {$t} WHERE service_id = %d AND zone_id = %d AND direction = 'one_way' AND valid_from IS NULL", $service_id, $zone_id ), ARRAY_A ); // phpcs:ignore
+		if ( ! $ow || (int) $ow['retail_cents'] <= 0 ) {
+			return null;
+		}
+		return array( 'retail_cents' => 2 * (int) $ow['retail_cents'], 'provider_cents' => 2 * (int) $ow['provider_cents'] );
+	}
+
 	const MIN_CENTS    = 1000;    // under USD 10: flagged
 	const MAX_CENTS    = 500000;  // over USD 5,000: flagged
 	const HARD_MAX     = 5000000; // over USD 50,000: refused

@@ -71,7 +71,7 @@ final class ATC_Rebook {
 	/** The price of a vehicle for this search (rides only), from the provider's list. */
 	private static function ride_price( int $service_id, int $zone_id, string $trip ): ?array {
 		global $wpdb;
-		$p = $wpdb->get_row( $wpdb->prepare( 'SELECT retail_cents, provider_cents FROM ' . self::t( 'prices' ) . ' WHERE service_id = %d AND zone_id = %d AND direction = %s AND valid_from IS NULL', $service_id, $zone_id, 'round_trip' === $trip ? 'round_trip' : 'one_way' ), ARRAY_A );
+		$p = ATC_Prices::lookup( $service_id, $zone_id, 'round_trip' === $trip ? 'round_trip' : 'one_way' );
 		return $p ? array( 'retail' => (int) $p['retail_cents'], 'provider' => (int) $p['provider_cents'] ) : null;
 	}
 

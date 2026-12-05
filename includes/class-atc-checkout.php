@@ -79,7 +79,7 @@ final class ATC_Checkout {
 				$o['provider_cents'] = 0;
 				$o['retail']         = 0;
 				foreach ( $o['units'] as &$u ) {
-					$pr = $wpdb->get_row( $wpdb->prepare( 'SELECT retail_cents, provider_cents FROM ' . self::t( 'prices' ) . ' WHERE service_id = %d AND zone_id = %d AND direction = %s AND valid_from IS NULL', (int) $u['service_id'], (int) ( $u['zone_id'] ?? $res['destination']['zone_id'] ), $dir ), ARRAY_A );
+					$pr = ATC_Prices::lookup( (int) $u['service_id'], (int) ( $u['zone_id'] ?? $res['destination']['zone_id'] ), $dir );
 					if ( ! $pr ) {
 						break 2;
 					}
@@ -93,7 +93,7 @@ final class ATC_Checkout {
 				return array( 'offer' => $o, 'search' => $res );
 			}
 			if ( '' === $combo && empty( $o['combo'] ) && $o['service_id'] === $service_id ) {
-				$price = $wpdb->get_row( $wpdb->prepare( 'SELECT retail_cents, provider_cents FROM ' . self::t( 'prices' ) . ' WHERE service_id = %d AND zone_id = %d AND direction = %s AND valid_from IS NULL', $service_id, (int) ( $o['zone_id'] ?? $res['destination']['zone_id'] ), $dir ), ARRAY_A );
+				$price = ATC_Prices::lookup( $service_id, (int) ( $o['zone_id'] ?? $res['destination']['zone_id'] ), $dir );
 				if ( ! $price ) {
 					break;
 				}
