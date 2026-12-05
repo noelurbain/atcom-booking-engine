@@ -37,3 +37,9 @@ Claude in Chrome was not reachable (Noel on mobile), so nothing was changed in C
 - Bounces: 10 delivery notices. Providers: 6 sign-up / live notices. Crisp: Kadek rating, #2cc, #d51, AZR #484. Reservations: ATCSGKMGLK alert.
 - Partnerships: sworld travel add-on, Startup Fortune, InteleTravel ticket closed, CB Herald. Press requests: Qwoted (The Sun).
 - Kept: TikTok for Business verification, CityOf, Hotfrog, letscleanpoint, quote notices, Carvalho documents, the threads above.
+
+## Done after Noel's answers (~09:00 Paris)
+- Sent: Brian (Sprinter USD 243, pickup 12:30 Sun 6 Dec), Limo Québec (availability Sun 12:30, CAD 255), Amani (Arabic, retry payment link).
+- **Olga:** quoted directly (Cristian): private sedan USD 87 one way / 160 round trip, SUV USD 114 / 200 (zone Conchas Chinas 556; cheapest live prices, Platinum Connect / PV Airport Transportation).
+- **AZR VTC (310): prices entered via WPVibe REST** (POST /control/providers/310/prices works without Chrome): EUR × 1.12 (Wise mid-market 1.118 on 5 Dec) as his net, round trip = 2 × one way. Eco → Standard Sedan, Berline → Executive + Luxury Sedan, Van → Minivan. City + Saint-Jean 45/55/85, Saint-Émilion 110/135/180, Arcachon and Pyla 115/135/180 (his "Bassin d'Arcachon"), Cap Ferret 130/150/195. No Médoc (not in his grid). 48 cells saved; the "France" zone 445 prices cleared (zone still attached to his services but unpriced). Emailed him; only the agreement is left.
+- **Flughafentaxi Wien:** told them the listing links directly to their site, we give the same kind of link they give (follow for follow, nofollow for nofollow), we prefer follow; publish once they send the page with our link.
