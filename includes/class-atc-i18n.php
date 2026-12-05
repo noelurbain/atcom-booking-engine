@@ -294,8 +294,38 @@ final class ATC_I18n {
 				wp_safe_redirect( untrailingslashit( get_option( 'home' ) ) . '/' . ( '' !== $path ? trailingslashit( $path ) : '' ) . ( '' !== $q ? '?' . $q : '' ), 302 );
 				exit;
 			}
+			self::one_address();
 			ob_start( array( __CLASS__, 'translate_html' ) );
 		}
+	}
+
+	/**
+	 * One address per translated page (Noel, 5 Dec 2026: "Let's fix it"). WordPress's own canonical redirect is
+	 * off on language addresses, so /es/airports/stl, /es/airports/stl/ and /es/aeropuertos/stl all answered 200
+	 * next to the real /es/aeropuertos/stl/, and Google listed several of them. A content page (singular) opened at
+	 * any other address now answers 301 to the address its canonical tag already names. Engine pages (search,
+	 * checkout, manage-booking…), form posts and staging previews are left alone.
+	 */
+	private static function one_address(): void {
+		if ( 'GET' !== strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ) || ! is_singular() || is_preview() ) {
+			return;
+		}
+		$en = trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' );
+		if ( in_array( explode( '/', $en, 2 )[0], self::ENGINE, true ) ) {
+			return;
+		}
+		$want = self::url_in( self::current_en(), self::$lang );
+		if ( ! $want ) {
+			return;
+		}
+		$got_path  = rawurldecode( (string) wp_parse_url( (string) self::$orig, PHP_URL_PATH ) );
+		$want_path = rawurldecode( (string) wp_parse_url( $want, PHP_URL_PATH ) );
+		if ( $got_path === $want_path ) {
+			return;
+		}
+		$q = (string) wp_parse_url( (string) self::$orig, PHP_URL_QUERY );
+		wp_safe_redirect( $want . ( '' !== $q ? '?' . $q : '' ), 301, 'Airport Transportation' );
+		exit;
 	}
 
 	/**

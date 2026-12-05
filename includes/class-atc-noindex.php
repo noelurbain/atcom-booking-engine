@@ -14,6 +14,9 @@ final class ATC_Noindex {
 	const NOINDEX  = '_atc_noindex';
 	const REDIRECT = '_atc_redirect_to';
 
+	/** Page types the switches work on. Airline and airport pages added 5 Dec 2026 (airline pages with no clicks, Noel). */
+	const TYPES = array( 'post', 'atc_booking', 'atc_route', 'atc_airline', 'atc_airport' );
+
 	public static function init(): void {
 		add_filter( 'wp_robots', array( __CLASS__, 'robots' ), 20 );
 		add_filter( 'wp_sitemaps_posts_query_args', array( __CLASS__, 'sitemap' ), 10, 2 );
@@ -30,7 +33,7 @@ final class ATC_Noindex {
 	}
 
 	public static function sitemap( array $args, string $post_type ): array {
-		if ( 'post' !== $post_type ) {
+		if ( ! in_array( $post_type, self::TYPES, true ) ) {
 			return $args;
 		}
 		$args['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery
@@ -42,7 +45,7 @@ final class ATC_Noindex {
 	}
 
 	public static function redirect(): void {
-		if ( ! is_singular( array( 'post', 'atc_booking', 'atc_route' ) ) ) {
+		if ( ! is_singular( self::TYPES ) ) {
 			return;
 		}
 		$to = (string) get_post_meta( (int) get_queried_object_id(), self::REDIRECT, true );
@@ -58,7 +61,7 @@ final class ATC_Noindex {
 	 */
 	public static function apply( array $in ): array {
 		$done = array( 'noindex' => 0, 'redirect' => 0, 'undo' => 0, 'skipped' => array() );
-		$ok   = static fn( $id ) => in_array( get_post_type( $id ), array( 'post', 'atc_booking', 'atc_route' ), true ) && 'publish' === get_post_status( $id );
+		$ok   = static fn( $id ) => in_array( get_post_type( $id ), self::TYPES, true ) && 'publish' === get_post_status( $id );
 		foreach ( array_map( 'intval', (array) ( $in['noindex'] ?? array() ) ) as $id ) {
 			if ( ! $ok( $id ) ) {
 				$done['skipped'][] = $id;
