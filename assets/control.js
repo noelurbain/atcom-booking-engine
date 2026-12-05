@@ -225,12 +225,117 @@
     if (parts[0] === 'quotes') return viewQuotes();
     if (parts[0] === 'images') return viewImages();
     if (parts[0] === 'api') return viewApiKeys();
+    if (parts[0] === 'brand') return viewBrand();
     if (parts[0] === 'affiliates' && parts[1]) return viewAffiliate(parseInt(parts[1], 10));
     if (parts[0] === 'affiliates') return viewAffiliates();
     if (parts[0] === 'airports') return viewAirports();
     if (parts[0] === 'bookings' && parts[1]) return viewBooking(parts[1]);
     if (parts[0] === 'bookings') return viewBookings();
     return viewDashboard();
+  }
+
+  /* ---------- Brand kit ---------- */
+
+  function viewBrand() {
+    clear(app);
+    var box = h('div', null, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    add(app, [
+      h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Brand kit' }),
+        h('p', { class: 'atc-muted', text: 'Logos, the brand manual and the business details to copy into listings, press releases and partner forms. Team only. The details and profile links here also feed the company data Google reads on the homepage.' }))),
+      box
+    ]);
+    function copyBtn(text) {
+      return h('button', { type: 'button', class: 'link', text: 'Copy', onclick: function () {
+        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Copied.'); }).catch(function () { toast('Select the text and copy it by hand.', true); });
+      } });
+    }
+    function kb(n) { return n ? (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB') : ''; }
+    function render(r) {
+      clear(box);
+      var d = r.details;
+      // Files: built-in logos first, then what the team uploaded.
+      function tile(f, removable) {
+        var img = f.preview ? h('img', { src: f.preview, alt: '', loading: 'lazy', style: 'max-width:100%;max-height:110px;object-fit:contain' })
+          : h('div', { class: 'atc-muted', style: 'font-size:28px;font-weight:800', text: (f.type || '').indexOf('pdf') > -1 ? 'PDF' : 'FILE' });
+        var info = [f.width && f.height ? f.width + '×' + f.height : '', kb(f.size)].filter(Boolean).join(' · ');
+        return h('div', { class: 'card pad', style: 'gap:8px' },
+          h('div', { style: 'display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:10px;padding:8px;background:' + (f.dark ? '#15171C' : '#F4F2EE') }, img),
+          h('strong', { text: f.label || f.name || '' }),
+          info ? h('small', { class: 'atc-muted', text: info }) : null,
+          h('div', { class: 'atc-actions' },
+            h('a', { class: 'link', href: f.url, target: '_blank', rel: 'noopener', download: '', text: 'Download' }),
+            copyBtn(f.url),
+            removable ? h('button', { type: 'button', class: 'link danger', text: 'Remove from kit', onclick: function (e) {
+              if (!confirm('Take "' + (f.label || f.name) + '" out of the brand kit? The file stays in the media library.')) return;
+              e.target.disabled = true;
+              api('DELETE', '/brand/files/' + f.id).then(function (x) { toast('Removed.'); render(x); }).catch(fail);
+            } }) : null));
+      }
+      var grid = h('div', { class: 'grid3' }, r.builtin.map(function (f) { return tile(f, false); }), r.files.map(function (f) { return tile(f, true); }));
+      var fileIn = h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,.pdf' });
+      var label = h('input', { type: 'text', maxlength: 190, placeholder: 'e.g. Stacked logo with .com, PNG, light background' });
+      var upBtn = h('button', { class: 'btn dark', type: 'submit', text: 'Add to the kit' });
+      var up = h('form', { class: 'card pad', onsubmit: function (e) {
+        e.preventDefault();
+        if (!fileIn.files.length) { toast('Choose a file first.', true); return; }
+        var fd = new FormData(); fd.append('file', fileIn.files[0]); fd.append('label', label.value);
+        upBtn.disabled = true; upBtn.textContent = 'Uploading…';
+        api('POST', '/brand/files', fd, true).then(function (x) { toast('Added.'); render(x); }).catch(function (er) { upBtn.disabled = false; upBtn.textContent = 'Add to the kit'; fail(er); });
+      } }, h('h2', { text: 'Add a logo or a manual' }),
+        h('p', { class: 'atc-muted', text: 'PNG, JPG, WebP or PDF, up to 20 MB. Files go to the media library, so each one has a direct link anyone on the team (or Claude) can open.' }),
+        h('div', { class: 'grid3' }, field('File', fileIn), field('What it is', label)), h('div', { class: 'atc-actions' }, upBtn));
+
+      // Business details: each with a copy button; editable below.
+      var facts = [
+        ['Name', d.name], ['Online name', d.alt_name], ['Website', d.website], ['Email', d.email], ['Phone (WhatsApp)', d.phone],
+        ['Address', d.street + ', ' + d.city + ', ' + d.region + ' ' + d.postal + ', United States'], ['Founded', d.founded], ['Team size', d.team_size],
+        ['Tagline', d.tagline], ['Short description', d.short], ['Three reasons', d.reasons], ['Long description', d.long]
+      ];
+      var factRows = h('div', { class: 'scroll' }, h('table', null, h('tbody', null, facts.map(function (f) {
+        return h('tr', null, h('th', { text: f[0], style: 'width:160px;vertical-align:top' }), h('td', { style: 'white-space:pre-line' }, f[1] || '—'), h('td', { style: 'width:60px;vertical-align:top' }, f[1] ? copyBtn(f[1]) : null));
+      }))));
+      var profRows = h('ul', { style: 'margin:0;padding-left:18px' }, r.profiles.map(function (u) { return h('li', null, h('a', { href: u, target: '_blank', rel: 'noopener', text: u })); }));
+
+      var inputs = {};
+      function inp(k, multi, rows) {
+        inputs[k] = multi ? h('textarea', { rows: rows || 4 }) : h('input', { type: 'text' });
+        inputs[k].value = d[k] || '';
+        return inputs[k];
+      }
+      var saveBtn = h('button', { class: 'btn dark', type: 'submit', text: 'Save details' });
+      var edit = h('form', { class: 'card pad', onsubmit: function (e) {
+        e.preventDefault(); saveBtn.disabled = true;
+        var body = {}; Object.keys(inputs).forEach(function (k) { body[k] = inputs[k].value; });
+        api('POST', '/brand', body).then(function (x) { toast('Saved.'); render(x); }).catch(function (er) { saveBtn.disabled = false; fail(er); });
+      } },
+        h('h2', { text: 'Edit the details' }),
+        h('div', { class: 'grid3' }, field('Name', inp('name')), field('Online name', inp('alt_name')), field('Website', inp('website')),
+          field('Email', inp('email')), field('Phone', inp('phone')), field('Founded (year)', inp('founded')),
+          field('Street', inp('street')), field('City', inp('city')), field('State', inp('region')),
+          field('ZIP code', inp('postal')), field('Country code', inp('country')), field('Team size', inp('team_size'))),
+        field('Tagline', inp('tagline')),
+        field('Short description', inp('short', true, 3)),
+        field('Long description', inp('long', true, 10)),
+        field('Three reasons', inp('reasons', true, 3), 'One per line.'),
+        field('Company profiles (structured data)', inp('same_as', true, 8), 'One link per line. These go into the homepage company data for Google (sameAs). Visitors do not see them.'),
+        field('Google Business Profile (Miami) link', inp('maps_url'), 'The Google Maps link of the Miami listing. Added to the profiles above.'),
+        field('Colors', inp('colors', true, 3)), field('Fonts', inp('fonts', true, 2)), field('Logo rules', inp('logo_rules', true, 5)),
+        h('div', { class: 'atc-actions' }, saveBtn));
+
+      var colorChips = h('div', { class: 'atc-actions' }, (d.colors.match(/#[0-9A-Fa-f]{6}/g) || []).map(function (c) {
+        return h('span', { style: 'display:inline-flex;align-items:center;gap:8px' }, h('span', { style: 'width:28px;height:28px;border-radius:8px;border:1px solid #0002;background:' + c }), h('code', { text: c }), copyBtn(c));
+      }));
+
+      add(box, [
+        h('section', { class: 'card pad' }, h('h2', { text: 'Logos and files' }), grid),
+        up,
+        h('section', { class: 'card pad' }, h('h2', { text: 'Colors and fonts' }), colorChips, h('p', { style: 'white-space:pre-line;margin:0', text: d.colors }), h('p', { style: 'margin:0', text: d.fonts }), h('h3', { text: 'Logo rules' }), h('p', { style: 'white-space:pre-line;margin:0', text: d.logo_rules })),
+        h('section', { class: 'card pad' }, h('h2', { text: 'Business details' }), factRows),
+        h('section', { class: 'card pad' }, h('h2', { text: 'Company profiles (' + r.profiles.length + ')' }), d.maps_url ? null : h('p', { class: 'atc-muted', text: 'Missing: the Google Maps link of the Miami listing. Add it below.' }), profRows),
+        edit
+      ]);
+    }
+    api('GET', '/brand').then(render).catch(fail);
   }
 
   /* ---------- API keys ---------- */

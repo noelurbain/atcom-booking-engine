@@ -193,6 +193,7 @@ try {
 		<?php $quotes = ATC_Quotes::count_open(); ?>
 		<a href="<?php echo esc_url( home_url( '/control/quotes/' ) ); ?>" data-view="quotes">Quote requests<?php echo $quotes ? ' <i class="count">' . (int) $quotes . '</i>' : ''; ?></a>
 		<a href="<?php echo esc_url( home_url( '/control/images/' ) ); ?>" data-view="images">Page images</a>
+		<a href="<?php echo esc_url( home_url( '/control/brand/' ) ); ?>" data-view="brand">Brand kit</a>
 		<a href="<?php echo esc_url( home_url( '/control/api/' ) ); ?>" data-view="api">API keys</a>
 		<a href="https://app.crisp.chat/" target="_blank" rel="noopener">Crisp inbox ↗</a>
 		<?php if ( current_user_can( 'atc_settings' ) ) : ?>
