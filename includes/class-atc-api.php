@@ -365,6 +365,79 @@ final class ATC_API {
 			}
 		);
 
+		/*
+		 * Book from the channel's own site (phase 2): the traveler never leaves it.
+		 * POST /channel/bookings {search:{…as /search}, service, first_name, last_name, email, phone, phone_code,
+		 * flight, airline, landing_date, landing_time, dropoff, suitcases, carry_ons, notes, return_* …}
+		 * → number, total, Stripe client_secret + publishable key (pay with Stripe.js on their page) and pay_url
+		 * (our hosted payment page, as a fallback). The booking is confirmed when the payment succeeds.
+		 */
+		self::route(
+			'/channel/bookings',
+			'POST',
+			array( 'channel' ),
+			static function ( WP_REST_Request $r ) {
+				$b   = self::body( $r );
+				$in  = $b + array( 'search' => array() );
+				$in['_api'] = 1;
+				$new = ATC_Checkout::start( $in );
+				if ( is_wp_error( $new ) ) {
+					return $new;
+				}
+				$saved = ATC_Checkout::details_save( $new['number'], $new['key'], $in );
+				if ( is_wp_error( $saved ) ) {
+					return $saved;
+				}
+				global $wpdb;
+				$bk                          = ATC_Checkout::find( $new['number'] );
+				$bk['snap']['api_key_id']    = (int) self::$key['id'];
+				$bk['snap']['src']           = array( 'channel' => 'api: ' . (string) ( self::$key['name'] ?: self::$key['id'] ) );
+				ATC_Checkout::snapshot( (int) $bk['id'], $bk['snap'] );
+				$wpdb->update( ATC_Schema::table( 'bookings' ), array( 'channel' => 'api' ), array( 'id' => (int) $bk['id'] ) );
+				$bk = ATC_Checkout::find( $new['number'] );
+				$pi = ATC_Checkout::payment_intent( $bk );
+				return rest_ensure_response(
+					array(
+						'number'          => $bk['number'],
+						'status'          => $bk['status'],
+						'total'           => (int) $bk['total_cents'],
+						'currency'        => 'USD',
+						'hold_expires_at' => (string) $bk['hold_expires_at'],
+						'stripe'          => is_wp_error( $pi ) ? null : array( 'client_secret' => (string) $pi['client_secret'], 'publishable_key' => ATC_Settings::stripe_publishable() ),
+						'pay_url'         => ATC_Checkout::pay_url( $bk['number'], $new['key'] ),
+						'reservation_url' => ATC_Checkout::reservation_url( $bk['number'], $new['key'] ),
+					)
+				);
+			}
+		);
+		// A booking this channel made: status and rides.
+		self::route(
+			'/channel/bookings/(?P<number>[A-Za-z0-9]+)',
+			'GET',
+			array( 'channel' ),
+			static function ( WP_REST_Request $r ) {
+				$bk = ATC_Checkout::find( strtoupper( (string) $r['number'] ) );
+				if ( ! $bk || (int) ( $bk['snap']['api_key_id'] ?? 0 ) !== (int) self::$key['id'] ) {
+					return new WP_Error( 'atc_api_not_found', 'No booking with that number for this key.', array( 'status' => 404 ) );
+				}
+				if ( 'held' === $bk['status'] && ! empty( $bk['stripe_payment_intent'] ) ) {
+					ATC_Checkout::sync_payment( $bk );
+					$bk = ATC_Checkout::find( $bk['number'] );
+				}
+				return rest_ensure_response(
+					array(
+						'number'   => $bk['number'],
+						'status'   => $bk['status'],
+						'total'    => (int) $bk['total_cents'],
+						'currency' => 'USD',
+						'traveler' => trim( $bk['first_name'] . ' ' . $bk['last_name'] ),
+						'vehicle'  => (string) ( $bk['snap']['vehicle'] ?? '' ),
+						'rides'    => array_map( static fn( $l ) => array( 'direction' => $l['direction'], 'pickup_at_utc' => $l['pickup_at'], 'status' => $l['status'], 'from' => (string) ( $l['from_place'] ?? '' ), 'to' => (string) ( $l['to_place'] ?? '' ) ), (array) $bk['legs'] ),
+					)
+				);
+			}
+		);
+
 		/* --- App sign-in --- */
 
 		// Provider staff: email + password → an app key for their company.

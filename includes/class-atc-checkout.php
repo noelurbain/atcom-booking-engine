@@ -286,7 +286,7 @@ final class ATC_Checkout {
 	 */
 	public static function start( array $in ) {
 		global $wpdb;
-		if ( ! ATC_Partner::rate_ok( 'checkout_start', 30 ) ) {
+		if ( empty( $in['_api'] ) && ! ATC_Partner::rate_ok( 'checkout_start', 30 ) ) { // API callers are limited by their key
 			return new WP_Error( 'atc_slow', 'Too many attempts. Please wait a few minutes.', array( 'status' => 429 ) );
 		}
 		$q   = ATC_Search::parse( (array) ( $in['search'] ?? array() ) );
