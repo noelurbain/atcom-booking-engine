@@ -379,6 +379,15 @@ final class ATC_Book {
 		$free  = (int) ATC_Settings::get( 'free_cancel_hours' );
 		ob_start();
 		echo self::summary_bar( $res ); // phpcs:ignore
+		if ( ! empty( $res['offers'] ) ) {
+			echo ATC_Analytics::event_tag( // phpcs:ignore -- JSON from our own values.
+				'view_item_list',
+				array(
+					'item_list_name' => (string) ( $res['airport']['iata'] ?? '' ) . ' → ' . (string) ( $res['destination']['zone'] ?? '' ),
+					'items'          => array_map( static fn( $o ) => array( 'item_id' => (string) ( $o['slug'] ?? '' ), 'item_name' => (string) $o['name'], 'item_category' => (string) ( $res['airport']['iata'] ?? '' ), 'price' => round( (int) $o['retail'] / 100, 2 ) ), array_slice( (array) $res['offers'], 0, 10 ) ),
+				)
+			);
+		}
 		?>
 		<section class="ab-wrap ab-main"<?php echo ! empty( $q['sid'] ) ? ' data-ab-sid="' . (int) $q['sid'] . '"' : ''; ?>>
 			<div class="ab-col">
@@ -695,6 +704,9 @@ final class ATC_Book {
 			</div></section>
 			<?php
 			return (string) ob_get_clean();
+		}
+		if ( ! $b ) { // first time on checkout, not a return to a started booking
+			echo ATC_Analytics::event_tag( 'begin_checkout', array( 'currency' => 'USD', 'value' => round( (int) $offer['retail'] / 100, 2 ), 'items' => array( array( 'item_id' => (string) ( $offer['slug'] ?? '' ), 'item_name' => (string) $offer['name'], 'item_category' => (string) ( $res['airport']['iata'] ?? '' ), 'price' => round( (int) $offer['retail'] / 100, 2 ), 'quantity' => 1 ) ) ) ); // phpcs:ignore
 		}
 		$round  = 'round_trip' === $q['trip'];
 		$rev    = 'to_airport' === ( $q['dir'] ?? '' );

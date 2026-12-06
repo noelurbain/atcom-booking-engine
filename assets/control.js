@@ -1514,7 +1514,7 @@
         h('div', { class: 'atc-actions', style: 'justify-content:space-between' },
           h('div', null, h('strong', { text: q.number + ' · ' + q.airport }), q.new_airport ? h('span', { class: 'chip orange', style: 'margin-left:8px', text: 'New airport' }) : null,
             q.booking ? h('span', { class: 'chip blue', style: 'margin-left:8px', text: 'Booked at an estimated price · card on hold' }) : null,
-            h('div', { class: 'small atc-muted' }, q.created + ' · ' + q.traveler, q.booking ? [' · ', bookingLink(q.booking), q.pay_up_to ? ' · we can pay up to ' + cash(q.pay_up_to) : ''] : null)),
+            h('div', { class: 'small atc-muted' }, q.created + ' · ' + q.traveler + (q.came_from && q.came_from !== 'direct' ? ' · from ' + q.came_from : ''), q.booking ? [' · ', bookingLink(q.booking), q.pay_up_to ? ' · we can pay up to ' + cash(q.pay_up_to) : ''] : null)),
           h('span', { class: 'chip ' + (label[q.status] || ['', 'grey'])[1], text: (label[q.status] || [q.status])[0] })),
         h('div', { class: 'small', text: q.trip.slice(1).join(' · ') }),
         h('div', { class: 'small atc-muted', text: q.asked.length ? 'Asked: ' + q.asked.join(', ') : 'Nobody was asked automatically.' }),
@@ -2077,6 +2077,12 @@
               h('div', { class: 'rows' },
                 h('div', null, h('span', { text: 'Site' }), h('strong', { text: b.source.site || '–' })),
                 h('div', null, h('span', { text: 'Channel' }), h('strong', { text: b.channel })),
+                b.source.ads && b.source.ads.channel ? h('div', null, h('span', { text: 'Came from' }), h('strong', { text: b.source.ads.channel
+                  + (b.source.ads.utm_campaign ? ' · campaign ' + b.source.ads.utm_campaign : '')
+                  + (b.source.ads.gclid || b.source.ads.gbraid || b.source.ads.wbraid ? ' · Google click id kept' : '')
+                  + (b.source.ads.landing ? ' · landed on ' + b.source.ads.landing : '')
+                  + (b.source.ads.at ? ' (' + b.source.ads.at + ')' : '') })) : null,
+                b.source.ga ? h('div', null, h('span', { text: 'Analytics' }), h('strong', { text: b.source.ga })) : null,
                 b.source.country ? h('div', null, h('span', { text: 'Booked from' }), h('strong', { text: (function (c) { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) || c; } catch (e) { return c; } })(b.source.country) + (b.source.device ? ' · ' + b.source.device : '') })) : null,
                 b.source.twin && b.source.twin.number ? h('div', null, h('span', { text: b.source.twin.kind === 'paid' ? 'Booked as' : 'Tried again' }), bookingLink(b.source.twin.number)) : null,
                 b.source.reminded ? h('div', null, h('span', { text: 'Reminder' }), h('strong', { text: /^skipped/.test(b.source.reminded) ? 'Not sent (' + b.source.reminded.replace(/^skipped: /, '') + ')' : 'Sent ' + b.source.reminded + ' UTC' })) : null,

@@ -896,6 +896,10 @@ final class ATC_Checkout {
 				break;
 			case 'charge.refunded':
 				$b = self::find( '', 0, (string) ( $obj['payment_intent'] ?? '' ) );
+				if ( $b ) {
+					ATC_Analytics::refunded( $b, (string) $obj['payment_intent'], (int) ( $obj['amount_refunded'] ?? 0 ) );
+					$b = self::find( '', (int) $b['id'] );
+				}
 				if ( $b && 'confirmed' === $b['status'] && ! empty( $obj['refunded'] ) ) {
 					ATC_Manage::cancelled( $b, 'Refunded in Stripe' );
 				}

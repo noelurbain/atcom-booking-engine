@@ -58,6 +58,8 @@ final class ATC_Settings {
 			'ga4_id'                 => '',
 			'ads_id'                 => '',
 			'ads_label'              => '',
+			'ga4_api_secret'         => '',  // GA4 Measurement Protocol: purchases and refunds from the server
+			'consent_mode'           => 0,   // Consent Mode v2 + cookie bar for EEA/UK/CH visitors
 			'analytics_skip_countries' => 'SG,CN', // bot farms: no GA4 or PostHog for visitors from these countries
 			// The public traveler count starts from this base.
 			'traveler_base'          => 1821,
@@ -140,7 +142,7 @@ final class ATC_Settings {
 		$out['posthog_region'] = isset( $in['posthog_region'] ) && 'eu' === $in['posthog_region'] ? 'eu' : 'us';
 		// Secrets: an empty field keeps what is saved.
 		$old = get_option( self::OPTION, array() );
-		foreach ( array( 'crisp_plugin_id', 'crisp_plugin_key', 'crisp_hook_secret' ) as $k ) {
+		foreach ( array( 'crisp_plugin_id', 'crisp_plugin_key', 'crisp_hook_secret', 'ga4_api_secret' ) as $k ) {
 			$v         = isset( $in[ $k ] ) ? trim( sanitize_text_field( (string) $in[ $k ] ) ) : '';
 			$out[ $k ] = '' !== $v ? mb_substr( $v, 0, 200 ) : (string) ( $old[ $k ] ?? '' );
 		}
@@ -151,6 +153,7 @@ final class ATC_Settings {
 		$out['ads_id']         = isset( $in['ads_id'] ) && preg_match( '/^AW-\d{6,}$/', strtoupper( trim( (string) $in['ads_id'] ) ) ) ? strtoupper( trim( (string) $in['ads_id'] ) ) : '';
 		$cc                              = strtoupper( (string) ( $in['analytics_skip_countries'] ?? '' ) );
 		$out['analytics_skip_countries'] = implode( ',', array_unique( array_filter( array_map( 'trim', explode( ',', $cc ) ), static fn( $c ) => (bool) preg_match( '/^[A-Z]{2}$/', $c ) ) ) );
+		$out['consent_mode']   = empty( $in['consent_mode'] ) ? 0 : 1;
 		$out['ads_label']      = isset( $in['ads_label'] ) ? substr( preg_replace( '/[^A-Za-z0-9_\-]/', '', (string) $in['ads_label'] ), 0, 60 ) : '';
 		$out['traveler_base']  = isset( $in['traveler_base'] ) ? max( 0, min( 10000000, (int) $in['traveler_base'] ) ) : $d['traveler_base'];
 		$out['dir_backlink_required'] = empty( $in['dir_backlink_required'] ) ? 0 : 1;

@@ -269,6 +269,8 @@ final class ATC_Bookings {
 				'country'   => (string) ( $snap['from_country'] ?? '' ),
 				'device'    => (string) ( $snap['device'] ?? '' ),
 				'trail'     => (array) ( $snap['trail'] ?? array() ),
+				'ads'       => (array) ( $snap['src'] ?? array() ), // click ids and utm_ of the visit that led here
+				'ga'        => ! empty( $snap['ga_mp'] ) ? 'GA4 purchase sent from the server ' . $snap['ga_mp'] . ' UTC' : ( ! empty( $snap['ga_sent'] ) ? 'GA4 purchase sent from the confirmation page ' . $snap['ga_sent'] . ' UTC' : '' ),
 				'twin'      => 'held' === $b['status'] ? ATC_Checkout::twin( array_merge( $b, array( 'snap' => $snap ) ) ) : array(),
 				'reminded'  => (string) ( $snap['reminded'] ?? '' ),
 				'pay_errors' => array_values( (array) ( $snap['pay_errors'] ?? array() ) ),

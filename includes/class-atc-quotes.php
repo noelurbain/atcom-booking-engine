@@ -124,7 +124,7 @@ class ATC_Quotes {
 			'email'         => $email,
 			'phone'         => $s( 'phone', 40 ),
 			'notes'         => mb_substr( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ), 0, 1500 ),
-			'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'lang' => class_exists( 'ATC_I18n' ) ? ATC_I18n::lang() : '' ) ),
+			'snapshot'      => wp_json_encode( array( 'asked' => array(), 'offers' => array(), 'lang' => class_exists( 'ATC_I18n' ) ? ATC_I18n::lang() : '', 'src' => ATC_Analytics::source() ) ),
 			'created_at'    => self::now(),
 			'updated_at'    => self::now(),
 		);
@@ -455,6 +455,7 @@ class ATC_Quotes {
 				'sent'     => $q['snap']['sent'] ?? null,
 				'booking'  => (string) ( $q['snap']['booking'] ?? '' ),
 				'pay_up_to' => (int) ( $q['snap']['pay_up_to'] ?? 0 ),
+				'came_from' => (string) ( $q['snap']['src']['channel'] ?? '' ),
 			);
 		}
 		return rest_ensure_response( array( 'quotes' => $out ) );
@@ -707,6 +708,7 @@ class ATC_Quotes {
 			'lang'          => (string) ( $q['snap']['lang'] ?? '' ),
 			'quote_booking' => $q['number'],
 			'quote_company' => $company,
+			'src'           => (array) ( $q['snap']['src'] ?? array() ), // where the traveler first came from, for ads
 			'fixed'         => array( 'offer' => $fixed_offer, 'search' => $fixed_search ),
 		);
 		$wpdb->insert(
@@ -833,6 +835,7 @@ class ATC_Quotes {
 					.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
 					.then(function (x) {
 						if (!x.ok) { btn.disabled = false; msg.textContent = (x.j && x.j.message) || 'Something went wrong. Please write to us.'; return; }
+						if (window.atcTrack && window.gtag) atcTrack.push(function () { gtag('event', 'generate_lead', { currency: 'USD', value: 0, lead_source: 'quote request', quote: x.j.number }); });
 						f.innerHTML = '<h2 class="ab-h3" style="margin-top:0">Thank you! We’re on it.</h2><p>We’ve emailed you a copy of your request (' + x.j.number + '). You’ll get a price by email within 24 hours.</p>';
 					}).catch(function () { btn.disabled = false; msg.textContent = 'Something went wrong. Please try again.'; });
 			});
