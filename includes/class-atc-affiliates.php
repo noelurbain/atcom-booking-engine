@@ -473,6 +473,66 @@ final class ATC_Affiliates {
 		return 'cat-dexter' === $src ? 'cat' : ( '' !== $src ? 'old' : '' );
 	}
 
+	/**
+	 * Can this address get mail at all? '' when it looks fine, else the reason. Checks the domain's
+	 * MX record (or A record, which mail servers fall back to), placeholder domains and common typos.
+	 */
+	public static function dead_reason( string $email ): string {
+		$email  = strtolower( trim( $email ) );
+		$domain = (string) substr( strrchr( $email, '@' ), 1 );
+		if ( ! is_email( $email ) || '' === $domain ) {
+			return 'not a valid email address';
+		}
+		$fake = array( 'temporal.com', 'demo.com', 'demo.com.mx', 'example.com', 'test.com', 'email.com', 'correo.com', 'mail.com.mx' );
+		if ( in_array( $domain, $fake, true ) ) {
+			return 'placeholder address (' . $domain . ')';
+		}
+		$typos = array( 'hotmial.com', 'hotmal.com', 'hotmai.com', 'gmial.com', 'gmal.com', 'gmail.co', 'gamil.com', 'yaho.com', 'yahooo.com', 'outlok.com', 'hotmail.co' );
+		if ( in_array( $domain, $typos, true ) ) {
+			return 'typo in the domain (' . $domain . ')';
+		}
+		$big = array( 'gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'live.com', 'live.com.mx', 'aol.com', 'msn.com', 'comcast.net' );
+		if ( in_array( $domain, $big, true ) ) {
+			return '';
+		}
+		if ( function_exists( 'checkdnsrr' ) && ! checkdnsrr( $domain . '.', 'MX' ) && ! checkdnsrr( $domain . '.', 'A' ) ) {
+			return 'the domain ' . $domain . ' does not exist or takes no mail';
+		}
+		return '';
+	}
+
+	/** Affiliates still to invite whose email cannot get mail. $apply: mark them declined (no email is sent). */
+	public static function mail_check( string $source, bool $apply ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( "SELECT id, name, email FROM " . self::t( 'parties' ) . " WHERE type = 'affiliate' AND status = 'pending' AND invited_at IS NULL ORDER BY id", ARRAY_A ); // phpcs:ignore
+		$dead = array();
+		$ok   = 0;
+		$seen = array();
+		foreach ( (array) $rows as $r ) {
+			if ( 'all' !== $source && self::source( (int) $r['id'] ) !== $source ) {
+				continue;
+			}
+			$domain = strtolower( (string) substr( strrchr( (string) $r['email'], '@' ), 1 ) );
+			$why    = $seen[ $domain ] ?? null;
+			if ( null === $why ) {
+				$why = self::dead_reason( (string) $r['email'] );
+				if ( false === strpos( $why, 'not a valid' ) ) {
+					$seen[ $domain ] = $why;
+				}
+			}
+			if ( '' === $why ) {
+				++$ok;
+				continue;
+			}
+			$dead[] = array( 'id' => (int) $r['id'], 'name' => $r['name'], 'email' => $r['email'], 'why' => $why );
+			if ( $apply ) {
+				$wpdb->update( self::t( 'parties' ), array( 'status' => 'declined', 'updated_at' => self::now() ), array( 'id' => (int) $r['id'] ) );
+				ATC_Install::log( 'party', (int) $r['id'], 'affiliate_dead_email', array( 'email' => $r['email'], 'why' => $why ) );
+			}
+		}
+		return array( 'ok' => $ok, 'dead' => $dead, 'applied' => $apply );
+	}
+
 	/** "More than 100 airports in 35 countries": what we sell today, from live services. */
 	public static function reach(): array {
 		global $wpdb;
@@ -586,6 +646,15 @@ final class ATC_Affiliates {
 				break;
 			}
 			if ( 'all' !== $source && self::source( $id ) !== $source ) {
+				continue;
+			}
+			$p0   = ATC_Catalog::party( $id );
+			$dead = self::dead_reason( (string) ( $p0['email'] ?? '' ) );
+			if ( '' !== $dead ) {
+				// Never mail an address that cannot get mail: bounces hurt hello@'s reputation for everyone.
+				$wpdb->update( self::t( 'parties' ), array( 'status' => 'declined', 'updated_at' => self::now() ), array( 'id' => $id ) );
+				ATC_Install::log( 'party', $id, 'affiliate_dead_email', array( 'email' => $p0['email'] ?? '', 'why' => $dead ) );
+				$fail[] = array( 'id' => $id, 'why' => 'skipped: ' . $dead );
 				continue;
 			}
 			$res = self::save( $id, array( 'status' => 'live' ) );
