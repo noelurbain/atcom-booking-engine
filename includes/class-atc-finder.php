@@ -18,6 +18,12 @@ final class ATC_Finder {
 	/** Platforms that sell like us, or aren't local companies: never profiled or invited. */
 	const SKIP = array( 'suntransfers', 'welcomepickups', 'kiwitaxi', 'getyourguide', 'viator', 'booking.com', 'uber.', 'lyft.', 'didi', 'cabify', 'hoppa', 'holidaytaxis', 'gotransfer', 'airportshuttles', 'goairportshuttle', 'shuttledirect', 'blacklane', 'mozio', 'tripadvisor', 'expedia', 'rentalcars', 'hertz', 'avis', 'europcar', 'sixt', 'enterprise', 'budget', 'facebook.com', 'instagram.com', 'etransfers', 'transfers.dv', 'sacbetransfers' );
 
+	/** Free mailboxes a small company may use as its business email. */
+	const FREE_MAIL = array( 'gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'yahoo.com.mx', 'live.com', 'live.com.mx', 'icloud.com', 'hotmail.es', 'outlook.es', 'prodigy.net.mx', 'aol.com', 'msn.com', 'yandex.ru', 'mail.ru', 'gmx.de', 'web.de', 'orange.fr', 'free.fr', 'libero.it', 'qq.com', '163.com' );
+
+	/** Link pages and social profiles: not the company's own site, never read for an email. */
+	const LINK_HUBS = array( 'linktr.ee', 'wa.me', 'whatsapp.com', 'facebook.com', 'instagram.com', 'tiktok.com', 'linkin.bio', 'beacons.ai', 'bio.link', 'msha.ke', 'taplink' );
+
 	public static function init(): void {
 		add_action( self::HOOK, array( __CLASS__, 'run' ) );
 	}
@@ -127,7 +133,11 @@ final class ATC_Finder {
 			}
 		}
 		foreach ( $out as &$c ) {
-			if ( '' !== $c['website'] ) {
+			$hub = false;
+			foreach ( self::LINK_HUBS as $l ) {
+				$hub = $hub || false !== stripos( $c['website'], $l );
+			}
+			if ( '' !== $c['website'] && ! $hub ) {
 				$c['email'] = self::email_from_site( $c['website'] );
 			}
 		}
@@ -155,18 +165,23 @@ final class ATC_Finder {
 				continue;
 			}
 			$best = '';
-			foreach ( array_unique( array_map( 'strtolower', $m[0] ) ) as $e ) {
+			foreach ( array_unique( array_map( static fn( $x ) => strtolower( trim( rawurldecode( $x ) ) ), $m[0] ) ) as $e ) {
 				if ( preg_match( '/\.(png|jpe?g|gif|webp|svg|css|js)$/', $e ) || preg_match( '/(example|sentry|wixpress|domain\.com|email\.com|yourcompany|noreply|no-reply|godaddy|wordpress)/', $e ) || ! is_email( $e ) ) {
 					continue;
 				}
 				if ( class_exists( 'ATC_Today' ) && ATC_Today::is_bounced( $e ) ) {
 					continue;
 				}
-				// Prefer an address on the company's own domain.
-				if ( false !== strpos( $e, '@' . $host ) ) {
+				$dom = substr( strrchr( $e, '@' ), 1 );
+				// The company's own domain (or a sister domain sharing its name) wins at once.
+				if ( $dom === $host || str_ends_with( $host, '.' . $dom ) || str_ends_with( $dom, '.' . $host ) ) {
 					return $e;
 				}
-				$best = $best ?: $e;
+				// Otherwise only a free mailbox (small companies use Gmail): another company's address is the
+				// web designer, the site builder or a link page (micah@micahrich.com, press@linktr.ee, 6 Dec).
+				if ( in_array( $dom, self::FREE_MAIL, true ) ) {
+					$best = $best ?: $e;
+				}
 			}
 			if ( '' !== $best ) {
 				return $best;
