@@ -475,6 +475,7 @@ final class ATC_Trips {
 		$now    = time();
 		$normal = max( 5, (int) ATC_Settings::get( 'ack_reminder_minutes' ) );
 		$urgent = max( 5, (int) ATC_Settings::get( 'ack_urgent_minutes' ) );
+		$due    = array();
 		$rows   = $wpdb->get_results( $wpdb->prepare( "SELECT l.id, l.booking_id, l.pickup_at, b.updated_at FROM {$l} l JOIN {$b} b ON b.id = l.booking_id WHERE l.status = 'new' AND b.status = 'confirmed' AND l.party_id > 0 AND b.updated_at < %s AND l.pickup_at > %s LIMIT 200", gmdate( 'Y-m-d H:i:s', $now - min( $normal, $urgent ) * 60 ), gmdate( 'Y-m-d H:i:s', $now ) ), ARRAY_A ); // phpcs:ignore
 		foreach ( $rows as $r ) {
 			$since  = strtotime( $r['updated_at'] . ' UTC' );
@@ -482,13 +483,18 @@ final class ATC_Trips {
 			if ( $now - $since < ( $soon ? $urgent : $normal ) * 60 ) {
 				continue;
 			}
-			$bk   = ATC_Checkout::find( '', (int) $r['booking_id'] );
-			$done = (array) ( $bk['snap']['ack_nudged'] ?? array() );
-			if ( in_array( (int) $r['id'], $done, true ) ) {
+			$due[ (int) $r['booking_id'] ][] = (int) $r['id'];
+		}
+		// One reminder per booking, not per ride: a round trip used to send two identical emails (to the
+		// provider and to our team) a second apart. A later leg handed to a different provider still gets its own.
+		foreach ( $due as $booking_id => $legs ) {
+			$bk   = ATC_Checkout::find( '', (int) $booking_id );
+			$done = array_map( 'intval', (array) ( $bk['snap']['ack_nudged'] ?? array() ) );
+			$new  = array_values( array_diff( $legs, $done ) );
+			if ( ! $new ) {
 				continue;
 			}
-			$done[]                   = (int) $r['id'];
-			$bk['snap']['ack_nudged'] = $done;
+			$bk['snap']['ack_nudged'] = array_values( array_unique( array_merge( $done, $legs ) ) );
 			ATC_Checkout::snapshot( (int) $bk['id'], $bk['snap'] );
 			ATC_Mail::provider_nudge( $bk );
 		}
