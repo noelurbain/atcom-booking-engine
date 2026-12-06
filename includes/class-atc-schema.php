@@ -49,6 +49,7 @@ final class ATC_Schema {
   legal_name varchar(190) NULL,
   country char(2) NULL,
   email varchar(190) NULL,
+  booking_email varchar(190) NULL,
   phone varchar(40) NULL,
   languages varchar(100) NULL,
   parent_id bigint(20) unsigned NULL,

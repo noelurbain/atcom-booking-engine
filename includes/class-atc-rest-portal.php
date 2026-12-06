@@ -65,7 +65,7 @@ final class ATC_REST_Portal {
 			$types[] = array( 'type' => $k, 'name' => $name, 'hint' => $hint, 'required' => $required );
 		}
 		return array(
-			'provider'      => array_intersect_key( $party, array_flip( array( 'id', 'name', 'legal_name', 'contact_name', 'email', 'phone', 'languages', 'website', 'about', 'country', 'min_notice_minutes', 'status', 'agreement_accepted_at', 'agreement_version' ) ) ),
+			'provider'      => array_intersect_key( $party, array_flip( array( 'id', 'name', 'legal_name', 'contact_name', 'email', 'booking_email', 'phone', 'languages', 'website', 'about', 'country', 'min_notice_minutes', 'status', 'agreement_accepted_at', 'agreement_version' ) ) ),
 			'closure'       => ATC_Closure::state( $pid ),
 			'airport'       => $airport,
 			'airports'      => ATC_Partner::airports_overview( $pid ),
@@ -111,7 +111,7 @@ final class ATC_REST_Portal {
 			'/company',
 			array(
 				'PUT' => static function ( WP_REST_Request $r ) {
-					$in      = array_intersect_key( self::body( $r ), array_flip( array( 'name', 'legal_name', 'contact_name', 'email', 'phone', 'languages', 'website', 'about', 'min_notice_minutes' ) ) );
+					$in      = array_intersect_key( self::body( $r ), array_flip( array( 'name', 'legal_name', 'contact_name', 'email', 'booking_email', 'phone', 'languages', 'website', 'about', 'min_notice_minutes' ) ) );
 					foreach ( array( 'name' => 'company name', 'about' => 'description' ) as $k => $label ) {
 						$found = isset( $in[ $k ] ) ? ATC_Directory::contact_in( (string) $in[ $k ] ) : '';
 						if ( '' !== $found ) {

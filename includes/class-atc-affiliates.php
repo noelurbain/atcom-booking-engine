@@ -483,6 +483,9 @@ final class ATC_Affiliates {
 		if ( ! is_email( $email ) || '' === $domain ) {
 			return 'not a valid email address';
 		}
+		if ( class_exists( 'ATC_Today' ) && ATC_Today::is_bounced( $email ) ) {
+			return 'mail to this address bounced before';
+		}
 		$fake = array( 'temporal.com', 'demo.com', 'demo.com.mx', 'example.com', 'test.com', 'email.com', 'correo.com', 'mail.com.mx' );
 		if ( in_array( $domain, $fake, true ) ) {
 			return 'placeholder address (' . $domain . ')';

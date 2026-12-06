@@ -38,6 +38,7 @@ class ATC_Quotes {
 		$team = array( 'ATC_Rest_Control', 'can' );
 		register_rest_route( self::NS, '/control/quotes', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'rest_list' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/send', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_send' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/find', array( 'methods' => 'POST', 'callback' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Finder::run( (int) $r['id'] ) ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/ask', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_ask' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/price', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_price' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/book', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_book' ), 'permission_callback' => $team ) );
@@ -135,6 +136,9 @@ class ATC_Quotes {
 		$asked = self::ask_providers( $q );
 		self::mail_traveler_received( $q );
 		self::mail_team_new( $q, $asked );
+		if ( ! $asked && ! empty( $q['airport_id'] ) ) {
+			ATC_Finder::schedule( (int) $q['id'] ); // nobody to ask: look for local companies in the background
+		}
 		ATC_Install::log( 'quote', (int) $q['id'], 'created', array( 'asked' => count( $asked ) ) );
 		return rest_ensure_response( array( 'ok' => true, 'number' => $number ) );
 	}
@@ -223,6 +227,16 @@ class ATC_Quotes {
 		global $wpdb;
 		$q = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE number = %s', $number ), ARRAY_A ); // phpcs:ignore
 		return $q ? self::decode( $q ) : null;
+	}
+
+	public static function get_by_id( int $id ): ?array {
+		return self::get( $id );
+	}
+
+	/** Ask whoever we can now (after new companies were found). */
+	public static function ask_again( int $id ): array {
+		$q = self::get( $id );
+		return $q ? self::ask_providers( $q ) : array();
 	}
 
 	private static function get( int $id ): ?array {
@@ -354,7 +368,7 @@ class ATC_Quotes {
 	}
 
 	private static function mail_team_new( array $q, array $asked ): void {
-		$who  = $asked ? implode( ', ', array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', $asked ) ) : 'Nobody: no provider or directory company with an email at this airport yet. Find companies and ask them by hand.';
+		$who  = $asked ? implode( ', ', array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', $asked ) ) : 'Nobody yet: no provider or directory company with an email at this airport. We are looking for local companies on Google Maps now; a "COMPANIES FOUND" email follows.';
 		$rows = array_merge( self::trip_rows( $q, true ), array( array( 'Traveler', $q['name'] . ' · ' . $q['email'] . ( $q['phone'] ? ' · ' . $q['phone'] : '' ) ), array( 'Why', $q['reason'] ?: 'quote' ), array( 'Asked', $who ) ) );
 		$body = ATC_Mail::table( $rows );
 		ATC_Mail::send( (string) ATC_Settings::get( 'from_email' ), '💬 QUOTE REQUEST · ' . $q['airport_label'] . ' · ' . $q['pickup_date'] . ' · ' . ( count( $asked ) ? count( $asked ) . ' asked' : 'NOBODY TO ASK' ) . ' · ' . $q['number'], ATC_Mail::wrap( 'Quote request ' . $q['number'], $body, 'Open in Control', home_url( '/control/quotes/' ) ), array( 'kind' => 'team' ) );

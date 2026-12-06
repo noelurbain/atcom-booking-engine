@@ -4078,6 +4078,7 @@
         name: h('input', { type: 'text', value: p.name }),
         legal_name: h('input', { type: 'text', value: p.legal_name || '' }),
         email: h('input', { type: 'email', value: p.email || '' }),
+        booking_email: h('input', { type: 'email', value: p.booking_email || '', placeholder: 'same as Email' }),
         phone: h('input', { type: 'tel', value: p.phone || '' }),
         country: h('input', { type: 'text', value: p.country || '', maxlength: 2 }),
         languages: langPicker(p.languages),
@@ -4092,7 +4093,7 @@
         e.preventDefault();
         saveBtn.disabled = true;
         api('PUT', '/providers/' + id, {
-          name: f.name.value, legal_name: f.legal_name.value, email: f.email.value, phone: f.phone.value,
+          name: f.name.value, legal_name: f.legal_name.value, email: f.email.value, booking_email: f.booking_email.value, phone: f.phone.value,
           country: f.country.value, languages: f.languages.value,
           commission_bp: f.commission.value === '' ? null : Math.round(parseFloat(f.commission.value) * 100),
           min_notice_minutes: f.min_notice.value === '' ? null : Math.round(parseFloat(f.min_notice.value) * 60),
@@ -4102,7 +4103,7 @@
         h('h2', { text: 'Details' }),
         h('div', { class: 'grid3' },
           field('Name travelers see', f.name), field('Legal name', f.legal_name), field('Status', f.status, 'Live providers can be booked once they have live services with prices.'),
-          field('Email', f.email), field('Phone / WhatsApp', f.phone), field('Country (2 letters)', f.country),
+          field('Email', f.email), field('Emails for bookings', f.booking_email, 'Bookings, changes and reminders. Empty = Email.'), field('Phone / WhatsApp', f.phone), field('Country (2 letters)', f.country),
           field('Languages', f.languages), field('Commission %', f.commission, 'Empty = default ' + money(state.boot.commission_bp)), field('Minimum notice (hours)', f.min_notice, 'Empty = set per service'),
           field('Payout method', f.payout_method), field('Payout currency', f.payout_currency)),
         h('div', { class: 'atc-actions' }, saveBtn));

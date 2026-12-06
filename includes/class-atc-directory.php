@@ -395,7 +395,7 @@ final class ATC_Directory {
 		$sent = 0;
 		$fail = 0;
 		foreach ( $list as $r ) {
-			if ( '' !== $r['invited'] ) {
+			if ( '' !== $r['invited'] || ( class_exists( 'ATC_Today' ) && ATC_Today::is_bounced( (string) ( $r['email'] ?? '' ) ) ) ) {
 				continue;
 			}
 			if ( $sent + $fail >= $limit ) {

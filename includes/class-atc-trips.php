@@ -492,11 +492,89 @@ final class ATC_Trips {
 			$done = array_map( 'intval', (array) ( $bk['snap']['ack_nudged'] ?? array() ) );
 			$new  = array_values( array_diff( $legs, $done ) );
 			if ( ! $new ) {
+				// Already reminded: still nothing after the hand-over time → the next provider gets the ride.
+				self::maybe_handover( $bk, $legs );
 				continue;
 			}
 			$bk['snap']['ack_nudged'] = array_values( array_unique( array_merge( $done, $legs ) ) );
+			$at                       = (array) ( $bk['snap']['ack_nudged_at'] ?? array() );
+			foreach ( $new as $leg_id ) {
+				$at[ $leg_id ] = $now;
+			}
+			$bk['snap']['ack_nudged_at'] = $at;
 			ATC_Checkout::snapshot( (int) $bk['id'], $bk['snap'] );
 			ATC_Mail::provider_nudge( $bk );
+		}
+	}
+
+	/**
+	 * Automatic hand-over: a ride still not confirmed this long after the reminder goes to the cheapest other
+	 * live provider at the airport that takes the group, as long as we keep at least the minimum margin. The
+	 * first provider is told the ride was given to someone else, the new one gets the booking, the traveler gets
+	 * the new contacts, our team gets a note. Rides of one booking with the same provider move together.
+	 */
+	private static function maybe_handover( array $bk, array $legs ): void {
+		if ( ! ATC_Settings::get( 'handover_on' ) || ! empty( $bk['snap']['legacy'] ) ) {
+			return;
+		}
+		$now    = time();
+		$at     = (array) ( $bk['snap']['ack_nudged_at'] ?? array() );
+		$tried  = array_map( 'intval', (array) ( $bk['snap']['handover_tried'] ?? array() ) );
+		$groups = array();
+		foreach ( (array) $bk['legs'] as $l ) {
+			if ( ! in_array( (int) $l['id'], $legs, true ) || 'new' !== $l['status'] || in_array( (int) $l['id'], $tried, true ) ) {
+				continue;
+			}
+			$nudged = (int) ( $at[ (int) $l['id'] ] ?? 0 );
+			if ( ! $nudged ) { // reminded before 0.92.0: count from now
+				$at[ (int) $l['id'] ]       = $now;
+				$bk['snap']['ack_nudged_at'] = $at;
+				ATC_Checkout::snapshot( (int) $bk['id'], $bk['snap'] );
+				continue;
+			}
+			$soon = strtotime( $l['pickup_at'] . ' UTC' ) - $now < DAY_IN_SECONDS;
+			$wait = (int) ATC_Settings::get( $soon ? 'handover_urgent_minutes' : 'handover_minutes' ) * 60;
+			if ( $now - $nudged < $wait || ATC_Estimates::is( (int) $l['party_id'] ) ) {
+				continue;
+			}
+			$groups[ (int) $l['party_id'] ][] = $l;
+		}
+		foreach ( $groups as $old => $ls ) {
+			$keep  = (int) ATC_Settings::get( 'handover_min_margin' );
+			$pick  = null;
+			foreach ( ATC_Ops::candidates( $bk, $ls[0] ) as $c ) {
+				if ( (int) $c['party_id'] === (int) $old || null === $c['suggested'] ) {
+					continue;
+				}
+				$p = ATC_Catalog::party( (int) $c['party_id'] );
+				if ( ! $p || 'live' !== $p['status'] || ATC_Estimates::is( (int) $c['party_id'] ) ) {
+					continue;
+				}
+				$ok = true;
+				foreach ( $ls as $l ) {
+					if ( (int) $c['suggested'] > (int) round( (int) $l['retail_cents'] * ( 100 - $keep ) / 100 ) ) {
+						$ok = false;
+					}
+				}
+				if ( $ok && ( ! $pick || (int) $c['suggested'] < (int) $pick['suggested'] ) ) {
+					$pick = $c;
+				}
+			}
+			$ids                          = array_map( static fn( $l ) => (int) $l['id'], $ls );
+			$bk['snap']['handover_tried'] = array_values( array_unique( array_merge( $tried, $ids ) ) );
+			ATC_Checkout::snapshot( (int) $bk['id'], $bk['snap'] );
+			$was = ATC_Catalog::party( (int) $old )['name'] ?? 'the provider';
+			if ( ! $pick ) {
+				ATC_Mail::team_note( '⚠ NOT CONFIRMED · no other provider · ' . $bk['number'], $was . ' has not confirmed this booking after the reminder, and no other live provider at this airport can take it with our margin. Call them, or find another provider.', $bk, 'Rides: ' . implode( ', ', $ids ) );
+				continue;
+			}
+			$res = ATC_Ops::reassign_many( (string) $bk['number'], $ids, (int) $pick['service_id'], (int) $pick['suggested'], true );
+			ATC_Install::log( 'booking', (int) $bk['id'], 'auto_handover', array( 'legs' => $ids, 'from' => (int) $old, 'to' => (int) $pick['party_id'], 'amount' => (int) $pick['suggested'], 'error' => is_wp_error( $res ) ? $res->get_error_message() : '' ) );
+			if ( is_wp_error( $res ) ) {
+				ATC_Mail::team_note( '⚠ HAND-OVER FAILED · ' . $bk['number'], $was . ' has not confirmed, and the automatic hand-over to ' . $pick['label'] . ' failed. Do it by hand in Control.', $bk, $res->get_error_message() );
+				continue;
+			}
+			ATC_Mail::team_note( '↪ AUTO HAND-OVER · ' . $bk['number'], $was . ' did not confirm after the reminder, so the ride went to ' . $pick['label'] . '. They got the booking, ' . $was . ' was told, and the traveler has the new contacts.', ATC_Checkout::find( '', (int) $bk['id'] ), 'Provider gets USD ' . number_format( (int) $pick['suggested'] / 100, 2 ) . ' per ride.' );
 		}
 	}
 

@@ -18,6 +18,21 @@ final class ATC_Extras {
 	}
 
 	/** The starting catalog. Our team can rename, turn off or add more in Control → Extras. */
+	public static function init(): void {
+		add_action( 'atc_booking_confirmed', array( __CLASS__, 'seat_alert' ), 30 );
+	}
+
+	/** Paid with car seats requested from a provider that doesn't price them: our team confirms with the provider. */
+	public static function seat_alert( int $booking_id ): void {
+		$b = ATC_Checkout::find( '', $booking_id );
+		if ( ! $b || empty( $b['snap']['seat_request'] ) || ! empty( $b['snap']['seat_alerted'] ) ) {
+			return;
+		}
+		$b['snap']['seat_alerted'] = current_time( 'mysql', true );
+		ATC_Checkout::snapshot( $booking_id, $b['snap'] );
+		ATC_Mail::team_note( '👶 CAR SEAT REQUESTED · ' . $b['number'], 'The traveler asked for car seats, and the provider has no seat extra with a price. The request is in the driver notes the provider got. Confirm with the provider that the seats will be in the vehicle, and tell the traveler if there is a charge.', $b, implode( ', ', (array) $b['snap']['seat_request'] ) );
+	}
+
 	public static function seed_catalog(): void {
 		global $wpdb;
 		$rows = array(

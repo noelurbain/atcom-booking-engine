@@ -748,6 +748,13 @@ final class ATC_Catalog {
 			}
 			$data['email'] = $e ?: null;
 		}
+		if ( isset( $in['booking_email'] ) ) {
+			$be = sanitize_email( (string) $in['booking_email'] );
+			if ( '' !== trim( (string) $in['booking_email'] ) && ! is_email( $be ) ) {
+				return new WP_Error( 'atc_party_email', 'The email for bookings doesn\'t look right.', array( 'status' => 400 ) );
+			}
+			$data['booking_email'] = $be ?: null;
+		}
 		if ( isset( $in['phone'] ) ) {
 			$data['phone'] = mb_substr( preg_replace( '/[^0-9+ ()\-]/', '', (string) $in['phone'] ), 0, 40 );
 		}

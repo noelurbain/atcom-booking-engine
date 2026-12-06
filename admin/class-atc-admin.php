@@ -148,6 +148,12 @@ define( 'ATC_MAPS_SERVER_KEY', 'AIza…' );</pre>
 					$num( 'free_cancel_hours', 'Free cancellation', 'hours before pickup' );
 					$num( 'ack_reminder_minutes', 'Remind provider to acknowledge after', 'minutes' );
 					$num( 'ack_urgent_minutes', '… when pickup is less than 24 hours away, after', 'minutes' );
+					?>
+					<tr><th scope="row">Automatic hand-over</th><td><input type="hidden" name="<?php echo esc_attr( $n ); ?>[handover_on]" value="0"><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[handover_on]" value="1" <?php checked( ! empty( $o['handover_on'] ) ); ?>> Still not confirmed after the reminder: give the ride to the next-cheapest live provider at the same airport (we keep at least the margin below; otherwise our team is told)</label></td></tr>
+					<?php
+					$num( 'handover_minutes', '… hand over this long after the reminder', 'minutes' );
+					$num( 'handover_urgent_minutes', '… when pickup is less than 24 hours away', 'minutes' );
+					$num( 'handover_min_margin', '… keeping at least', '% of the ride price' );
 					$num( 'docs_pause_days', 'Pause a live provider without documents after (0 = never)', 'days' );
 					$num( 'autocomplete_hours', 'Complete trips automatically', 'hours after pickup' );
 					$num( 'service_code_length', 'Service code length', 'characters (4–6)' );

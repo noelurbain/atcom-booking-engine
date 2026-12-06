@@ -875,6 +875,21 @@ final class ATC_Book {
 						<p class="ab-xsum" data-ab-xsum hidden></p>
 					</section>
 					<?php endif; ?>
+					<?php
+					// No priced car seats from this provider: the traveler can still ask, and the provider is told.
+					$has_seats = (bool) array_filter( $xs, static fn( $x ) => 'safety' === $x['group'] );
+					if ( ! $has_seats ) :
+						$was = $b ? (string) ( $b['snap']['details']['notes'] ?? '' ) : '';
+						$sv  = static fn( $k, $word ) => preg_match( '/(\d+) ' . $word . '/', $was, $m ) ? (int) $m[1] : 0;
+						?>
+					<section class="ab-card ab-pad" aria-labelledby="ab-h-seats">
+						<h2 id="ab-h-seats">Car seats for children <span class="ab-muted">(optional)</span></h2>
+						<p class="ab-muted">Travelling with a baby or a small child? Ask for a seat here. We confirm it with your driver’s company before your trip and tell you if there is a charge.</p>
+						<?php echo $step( 'seat_infant', 'Infant seat', 'Rear-facing, babies up to about 1 year', $sv( 'seat_infant', 'infant seat' ) ); // phpcs:ignore ?>
+						<?php echo $step( 'seat_child', 'Child seat', 'About 1 to 4 years', $sv( 'seat_child', 'child seat' ) ); // phpcs:ignore ?>
+						<?php echo $step( 'seat_booster', 'Booster seat', 'About 4 to 12 years', $sv( 'seat_booster', 'booster seat' ) ); // phpcs:ignore ?>
+					</section>
+					<?php endif; ?>
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-notes">
 						<h2 id="ab-h-notes">Notes for your driver <span class="ab-muted">(optional)</span></h2>

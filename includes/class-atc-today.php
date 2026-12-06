@@ -30,6 +30,48 @@ final class ATC_Today {
 		}
 	}
 
+	const BOUNCED_EMAILS = 'atc_bounced_emails'; // email => array( date, why ): every address mail came back from
+
+	/** Is mail to this address known to bounce? */
+	public static function is_bounced( string $email ): bool {
+		$email = strtolower( trim( $email ) );
+		return '' !== $email && isset( ( (array) get_option( self::BOUNCED_EMAILS, array() ) )[ $email ] );
+	}
+
+	/**
+	 * Bounces seen in the hello@ inbox, in one call (AT Mails, every inbox pass): each address is remembered,
+	 * providers using it (company or bookings email) get the bounced mark and show in "Needs you today",
+	 * affiliates not yet invited are taken off the list, and invitations never go to it again.
+	 * $rows: [{email, why?}] (why: "address not found", "domain gone", "mailbox full"...).
+	 */
+	public static function record_bounces( array $rows ): array {
+		global $wpdb;
+		$all = (array) get_option( self::BOUNCED_EMAILS, array() );
+		$out = array( 'saved' => 0, 'providers' => array(), 'affiliates' => array() );
+		foreach ( $rows as $row ) {
+			$email = strtolower( trim( (string) ( is_array( $row ) ? ( $row['email'] ?? '' ) : $row ) ) );
+			if ( ! is_email( $email ) ) {
+				continue;
+			}
+			$why            = mb_substr( sanitize_text_field( (string) ( is_array( $row ) ? ( $row['why'] ?? '' ) : '' ) ), 0, 120 );
+			$all[ $email ]  = array( 'date' => gmdate( 'Y-m-d' ), 'why' => $why );
+			++$out['saved'];
+			$parties = $wpdb->get_results( $wpdb->prepare( 'SELECT id, type, status, name, invited_at FROM ' . ATC_Schema::table( 'parties' ) . ' WHERE LOWER(email) = %s OR LOWER(booking_email) = %s', $email, $email ), ARRAY_A );
+			foreach ( (array) $parties as $p ) {
+				if ( 'provider' === $p['type'] ) {
+					self::mark_bounced( (int) $p['id'], true );
+					$out['providers'][] = $p['name'];
+				} elseif ( 'affiliate' === $p['type'] && 'pending' === $p['status'] && empty( $p['invited_at'] ) ) {
+					$wpdb->update( ATC_Schema::table( 'parties' ), array( 'status' => 'declined' ), array( 'id' => (int) $p['id'] ) );
+					ATC_Install::log( 'party', (int) $p['id'], 'affiliate_dead_email', array( 'email' => $email, 'why' => 'bounced: ' . $why ) );
+					$out['affiliates'][] = $p['name'];
+				}
+			}
+		}
+		update_option( self::BOUNCED_EMAILS, $all, false );
+		return $out;
+	}
+
 	/** Providers marked as bouncing whose address hasn't changed since. */
 	public static function bounced(): array {
 		$all = (array) get_option( self::BOUNCED, array() );

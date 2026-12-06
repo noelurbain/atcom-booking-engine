@@ -450,6 +450,27 @@ final class ATC_Checkout {
 
 	/* ---------- Details: flight and trip, then the payment ---------- */
 
+	/** Car seats asked for where the provider has no priced seat extra: requested on the driver notes. */
+	public static function seat_request( array $in ): array {
+		$out = array();
+		foreach ( array( 'seat_infant' => 'infant seat', 'seat_child' => 'child seat', 'seat_booster' => 'booster seat' ) as $k => $label ) {
+			$n = max( 0, min( 4, (int) ( $in[ $k ] ?? 0 ) ) );
+			if ( $n ) {
+				$out[] = $n . ' ' . $label . ( $n > 1 ? 's' : '' );
+			}
+		}
+		return $out;
+	}
+
+	private static function notes_with_seats( array $in ): string {
+		$notes = trim( preg_replace( '/^CAR SEATS REQUESTED:[^\n]*\n?/', '', sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ) ) );
+		$seats = self::seat_request( $in );
+		if ( $seats ) {
+			$notes = 'CAR SEATS REQUESTED: ' . implode( ', ', $seats ) . '.' . ( '' !== $notes ? "\n" . $notes : '' );
+		}
+		return mb_substr( $notes, 0, 1000 );
+	}
+
 	private static function details( array $in, array $q ) {
 		$s   = static fn( $k ) => trim( sanitize_text_field( (string) ( $in[ $k ] ?? '' ) ) );
 		if ( 'to_airport' === ( $q['dir'] ?? '' ) ) {
@@ -463,7 +484,7 @@ final class ATC_Checkout {
 				'hotel_name'         => mb_substr( $s( 'hotel_name' ), 0, 100 ),
 				'suitcases'          => max( 0, min( 60, (int) ( $in['suitcases'] ?? 0 ) ) ),
 				'carry_ons'          => max( 0, min( 60, (int) ( $in['carry_ons'] ?? 0 ) ) ),
-				'notes'              => mb_substr( trim( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ) ), 0, 1000 ),
+				'notes'              => self::notes_with_seats( $in ),
 				'domestic'           => ! empty( $in['domestic'] ),
 			);
 			if ( '' === (string) $d['return_date'] || '' === $d['return_pickup'] ) {
@@ -482,7 +503,7 @@ final class ATC_Checkout {
 			'hotel_name'   => mb_substr( $s( 'hotel_name' ), 0, 100 ),
 			'suitcases'    => max( 0, min( 60, (int) ( $in['suitcases'] ?? 0 ) ) ),
 			'carry_ons'    => max( 0, min( 60, (int) ( $in['carry_ons'] ?? 0 ) ) ),
-			'notes'        => mb_substr( trim( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ) ), 0, 1000 ),
+			'notes'        => self::notes_with_seats( $in ),
 			'domestic'     => ! empty( $in['domestic'] ),
 		);
 		if ( ! $no && ( '' === (string) $d['flight'] ) ) {
@@ -554,6 +575,7 @@ final class ATC_Checkout {
 		self::write_legs( (int) $b['id'], $o, $got['search'], $q, $d );
 		$snap['search']   = $q;
 		$snap['details']  = $d;
+		$snap['seat_request'] = self::seat_request( $in );
 		$snap['whatsapp'] = $c['whatsapp'];
 		$snap['phone_country'] = $c['country'];
 		$snap['step']     = 'payment';

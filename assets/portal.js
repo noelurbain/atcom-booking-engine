@@ -1167,6 +1167,7 @@
       legal_name: h('input', { type: 'text', value: p.legal_name || '' }),
       contact_name: h('input', { type: 'text', value: p.contact_name || '' }),
       email: h('input', { type: 'email', value: p.email || '' }),
+      booking_email: h('input', { type: 'email', value: p.booking_email || '', placeholder: 'Same as the company email' }),
       phone: h('input', { type: 'tel', value: p.phone || '' }),
       languages: langPicker(p.languages),
       website: h('input', { type: 'url', value: p.website || '', placeholder: 'https://' }),
@@ -1180,13 +1181,14 @@
       head('Company details', 'What travelers and our team see about you.'),
       h('form', { class: 'card pad', onsubmit: function (e) {
         e.preventDefault(); btn.disabled = true;
-        api('PUT', '/company', { name: f.name.value, legal_name: f.legal_name.value, contact_name: f.contact_name.value, email: f.email.value,
+        api('PUT', '/company', { name: f.name.value, legal_name: f.legal_name.value, contact_name: f.contact_name.value, email: f.email.value, booking_email: f.booking_email.value,
           phone: f.phone.value, languages: f.languages.value, website: f.website.value, about: f.about.value, min_notice_minutes: f.notice.value })
           .then(function (d) { saved(d); }).catch(fail).then(function () { btn.disabled = false; });
       } },
         h('div', { class: 'grid2' },
           field('Name travelers see', f.name), field('Legal name (for invoices)', f.legal_name),
-          field('Contact person', f.contact_name), field('Email for bookings', f.email, 'New bookings and reminders go here.'),
+          field('Contact person', f.contact_name), field('Company email', f.email, 'Documents, payouts and news from us go here.'),
+          field('Email for bookings (optional)', f.booking_email, 'New bookings, changes, cancellations and reminders go here. Empty = the company email.'),
           field('Mobile with WhatsApp', f.phone, 'Our team uses it on arrival days.'), field('Languages your drivers speak', f.languages),
           field('Website', f.website), field('Minimum notice before pickup', f.notice, 'The shorter your notice, the more bookings you get.')),
         field('About your company: areas you cover, years in business, what makes you different', f.about, 'This text appears on your public directory profile. Don\'t include phone numbers, emails or websites, travelers book through us.'),
@@ -2168,6 +2170,18 @@
     function draw(d) {
       clear(box);
       var pct = d.commission_bp / 100;
+      // One click: offer the three car seats at the suggested prices (they can change each price after).
+      var seats = d.items.filter(function (x) { return x.group === 'safety'; });
+      var seatsOff = seats.filter(function (x) { return !x.on; });
+      if (seats.length && seatsOff.length) {
+        var go = h('button', { class: 'btn dark', type: 'button', text: 'Offer car seats (' + seatsOff.map(function (x) { return x.name.replace(/ car seat| seat/i, ''); }).join(', ') + ')', onclick: function () {
+          go.disabled = true;
+          seatsOff.reduce(function (p, x) { return p.then(function () { return save(x.id, { on: 1, retail: x.retail !== null && x.retail > 0 ? x.retail / 100 : x.suggested / 100, max_qty: x.max_qty }); }); }, Promise.resolve())
+            .then(function () { toast('Car seats are on. Change any price below.'); return get(); }).then(draw).catch(function (e) { go.disabled = false; fail(e); });
+        } });
+        add(box, h('section', { class: 'card pad warn' }, h('strong', { text: 'Families ask for car seats more than anything else.' }),
+          h('p', { class: 'small', style: 'margin:4px 0 10px', text: 'Without them, travelers with a baby can only send a request, and we have to check with you by email. Switch them on at the suggested prices in one click; you can change the prices after.' }), go));
+      }
       add(box, h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', null,
         h('thead', null, h('tr', null, ['Extra', 'Offer it', 'Suggested retail price (USD)', 'Amount you will get paid', 'Max per booking', ''].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
         h('tbody', null, d.items.map(function (x) {

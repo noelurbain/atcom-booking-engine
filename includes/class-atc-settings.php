@@ -24,6 +24,10 @@ final class ATC_Settings {
 			'autocomplete_hours'     => 24,
 			'ack_reminder_minutes'   => 120,
 			'ack_urgent_minutes'     => 30,  // when pickup is less than 24 hours away
+			'handover_on'            => 1,   // still not confirmed after the reminder: give the ride to the next provider
+			'handover_minutes'       => 120, // after the reminder
+			'handover_urgent_minutes' => 30, // after the reminder, when pickup is less than 24 hours away
+			'handover_min_margin'    => 10,  // % of the ride price we keep at least, or no automatic hand-over
 			'docs_pause_days'        => 0,   // pause a live provider without documents after this many days (0 = never)
 			'free_cancel_hours'      => 24,
 			'service_code_length'    => 4,
@@ -104,6 +108,9 @@ final class ATC_Settings {
 			'autocomplete_hours'     => array( 1, 168 ),
 			'ack_reminder_minutes'   => array( 5, 1440 ),
 			'ack_urgent_minutes'     => array( 5, 240 ),
+			'handover_minutes'       => array( 15, 1440 ),
+			'handover_urgent_minutes' => array( 10, 240 ),
+			'handover_min_margin'    => array( 0, 50 ),
 			'docs_pause_days'        => array( 0, 365 ),
 			'free_cancel_hours'      => array( 0, 168 ),
 			'service_code_length'    => array( 4, 6 ),
@@ -154,6 +161,7 @@ final class ATC_Settings {
 		$cc                              = strtoupper( (string) ( $in['analytics_skip_countries'] ?? '' ) );
 		$out['analytics_skip_countries'] = implode( ',', array_unique( array_filter( array_map( 'trim', explode( ',', $cc ) ), static fn( $c ) => (bool) preg_match( '/^[A-Z]{2}$/', $c ) ) ) );
 		$out['consent_mode']   = empty( $in['consent_mode'] ) ? 0 : 1;
+		$out['handover_on']    = empty( $in['handover_on'] ) ? 0 : 1;
 		$out['ads_label']      = isset( $in['ads_label'] ) ? substr( preg_replace( '/[^A-Za-z0-9_\-]/', '', (string) $in['ads_label'] ), 0, 60 ) : '';
 		$out['traveler_base']  = isset( $in['traveler_base'] ) ? max( 0, min( 10000000, (int) $in['traveler_base'] ) ) : $d['traveler_base'];
 		$out['dir_backlink_required'] = empty( $in['dir_backlink_required'] ) ? 0 : 1;
