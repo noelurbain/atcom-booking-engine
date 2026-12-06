@@ -4303,6 +4303,7 @@
       var status = h('select', null, ['draft', 'live', 'paused'].map(function (v) { return h('option', { value: v, selected: (s ? s.status : 'draft') === v, text: v.charAt(0).toUpperCase() + v.slice(1) }); }));
       var pax = h('input', { type: 'number', min: 1, max: 60, value: s ? s.max_passengers : t.max_passengers });
       var bags = h('input', { type: 'number', min: 0, max: 60, value: s ? s.max_bags : t.max_bags });
+      var carry = h('input', { type: 'number', min: 0, max: 60, placeholder: '= passengers', value: s && s.max_carry_ons !== null && s.max_carry_ons !== undefined ? s.max_carry_ons : '' });
       var wait = h('input', { type: 'number', min: 0, max: 1440, title: '1440 = no waiting-time limit', value: s ? s.free_wait_minutes : 60 });
       var notice = h('input', { type: 'number', min: 0, step: '0.5', value: s ? s.min_notice_minutes / 60 : 24 });
       var zoneBoxes = zones.map(function (z) {
@@ -4310,8 +4311,8 @@
         return h('label', { class: 'tick' }, cb, z.name + (z.own ? ' (drawn by them)' : ''));
       });
       var body = h('div', { class: 'svc-body' + (offered.checked ? '' : ' hidden') },
-        h('div', { class: 'grid5' },
-          field('Status', status), field('Max passengers', pax), field('Max bags', bags), field('Free waiting (min)', wait), field('Min notice (hours)', notice)),
+        h('div', { class: 'grid6' },
+          field('Status', status), field('Max passengers', pax), field('Max suitcases', bags), field('Max carry-ons', carry), field('Free waiting (min)', wait), field('Min notice (hours)', notice)),
         h('p', { class: 'label', text: 'Zones served' }),
         h('div', { class: 'ticks' }, zoneBoxes,
           zones.length ? h('button', { class: 'link', type: 'button', onclick: function () { zoneBoxes.forEach(function (l) { l.firstChild.checked = true; }); }, text: 'All' }) : null),
@@ -4323,7 +4324,7 @@
       function save() {
         api('POST', '/providers/' + partyId + '/services', {
           airport_id: airportId, vehicle_type_id: t.id, status: offered.checked ? status.value : 'paused',
-          max_passengers: pax.value, max_bags: bags.value, free_wait_minutes: wait.value,
+          max_passengers: pax.value, max_bags: bags.value, max_carry_ons: carry.value, free_wait_minutes: wait.value,
           min_notice_minutes: Math.round(parseFloat(notice.value || '0') * 60),
           zone_ids: zoneBoxes.filter(function (l) { return l.firstChild.checked; }).map(function (l) { return parseInt(l.firstChild.value, 10); })
         }).then(function () { toast(t.name + ' saved.'); }).catch(fail);

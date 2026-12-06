@@ -434,12 +434,25 @@
     var ccSel = det.querySelector('select[name=phone_code]');
     if (ccSel) countryPicker(ccSel);
 
+    // Luggage over what the vehicle takes: a warning, not a block (we honor what was booked).
+    var bagWarn = function () {
+      var w = det.querySelector('[data-ab-bagwarn]');
+      if (!w) return;
+      var over = ['suitcases', 'carry_ons'].some(function (n) {
+        var el = f(n), max = +w.getAttribute('data-max-' + n);
+        return el && max >= 0 && +el.value > max;
+      });
+      w.hidden = !over;
+    };
+    bagWarn();
+
     // Steppers for suitcases and carry-ons.
     det.querySelectorAll('[data-ab-step]').forEach(function (b) {
       b.addEventListener('click', function () {
         var p = b.getAttribute('data-ab-step').split(':'), input = f(p[0]);
         input.value = Math.max(0, Math.min(60, +input.value + +p[1]));
         det.querySelector('[data-ab-out=' + p[0] + ']').textContent = input.value;
+        bagWarn();
       });
     });
 
@@ -804,7 +817,7 @@
           h += '<label class="ab-rbopt"><input type="radio" name="rb-service" value="' + o.service_id + '"' + (o.service_id === d.service ? ' checked' : '') + '>'
             + '<span><strong>' + esc(o.name) + '</strong>' + (o.current ? ' <span class="ab-chip">your vehicle</span>' : '')
             + (o.same ? ' <span class="ab-rbtag is-same">Same provider</span>' : ' <span class="ab-rbtag is-diff">Different provider</span>')
-            + '<br><span class="ab-muted">' + esc(o.provider) + ' · up to ' + o.max_passengers + ' passengers, ' + o.max_bags + ' suitcases</span></span>'
+            + '<br><span class="ab-muted">' + esc(o.provider) + ' · up to ' + o.max_passengers + ' passengers, ' + o.max_bags + ' suitcases, ' + (o.max_carry_ons != null ? o.max_carry_ons : o.max_passengers) + ' carry-ons</span></span>'
             + '<span class="ab-rbprice">' + usdR(o.ride) + '</span></label>';
         });
         h += '</fieldset>';

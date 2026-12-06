@@ -188,6 +188,7 @@ final class ATC_Schema {
   vehicle_type_id bigint(20) unsigned NOT NULL,
   max_passengers int(11) NOT NULL,
   max_bags int(11) NOT NULL,
+  max_carry_ons int(11) NULL,
   inclusions longtext NULL,
   free_wait_minutes int(11) NOT NULL DEFAULT 60,
   min_notice_minutes int(11) NOT NULL DEFAULT 1440,

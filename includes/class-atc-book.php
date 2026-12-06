@@ -623,11 +623,16 @@ final class ATC_Book {
 	}
 
 	/** The vehicle card used on the side of steps 2 and 3. */
-	/** "Up to 8 passengers · 8 checked bags · 8 carry-ons" (a carry-on per passenger), and the vehicles for a group. */
+	/** "Up to 8 passengers · 8 checked bags · 8 carry-ons" (the provider's carry-on limit, else one per passenger), and the vehicles for a group. */
 	private static function capacity( array $o ): string {
 		$pax = (int) ( $o['max_passengers'] ?? 0 );
-		$txt = 'Up to ' . $pax . ' passengers · ' . (int) ( $o['max_bags'] ?? 0 ) . ' checked bags · ' . $pax . ' carry-ons';
+		$txt = 'Up to ' . $pax . ' passengers · ' . (int) ( $o['max_bags'] ?? 0 ) . ' checked bags · ' . self::carry_max( $o ) . ' carry-ons';
 		return ! empty( $o['units_total'] ) ? $txt . ' · ' . (int) $o['units_total'] . ' vehicles, same company, all at the same time' : $txt;
+	}
+
+	/** Carry-ons this vehicle (or group of vehicles) takes: the provider's number, else one per passenger. */
+	private static function carry_max( array $o ): int {
+		return isset( $o['max_carry_ons'] ) && null !== $o['max_carry_ons'] ? (int) $o['max_carry_ons'] : (int) ( $o['max_passengers'] ?? 0 );
 	}
 
 	private static function transfer_card( array $o, array $q, array $air, string $to, int $total, string $cta = '', array $legs = array(), string $tz = 'UTC' ): string {
@@ -823,7 +828,8 @@ final class ATC_Book {
 						<p class="ab-muted">Helps the provider send the right vehicle.</p>
 						<div class="ab-place"><span><strong><?php echo esc_html( ( (int) $q['adults'] + (int) $q['children'] ) . ' passengers · ' . self::pax_text( (int) $q['adults'], (int) $q['children'] ) ); ?></strong><small class="ab-muted"><?php echo $round ? 'Same for both rides. ' : ''; ?>Set in your search. Changing it takes you back to step 1, because another vehicle may be needed.</small></span><button type="button" class="ab-link" data-ab-edit>Change passengers</button></div>
 						<?php echo $step( 'suitcases', 'Suitcases', 'Checked bags · up to ' . (int) ( $offer['max_bags'] ?? 0 ) . ' in a ' . $offer['name'], $v( 'suitcases', (string) min( (int) $q['adults'] + (int) $q['children'], (int) ( $offer['max_bags'] ?? 0 ) ) ) ); // phpcs:ignore ?>
-						<?php echo $step( 'carry_ons', 'Carry-ons', 'Small bags and backpacks', $v( 'carry_ons', '0' ) ); // phpcs:ignore ?>
+						<?php echo $step( 'carry_ons', 'Carry-ons', 'Small bags and backpacks · up to ' . self::carry_max( $offer ) . ' in a ' . $offer['name'], $v( 'carry_ons', '0' ) ); // phpcs:ignore ?>
+						<p class="ab-muted" data-ab-bagwarn data-max-suitcases="<?php echo (int) ( $offer['max_bags'] ?? 0 ); ?>" data-max-carry_ons="<?php echo (int) self::carry_max( $offer ); ?>" hidden style="color:#B4531A">That is more luggage than this vehicle takes. You can still book, but go back to step 1 and pick a larger vehicle so everything fits.</p>
 					</section>
 
 					<?php

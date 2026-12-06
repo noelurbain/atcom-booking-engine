@@ -150,7 +150,7 @@ final class ATC_Search {
 		$rt = 'round_trip' === $direction;
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT s.id service_id, s.party_id, s.max_passengers, s.max_bags, s.free_wait_minutes,
+				'SELECT s.id service_id, s.party_id, s.max_passengers, s.max_bags, COALESCE(s.max_carry_ons, s.max_passengers) max_carry_ons, s.free_wait_minutes,
 					COALESCE(s.min_notice_minutes, p.min_notice_minutes, 1440) min_notice, p.name provider, p.rating_avg, p.rating_count, v.id vehicle_type_id, v.slug, v.name, v.sort, '
 					. ( $rt ? 'COALESCE(rt.retail_cents, 2 * pr.retail_cents) retail_cents, COALESCE(rt.provider_cents, 2 * pr.provider_cents) provider_cents' : 'pr.retail_cents, pr.provider_cents' ) . '
 				FROM ' . self::t( 'services' ) . ' s
@@ -359,6 +359,7 @@ final class ATC_Search {
 		$o['retail']         = 0;
 		$o['max_passengers'] = 0;
 		$o['max_bags']       = 0;
+		$o['max_carry_ons']  = 0;
 		$total               = 0;
 		foreach ( $parts as [ $p, $qty ] ) {
 			$names[]               = $qty . ' × ' . $p['name'];
@@ -366,6 +367,7 @@ final class ATC_Search {
 			$o['retail']          += $qty * $p['retail'];
 			$o['max_passengers']  += $qty * $p['max_passengers'];
 			$o['max_bags']        += $qty * $p['max_bags'];
+			$o['max_carry_ons']   += $qty * (int) ( $p['max_carry_ons'] ?? $p['max_passengers'] );
 			$total                += $qty;
 			$units[]               = array( 'service_id' => $p['service_id'], 'vehicle_type_id' => $p['vehicle_type_id'], 'name' => $p['name'], 'slug' => $p['slug'], 'qty' => $qty, 'retail' => $p['retail'], 'zone_id' => $p['zone_id'] );
 		}
@@ -497,6 +499,7 @@ final class ATC_Search {
 					'name'            => $o['name'],
 					'max_passengers'  => (int) $o['max_passengers'],
 					'max_bags'        => (int) $o['max_bags'],
+					'max_carry_ons'   => (int) ( $o['max_carry_ons'] ?? $o['max_passengers'] ),
 					'free_wait'       => (int) $o['free_wait_minutes'],
 					'retail'          => (int) $o['retail_cents'] + $sx,
 					'surcharge'       => $sx ? array( 'cents' => $sx, 'labels' => $sl ) : null,

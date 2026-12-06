@@ -818,7 +818,7 @@ final class ATC_Catalog {
 		$v    = self::t( 'vehicle_types' );
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT s.id, s.airport_id, s.vehicle_type_id, v.name AS vehicle_type, s.max_passengers, s.max_bags, s.free_wait_minutes, s.min_notice_minutes, s.status
+				"SELECT s.id, s.airport_id, s.vehicle_type_id, v.name AS vehicle_type, s.max_passengers, s.max_bags, s.max_carry_ons, s.free_wait_minutes, s.min_notice_minutes, s.status
 				FROM {$s} s JOIN {$v} v ON v.id = s.vehicle_type_id WHERE s.party_id = %d ORDER BY v.sort",
 				$party_id
 			),
@@ -861,6 +861,10 @@ final class ATC_Catalog {
 			'status'             => in_array( $in['status'] ?? '', array( 'draft', 'live', 'paused' ), true ) ? $in['status'] : 'draft',
 			'updated_at'         => self::now(),
 		);
+		// Carry-ons (hand luggage): empty = one per passenger. Only changed when sent.
+		if ( array_key_exists( 'max_carry_ons', $in ) ) {
+			$data['max_carry_ons'] = ( '' === (string) $in['max_carry_ons'] || null === $in['max_carry_ons'] ) ? null : max( 0, min( 60, (int) $in['max_carry_ons'] ) );
+		}
 
 		$s  = self::t( 'services' );
 		$id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$s} WHERE party_id = %d AND airport_id = %d AND vehicle_type_id = %d", $party_id, $airport_id, $type_id ) );

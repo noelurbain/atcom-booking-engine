@@ -1349,6 +1349,7 @@
       var on = !!s && s.status !== 'paused';
       var pax = h('input', { type: 'number', min: 1, max: 60, value: s ? s.max_passengers : t.max_passengers });
       var bags = h('input', { type: 'number', min: 0, max: 60, value: s ? s.max_bags : t.max_bags });
+      var carry = h('input', { type: 'number', min: 0, max: 60, placeholder: 'One per passenger', value: s && s.max_carry_ons !== null && s.max_carry_ons !== undefined ? s.max_carry_ons : '' });
       var wait = h('input', { type: 'number', min: 0, max: 1440, title: '1440 = no waiting-time limit', value: s ? s.free_wait_minutes : 60 });
       var box = h('input', { type: 'checkbox', checked: on });
       // Warn when a registered car of this category seats fewer passengers than the category sells.
@@ -1366,11 +1367,12 @@
       pax.addEventListener('input', checkCap);
       checkCap();
       var body = h('div', { class: 'svc-body' + (on ? '' : ' hidden') },
-        h('div', { class: 'grid3' }, field('Max passengers (your vehicles)', pax), field('Max bags (your vehicles)', bags), field('Free waiting at the airport (min)', wait)),
+        h('div', { class: 'grid4' }, field('Max passengers (your vehicles)', pax), field('Max suitcases (checked bags)', bags), field('Max carry-ons (small bags)', carry), field('Free waiting at the airport (min)', wait)),
+        h('p', { class: 'small atc-muted', style: 'margin:0', text: 'Carry-ons: leave empty for one per passenger. Travelers see these numbers before they book, and every booking tells you how many suitcases and carry-ons they bring.' }),
         capWarn,
         h('div', { class: 'atc-actions' }, h('button', { class: 'btn dark', type: 'button', onclick: function () { save(true); }, text: 'Save ' + t.name })));
       function save(offered) {
-        api('POST', '/services', { airport_id: airport.id, vehicle_type_id: t.id, offered: offered, max_passengers: pax.value, max_bags: bags.value,
+        api('POST', '/services', { airport_id: airport.id, vehicle_type_id: t.id, offered: offered, max_passengers: pax.value, max_bags: bags.value, max_carry_ons: carry.value,
           free_wait_minutes: wait.value, min_notice_minutes: me.provider.min_notice_minutes === null ? 1440 : me.provider.min_notice_minutes })
           .then(function (d) { saved(d, offered ? t.name + ' saved.' : t.name + ' removed.'); }).catch(fail);
       }
@@ -1384,7 +1386,7 @@
       if (limo) { otherCount++; if (on) otherOn = true; }
       add(limo ? other : grid, h('div', { class: 'svc vt' + (on ? ' on' : '') },
         t.image ? h('img', { class: 'vt-img', src: t.image, alt: '', width: 320, height: 200, loading: 'lazy' }) : h('div', { class: 'vt-img vt-noimg', text: 'Photo coming soon' }),
-        h('label', { class: 'svc-head' }, box, h('strong', { text: t.name }), h('span', { class: 'atc-muted small', text: s ? 'Yours: up to ' + s.max_passengers + ' passengers · ' + s.max_bags + ' bags (change below)' : 'Usually up to ' + t.max_passengers + ' passengers · ' + t.max_bags + ' bags: you can change it' }),
+        h('label', { class: 'svc-head' }, box, h('strong', { text: t.name }), h('span', { class: 'atc-muted small', text: s ? 'Yours: up to ' + s.max_passengers + ' passengers · ' + s.max_bags + ' suitcases · ' + (s.max_carry_ons !== null && s.max_carry_ons !== undefined ? s.max_carry_ons : s.max_passengers) + ' carry-ons (change below)' : 'Usually up to ' + t.max_passengers + ' passengers · ' + t.max_bags + ' bags: you can change it' }),
           t.examples ? h('span', { class: 'small vt-ex', text: 'e.g. ' + t.examples }) : null,
           s && !on ? h('span', { class: 'chip orange', text: 'Not selling · your prices are kept' }) : null),
         body));

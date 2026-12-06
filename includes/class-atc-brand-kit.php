@@ -262,6 +262,12 @@ final class ATC_Brand_Kit {
 		$d    = self::details();
 		$home = home_url( '/' );
 		$logo = function_exists( 'get_site_icon_url' ) ? get_site_icon_url( 512 ) : '';
+		// The homepage had no meta description of its own; Google made one from "For over 20 years…".
+		// English only: the translated homepages get their text from the translator.
+		$lang = class_exists( 'ATC_I18N' ) ? ATC_I18N::lang() : 'en';
+		if ( 'en' === $lang || '' === $lang ) {
+			echo '<meta name="description" content="' . esc_attr( 'Private airport transfers, shuttles and taxi rides at 380+ airports worldwide, one fixed price. Founded in 2023 by a team with over 20 years in tourism.' ) . '">' . "\n";
+		}
 		$org  = array(
 			'@type'         => 'Organization',
 			'@id'           => $home . '#organization',
