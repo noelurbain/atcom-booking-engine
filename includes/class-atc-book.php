@@ -898,7 +898,7 @@ final class ATC_Book {
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-code">
 						<h2 id="ab-h-code">Discount code <span class="ab-muted">(optional)</span></h2>
-						<div class="ab-field"><label for="ab-coupon" class="screen-reader-text">Discount code</label><input id="ab-coupon" name="coupon" type="text" maxlength="30" autocomplete="off" placeholder="If you have one" style="text-transform:uppercase" value="<?php echo esc_attr( (string) ( $b['coupon_code'] ?? '' ) ); ?>"></div>
+						<div class="ab-field"><label for="ab-coupon" class="screen-reader-text">Discount code</label><input id="ab-coupon" name="coupon" type="text" maxlength="30" autocomplete="off" placeholder="If you have one" style="text-transform:uppercase" value="<?php echo esc_attr( (string) ( $b['coupon_code'] ?? '' ) ?: ATC_Coupons::remembered() ); ?>"></div>
 						<p class="ab-muted">You see the new total on the next step, before you pay.</p>
 					</section>
 

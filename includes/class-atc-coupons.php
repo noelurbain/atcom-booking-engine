@@ -23,6 +23,23 @@ final class ATC_Coupons {
 		return current_time( 'mysql', true );
 	}
 
+	public static function init(): void {
+		add_action( 'wp_footer', array( __CLASS__, 'code_link' ), 97 );
+	}
+
+	/**
+	 * A link with ?code=ALAINAISAAC (an event page, a partner's website) remembers the code for 30 days and the
+	 * checkout fills it in (7 Dec 2026). Done in the browser so cached pages work too.
+	 */
+	public static function code_link(): void {
+		echo "<script>(function(){try{var c=new URLSearchParams(location.search).get('code');if(c&&/^[A-Za-z0-9-]{4,30}$/.test(c)){document.cookie='atc_code='+c.toUpperCase()+';path=/;max-age=2592000;SameSite=Lax';}}catch(e){}})();</script>\n";
+	}
+
+	/** The code remembered from a ?code= link, if any. */
+	public static function remembered(): string {
+		return self::clean_code( (string) ( $_COOKIE['atc_code'] ?? '' ) ); // phpcs:ignore
+	}
+
 	public static function clean_code( string $code ): string {
 		return strtoupper( substr( preg_replace( '/[^A-Za-z0-9\-]/', '', $code ), 0, 30 ) );
 	}
@@ -38,8 +55,23 @@ final class ATC_Coupons {
 	}
 
 	/** The discount a code gives on this retail total, or an error a traveler can read. */
-	public static function check( array $c, int $retail ) {
+	public static function check( array $c, int $retail, ?array $b = null ) {
 		$today = gmdate( 'Y-m-d' );
+		// Event codes (7 Dec 2026): only at some airports and for rides within the event's travel window.
+		if ( $b && ! empty( $c['airports'] ) ) {
+			$ok = array_filter( array_map( 'trim', explode( ',', strtoupper( (string) $c['airports'] ) ) ) );
+			if ( ! in_array( strtoupper( (string) ( $b['snap']['iata'] ?? '' ) ), $ok, true ) ) {
+				return new WP_Error( 'atc_coupon', 'This code works for rides at ' . implode( ', ', $ok ) . ' only.', array( 'status' => 400 ) );
+			}
+		}
+		if ( $b && ( ! empty( $c['travel_from'] ) || ! empty( $c['travel_to'] ) ) ) {
+			foreach ( (array) ( $b['legs'] ?? array() ) as $l ) {
+				$d = substr( (string) $l['pickup_at'], 0, 10 );
+				if ( ( $c['travel_from'] && $d < $c['travel_from'] ) || ( $c['travel_to'] && $d > $c['travel_to'] ) ) {
+					return new WP_Error( 'atc_coupon', 'This code works for rides from ' . ( $c['travel_from'] ?: 'now' ) . ' to ' . ( $c['travel_to'] ?: 'any date' ) . '.', array( 'status' => 400 ) );
+				}
+			}
+		}
 		if ( 'active' !== $c['status'] ) {
 			return new WP_Error( 'atc_coupon', 'This code is not active.', array( 'status' => 400 ) );
 		}
@@ -79,7 +111,7 @@ final class ATC_Coupons {
 		if ( ! $c ) {
 			return new WP_Error( 'atc_coupon', 'We don’t know this code. Check the spelling.', array( 'status' => 400 ) );
 		}
-		$off = self::check( $c, $retail );
+		$off = self::check( $c, $retail, $b );
 		if ( is_wp_error( $off ) ) {
 			return $off;
 		}
@@ -129,7 +161,7 @@ final class ATC_Coupons {
 			return;
 		}
 		$c   = self::find( (string) $b['coupon_code'] );
-		$off = $c ? self::check( $c, (int) $b['retail_cents'] ) : new WP_Error( 'x', 'x' );
+		$off = $c ? self::check( $c, (int) $b['retail_cents'], $b ) : new WP_Error( 'x', 'x' );
 		self::write( $b, is_wp_error( $off ) ? null : $c, is_wp_error( $off ) ? 0 : $off );
 	}
 
@@ -163,6 +195,9 @@ final class ATC_Coupons {
 			'min'      => (int) $r['min_cents'],
 			'from'     => (string) $r['valid_from'],
 			'to'       => (string) $r['valid_to'],
+			'airports' => (string) ( $r['airports'] ?? '' ),
+			'travel_from' => (string) ( $r['travel_from'] ?? '' ),
+			'travel_to'   => (string) ( $r['travel_to'] ?? '' ),
 			'max_uses' => null === $r['max_uses'] ? null : (int) $r['max_uses'],
 			'uses'     => (int) $r['uses'],
 			'note'     => (string) $r['note'],
@@ -222,6 +257,9 @@ final class ATC_Coupons {
 			'valid_from'   => $party_id ? null : $date( $in['from'] ?? null ),
 			'valid_to'     => $party_id ? null : $date( $in['to'] ?? null ),
 			'max_uses'     => $party_id ? null : ( isset( $in['max_uses'] ) && '' !== (string) $in['max_uses'] ? max( 1, (int) $in['max_uses'] ) : null ),
+			'airports'     => $party_id ? null : ( isset( $in['airports'] ) ? ( implode( ',', array_slice( array_filter( array_map( static fn( $x ) => strtoupper( preg_replace( '/[^A-Za-z]/', '', (string) $x ) ), is_array( $in['airports'] ) ? $in['airports'] : explode( ',', (string) $in['airports'] ) ), static fn( $x ) => 3 === strlen( $x ) ), 0, 40 ) ) ?: null ) : ( $old['airports'] ?? null ) ),
+			'travel_from'  => $party_id ? null : ( array_key_exists( 'travel_from', $in ) ? $date( $in['travel_from'] ) : ( $old['travel_from'] ?? null ) ),
+			'travel_to'    => $party_id ? null : ( array_key_exists( 'travel_to', $in ) ? $date( $in['travel_to'] ) : ( $old['travel_to'] ?? null ) ),
 			'note'         => mb_substr( trim( sanitize_text_field( (string) ( $in['note'] ?? '' ) ) ), 0, 190 ) ?: null,
 			'status'       => in_array( $in['status'] ?? '', array( 'active', 'off' ), true ) ? $in['status'] : ( $old['status'] ?? 'active' ),
 		);
