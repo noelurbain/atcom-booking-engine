@@ -99,6 +99,15 @@ final class ATC_Finder {
 		$need  = max( 0, $want - $have );
 		$found = $need ? self::companies( $air ) : array();
 		$pick  = array_slice( $found, 0, $need ); // sorted: with an email first, then most reviews
+		foreach ( $pick as &$c ) {
+			// Same name elsewhere ("Taxis Aeropuerto" in San Luis Potosí and Montevideo, 7 Dec): a different company,
+			// so it gets its own profile instead of being linked to the other one.
+			$other = get_page_by_title( html_entity_decode( $c['name'] ), OBJECT, 'atc_provider' ); // phpcs:ignore
+			if ( $other && ! in_array( (string) $aid, explode( ',', (string) get_post_meta( $other->ID, '_atc_airport', true ) ), true ) ) {
+				$c['name'] .= ' · ' . $air['city'];
+			}
+		}
+		unset( $c );
 		if ( $pick ) {
 			ATC_Companies::setup(
 				array(
