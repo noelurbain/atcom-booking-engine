@@ -46,8 +46,22 @@ final class ATC_Mail {
 				$keep[] = (string) $bk['number'];
 			}
 		}
+		// Provider and affiliate emails go out in the company's language (picked in the portal, else its
+		// country's), only once every text of that email is translated: never half English (7 Dec 2026).
+		$partner = false;
+		if ( '' === $lang && 'team' !== ( $opts['kind'] ?? '' ) && class_exists( 'ATC_I18n' ) && strtolower( $to ) !== strtolower( (string) ATC_Settings::get( 'from_email' ) ) ) {
+			$pid = (int) ( $opts['party_id'] ?? 0 ) ?: ATC_I18n::party_by_email( $to );
+			if ( $pid ) {
+				$lang    = ATC_I18n::party_lang( $pid );
+				$partner = true;
+			}
+		}
 		if ( '' !== $lang && 'en' !== $lang && class_exists( 'ATC_I18n' ) ) {
-			[ $subject, $html ] = ATC_I18n::mail( $subject, $html, $lang, $keep );
+			[ $sub_l, $html_l ] = ATC_I18n::mail( $subject, $html, $lang, $keep );
+			if ( ! $partner || 0 === ATC_I18n::$mail_missing ) {
+				$subject = $sub_l;
+				$html    = $html_l;
+			}
 		}
 		$headers = array( 'Content-Type: text/html; charset=UTF-8', 'From: ' . self::from() );
 		if ( ! empty( $opts['reply_to'] ) && is_email( $opts['reply_to'] ) ) {
@@ -543,7 +557,7 @@ final class ATC_Mail {
 		}
 
 		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', your private transfer is booked. Keep this email: it has everything you need on the day.' )
-			. self::table( array_merge( self::trip_rows( $b ), array( 'cash_hold' === ( $s['payment'] ?? '' ) ? array( 'Pay your driver in cash', self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . ' · card held as a guarantee' . ( $card ? self::nt( $card ) : '' ), true ) : array( 'Total paid', self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . ( $card ? self::nt( $card ) : '' ), true ) ) ) )
+			. self::table( array_merge( self::trip_rows( $b ), array( 'cash_hold' === ( $s['payment'] ?? '' ) ? array( 'Pay your driver in cash', self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . ' · card held as a guarantee' . ( $card ? self::nt( $card ) : '' ), true ) : array( 'Total paid', self::e( ATC_Fx::money( $b, (int) $b['total_cents'] ) ) . ( $card ? self::nt( $card ) : '' ), true ) ) ) )
 			. self::box( '<span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#5A3303">Service code</span><br><span translate="no" style="font-size:28px;font-weight:800;letter-spacing:.08em;font-family:Menlo,Consolas,monospace">' . self::e( $b['service_code'] ) . '</span><br>Show it to your driver when you meet: it confirms your ride.', '#FBA53E', '#FBA53E' )
 			. self::meeting_html( $b )
 			. self::provider_html( $b )
@@ -566,8 +580,8 @@ final class ATC_Mail {
 	private static function booking_on_hold( array $b, string $url, string $card, bool $traveler_only ): void {
 		$s    = $b['snap'];
 		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', thank you, we received your booking. Within 24 hours we confirm the local company that drives you and send you their details and your voucher.' )
-			. self::box( 'Your card is <strong>on hold for ' . self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . '</strong>' . ( $card ? self::nt( $card ) : '' ) . ', <strong>not charged</strong>. We charge it only when your driver is confirmed. If we can’t confirm one, we release the hold and you pay nothing.', '#FFF4E5', '#FBD9A6' )
-			. self::table( array_merge( self::trip_rows( $b ), array( array( 'Price', ATC_Book::money( (int) $b['total_cents'] ) . ' (on hold)' ) ) ) )
+			. self::box( 'Your card is <strong>on hold for ' . self::e( ATC_Fx::money( $b, (int) $b['total_cents'] ) ) . '</strong>' . ( $card ? self::nt( $card ) : '' ) . ', <strong>not charged</strong>. We charge it only when your driver is confirmed. If we can’t confirm one, we release the hold and you pay nothing.', '#FFF4E5', '#FBD9A6' )
+			. self::table( array_merge( self::trip_rows( $b ), array( array( 'Price', ATC_Fx::money( $b, (int) $b['total_cents'] ) . ' (on hold)' ) ) ) )
 			. self::p( 'If you have a question, just reply to this email.' );
 		self::send( $b['email'], 'Booking received: ' . $b['number'] . ' · we’re confirming your driver', self::wrap( 'We’re confirming your driver', $body, 'View your booking', $url, 'Reservation ' . $b['number'] . ' is received. Your card is on hold, not charged.' ), array( 'booking_id' => (int) $b['id'], 'kind' => 'confirmation_hold' ) );
 		if ( $traveler_only ) {
@@ -627,8 +641,8 @@ final class ATC_Mail {
 		$released = 'released' === ( $b['snap']['payment'] ?? '' );
 		$sorry    = $released && 'no_provider' === ( $b['snap']['release_why'] ?? '' );
 		$body = ( $sorry ? self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', we’re sorry: we couldn’t confirm a local driver for your trip at this price, so we cancelled reservation <strong translate="no">' . self::e( $b['number'] ) . '</strong>.' ) : self::p( 'Reservation <strong translate="no">' . self::e( $b['number'] ) . '</strong> is cancelled.' ) )
-			. ( $released ? self::box( '<strong style="color:#1E6B3A">Your card was not charged.</strong> We released the hold of ' . self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . '. Some banks take a few days to remove it from your statement.', '#E8F4EC', '#CFE6D7' ) : '' )
-			. ( $refund_cents ? self::box( '<strong style="color:#1E6B3A">Refund: ' . self::e( ATC_Book::money( $refund_cents ) ) . '</strong> to the card you paid with. Banks usually show it within 5 to 10 days.', '#E8F4EC', '#CFE6D7' ) : '' )
+			. ( $released ? self::box( '<strong style="color:#1E6B3A">Your card was not charged.</strong> We released the hold of ' . self::e( ATC_Fx::money( $b, (int) $b['total_cents'] ) ) . '. Some banks take a few days to remove it from your statement.', '#E8F4EC', '#CFE6D7' ) : '' )
+			. ( $refund_cents ? self::box( '<strong style="color:#1E6B3A">Refund: ' . self::e( ATC_Fx::money( $b, $refund_cents ) ) . '</strong> to the card you paid with. Banks usually show it within 5 to 10 days.', '#E8F4EC', '#CFE6D7' ) : '' )
 			. self::table( self::trip_rows( $b ) )
 			. ( $sorry ? self::p( 'If you still need a ride, reply to this email and we’ll do our best to help.' ) : '' );
 		self::send( $b['email'], ( $sorry ? 'We couldn’t confirm your driver: ' : 'Booking cancelled: ' ) . $b['number'], self::wrap( $sorry ? 'We couldn’t confirm your driver' : 'Your booking is cancelled', $body, 'Book again', home_url( '/' ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'cancelled' ) );
@@ -671,7 +685,7 @@ final class ATC_Mail {
 			return;
 		}
 		$key = ATC_Checkout::key_of( $b );
-		self::send( $b['email'], 'Refund on booking ' . $b['number'], self::wrap( 'We refunded ' . ATC_Book::money( $amount ), self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', we refunded <strong>' . self::e( ATC_Book::money( $amount ) ) . '</strong> to the card you paid with. Banks usually show it within 5 to 10 days. Your booking stays as it is.' ), 'View your booking', ATC_Checkout::reservation_url( $b['number'], $key ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'refund' ) );
+		self::send( $b['email'], 'Refund on booking ' . $b['number'], self::wrap( 'We refunded ' . ATC_Fx::money( $b, $amount ), self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', we refunded <strong>' . self::e( ATC_Fx::money( $b, $amount ) ) . '</strong> to the card you paid with. Banks usually show it within 5 to 10 days. Your booking stays as it is.' ), 'View your booking', ATC_Checkout::reservation_url( $b['number'], $key ) ), array( 'booking_id' => (int) $b['id'], 'kind' => 'refund' ) );
 	}
 
 	/** Tickets: our team is told about a new ticket or a reply from the traveler or provider. */
@@ -713,10 +727,10 @@ final class ATC_Mail {
 	/** Booked for a client by an affiliate or our team: the client pays from this link. */
 	public static function payment_link( array $b, string $url ): void {
 		$body = self::p( 'Hi ' . self::nt( $b['first_name'] ) . ', your airport transfer is ready to confirm. Check the details and pay securely by card to book it.' )
-			. self::box( '<strong>Total: ' . self::e( ATC_Book::money( (int) $b['total_cents'] ) ) . '</strong><br>Free cancellation up to ' . (int) ATC_Settings::get( 'free_cancel_hours' ) . ' h before pickup.' )
+			. self::box( '<strong>Total: ' . self::e( ATC_Fx::money( $b, (int) $b['total_cents'] ) ) . '</strong><br>Free cancellation up to ' . (int) ATC_Settings::get( 'free_cancel_hours' ) . ' h before pickup.' )
 			. self::table( self::trip_rows( $b, false ) )
 			. self::p( 'The price is held for you; if it changed in the meantime, the payment page shows the current one before you pay.' );
-		self::send( $b['email'], 'Confirm your airport transfer: ' . ATC_Book::money( (int) $b['total_cents'] ), self::wrap( 'Your airport transfer is ready to book', $body, 'Check and pay', $url ), array( 'booking_id' => (int) $b['id'], 'kind' => 'payment_link' ) );
+		self::send( $b['email'], 'Confirm your airport transfer: ' . ATC_Fx::money( $b, (int) $b['total_cents'] ), self::wrap( 'Your airport transfer is ready to book', $body, 'Check and pay', $url ), array( 'booking_id' => (int) $b['id'], 'kind' => 'payment_link' ) );
 	}
 
 	/** Our team asked the traveler to pay more (an upgrade, an extra stop). */

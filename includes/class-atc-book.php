@@ -934,7 +934,7 @@ final class ATC_Book {
 				$b = $again;
 			}
 		}
-		$pi = $err ? null : ATC_Checkout::payment_intent( $b );
+		$pi = $err ? null : ATC_Checkout::payment_intent( $b, ATC_Fx::current() );
 		if ( is_wp_error( $pi ) ) {
 			$err = $pi->get_error_message();
 			$pi  = null;
@@ -1006,11 +1006,11 @@ final class ATC_Book {
 							<fieldset class="ab-cashpick" data-ab-cash data-api="<?php echo esc_url( rest_url( 'atc/v1/checkout/cash' ) ); ?>" data-number="<?php echo esc_attr( $b['number'] ); ?>" data-key="<?php echo esc_attr( $key ); ?>" style="border:0;padding:0;margin:0 0 12px;display:grid;gap:8px">
 								<legend class="ab-k" style="margin-bottom:6px">How do you want to pay?</legend>
 								<label class="ab-check"><input type="radio" name="ab_paywith" value="card" <?php checked( ! $cash ); ?>> <span><strong>Card now</strong> · <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></span></label>
-								<label class="ab-check"><input type="radio" name="ab_paywith" value="cash" <?php checked( $cash ); ?>> <span><strong>Cash to your driver</strong> · <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?> in US dollars. Your card is only held as a guarantee, not charged; the hold is released after your ride.</span></label>
+								<label class="ab-check"><input type="radio" name="ab_paywith" value="cash" <?php checked( $cash ); ?>> <span><strong>Cash to your driver</strong> · <span data-no-fx><?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></span> in US dollars. Your card is only held as a guarantee, not charged; the hold is released after your ride.</span></label>
 							</fieldset>
 							<script>(function () { var f = document.querySelector('[data-ab-cash]'); if (!f) return; f.addEventListener('change', function (e) { var cash = e.target.value === 'cash'; f.style.opacity = '.5'; fetch(f.getAttribute('data-api'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: f.getAttribute('data-number'), key: f.getAttribute('data-key'), cash: cash ? 1 : 0 }) }).then(function () { location.reload(); }).catch(function () { location.reload(); }); }); })();</script>
 						<?php endif; ?>
-						<p class="ab-muted"><?php if ( $cash ) : ?>Your card is held, not charged. You pay the driver <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?> in cash; we release the hold after your ride. If you don’t show up, the card can be charged.<?php else : ?>Charged in USD now. Free cancellation up to <?php echo (int) ATC_Settings::get( 'free_cancel_hours' ); ?> h before pickup, refunded to the same card.<?php endif; ?></p>
+						<p class="ab-muted"><?php if ( $cash ) : ?>Your card is held, not charged. You pay the driver <span data-no-fx><?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></span> in cash; we release the hold after your ride. If you don’t show up, the card can be charged.<?php else : ?>Charged in <?php echo esc_html( ATC_Fx::NAMES[ ATC_Fx::current() ] ?? 'US dollars' ); ?> now. Free cancellation up to <?php echo (int) ATC_Settings::get( 'free_cancel_hours' ); ?> h before pickup, refunded to the same card.<?php endif; ?></p>
 						<div class="ab-stripe" data-ab-element><p class="ab-muted">Loading the secure payment form…</p></div>
 						<p class="ab-secure"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg> Payments are processed by Stripe. Your card details never touch our servers.</p>
 					</section>
@@ -1131,7 +1131,7 @@ final class ATC_Book {
 							</div>
 						</div>
 						<p>Reservation <strong><?php echo esc_html( $b['number'] ); ?></strong> is received. Within 24 hours we confirm the local company that drives you and email <strong><?php echo esc_html( $b['email'] ); ?></strong> their details and your voucher.</p>
-						<p>Your card is <strong>on hold for <?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?>, not charged</strong>. We charge it only when your driver is confirmed. If we can’t confirm one, we release the hold and you pay nothing.</p>
+						<p>Your card is <strong>on hold for <span data-no-fx><?php echo esc_html( ATC_Fx::money( $b, (int) $b['total_cents'] ) ); ?></span>, not charged</strong>. We charge it only when your driver is confirmed. If we can’t confirm one, we release the hold and you pay nothing.</p>
 					</div>
 				<?php else : ?>
 					<div class="ab-band">
@@ -1157,7 +1157,7 @@ final class ATC_Book {
 							<div class="ab-fact is-key"><small class="ab-k"><?php echo $arr ? 'Return pickup' : 'Pickup'; ?></small><strong><?php echo esc_html( self::local( $ret['pickup_at'], $tz, 'D j M' ) ); ?></strong><span><?php echo esc_html( self::local( $ret['pickup_at'], $tz, 'H:i' ) ); ?> · at your hotel</span></div>
 						<?php endif; ?>
 						<div class="ab-fact"><small class="ab-k">Vehicle</small><strong><?php echo esc_html( (string) ( $snap['vehicle'] ?? '' ) ); ?></strong><span>Private · <?php echo (int) $b['adults'] + (int) $b['children']; ?> passengers</span></div>
-						<div class="ab-fact"><small class="ab-k">Total paid</small><strong><?php echo esc_html( self::money( (int) $b['total_cents'] ) ); ?></strong><span><?php echo ! empty( $snap['card']['last4'] ) ? esc_html( ucfirst( (string) $snap['card']['brand'] ) . ' •••• ' . $snap['card']['last4'] ) : 'Paid'; ?></span></div>
+						<div class="ab-fact"><small class="ab-k">Total paid</small><strong><span data-no-fx><?php echo esc_html( ATC_Fx::money( $b, (int) $b['total_cents'] ) ); ?></span></strong><span><?php echo ! empty( $snap['card']['last4'] ) ? esc_html( ucfirst( (string) $snap['card']['brand'] ) . ' •••• ' . $snap['card']['last4'] ) : 'Paid'; ?></span></div>
 					</div>
 
 					<?php
@@ -1268,7 +1268,7 @@ final class ATC_Book {
 		if ( ! empty( $_GET['rebook_back'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			$r = (array) ( $b['snap']['rebook'] ?? array() );
 			if ( 'done' === ( $r['status'] ?? '' ) ) {
-				$out .= '<div class="ab-alert is-ok" role="status">Thank you, your trip is changed and we received ' . esc_html( self::money( (int) $r['diff'] ) ) . '. We emailed you the details and told your provider.</div>';
+				$out .= '<div class="ab-alert is-ok" role="status">Thank you, your trip is changed and we received ' . '<span data-no-fx>' . esc_html( self::money( (int) $r['diff'] ) ) . '</span>' . '. We emailed you the details and told your provider.</div>';
 			} elseif ( 'open' === ( $r['status'] ?? '' ) || 'paid' === ( $r['status'] ?? '' ) ) {
 				$out .= '<div class="ab-alert is-info" role="status">We are confirming your payment. Refresh this page in a minute.</div>';
 			}
@@ -1282,7 +1282,7 @@ final class ATC_Book {
 				$c = $x['id'] === sanitize_key( wp_unslash( $_GET['extra_back'] ) ) ? $x : $c; // phpcs:ignore WordPress.Security.NonceVerification
 			}
 			if ( $c && 'paid' === $c['status'] ) {
-				$out .= '<div class="ab-alert is-ok" role="status">Thank you, we received ' . esc_html( self::money( (int) $c['amount'] ) ) . ' for ' . esc_html( $c['reason'] ) . '. Stripe emails you the receipt.</div>';
+				$out .= '<div class="ab-alert is-ok" role="status">Thank you, we received ' . '<span data-no-fx>' . esc_html( self::money( (int) $c['amount'] ) ) . '</span>' . ' for ' . esc_html( $c['reason'] ) . '. Stripe emails you the receipt.</div>';
 			} elseif ( $c && 'open' === $c['status'] ) {
 				$out .= '<div class="ab-alert is-info" role="status">We are confirming your payment. Refresh this page in a minute.</div>';
 			}
@@ -1295,7 +1295,7 @@ final class ATC_Book {
 				continue;
 			}
 			$url  = add_query_arg( array( 'pay_extra' => $c['id'] ), ATC_Checkout::reservation_url( $b['number'], $key ) );
-			$out .= '<div class="ab-alert is-warn ab-due" role="status"><div><strong>Amount to pay: ' . esc_html( self::money( (int) $c['amount'] ) ) . '</strong><br>' . esc_html( $c['reason'] ) . '</div><a class="ab-btn is-accent" href="' . esc_url( $url ) . '">Pay ' . esc_html( self::money( (int) $c['amount'] ) ) . '</a></div>';
+			$out .= '<div class="ab-alert is-warn ab-due" role="status"><div><strong>Amount to pay: ' . '<span data-no-fx>' . esc_html( self::money( (int) $c['amount'] ) ) . '</span>' . '</strong><br>' . esc_html( $c['reason'] ) . '</div><a class="ab-btn is-accent" href="' . esc_url( $url ) . '">Pay ' . '<span data-no-fx>' . esc_html( self::money( (int) $c['amount'] ) ) . '</span>' . '</a></div>';
 		}
 		return $out;
 	}
@@ -1406,7 +1406,7 @@ final class ATC_Book {
 				<?php endif; ?>
 				<?php if ( $cancel ) : ?>
 				<div class="ab-cancelbox" id="ab-cancel" hidden data-ab-cancel>
-					<p><strong>Cancel and get <?php echo esc_html( self::money( $left ) ); ?> back on your card?</strong><br><span class="ab-muted">This can’t be undone. Banks usually show the refund within 5 to 10 days.</span></p>
+					<p><strong>Cancel and get <span data-no-fx><?php echo esc_html( ATC_Fx::money( $b, $left ) ); ?></span> back on your card?</strong><br><span class="ab-muted">This can’t be undone. Banks usually show the refund within 5 to 10 days.</span></p>
 					<div class="ab-alert" role="alert" hidden data-ab-error></div>
 					<div class="ab-actions"><button type="button" class="ab-btn is-danger" data-ab-cancelgo>Yes, cancel my booking</button><button type="button" class="ab-btn is-line" data-ab-open="cancel">Keep my booking</button></div>
 				</div>

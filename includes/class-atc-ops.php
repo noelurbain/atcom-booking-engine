@@ -283,14 +283,14 @@ final class ATC_Ops {
 					break;
 				}
 				$part = min( $need, $room );
-				$r    = ATC_Checkout::stripe( 'POST', 'refunds', array( 'payment_intent' => $pi, 'amount' => $part, 'reason' => 'requested_by_customer', 'metadata' => array( 'booking' => $b['number'], 'by' => (string) get_current_user_id() ) ) );
+				$r    = ATC_Fx::refund( $b, (string) $pi, $part, array( 'booking' => $b['number'], 'by' => (string) get_current_user_id() ) ); // in the currency paid
 				if ( is_wp_error( $r ) ) {
 					if ( ! $sent ) {
 						return new WP_Error( 'atc_refund', 'Stripe refused the refund: ' . $r->get_error_message(), array( 'status' => 502 ) );
 					}
 					break;
 				}
-				$got                             = (int) $r['amount'];
+				$got                             = (int) $r['usd'];
 				$b['snap']['pi_refunded'][ $pi ] = (int) ( $b['snap']['pi_refunded'][ $pi ] ?? 0 ) + $got;
 				$b['snap']['refunded']           = (int) ( $b['snap']['refunded'] ?? 0 ) + $got;
 				ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );

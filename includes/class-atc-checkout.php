@@ -232,6 +232,13 @@ final class ATC_Checkout {
 
 	private static function save_snapshot( int $id, array $snap ): void {
 		global $wpdb;
+		// The currency a booking was charged in (ATC_Fx) is never lost by a save from an older copy of the booking.
+		if ( ! isset( $snap['fx'] ) ) {
+			$old = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT snapshot FROM ' . self::t( 'bookings' ) . ' WHERE id = %d', $id ) ), true ); // phpcs:ignore
+			if ( is_array( $old ) && isset( $old['fx'] ) ) {
+				$snap['fx'] = $old['fx'];
+			}
+		}
 		$wpdb->update( self::t( 'bookings' ), array( 'snapshot' => wp_json_encode( $snap ), 'updated_at' => self::now() ), array( 'id' => $id ) );
 	}
 
@@ -737,12 +744,15 @@ final class ATC_Checkout {
 	 *
 	 * @return array|WP_Error Stripe PaymentIntent.
 	 */
-	public static function payment_intent( array $b ) {
+	public static function payment_intent( array $b, ?string $cur = null ) {
 		global $wpdb;
-		$amount = (int) $b['total_cents'];
+		// The traveler's currency (EUR, GBP, CAD…): converted here, everything else stays in USD (ATC_Fx).
+		$fx     = ATC_Fx::lock( $b, $cur );
+		$b['snap']['fx'] = $fx;
+		$amount = (int) $fx['minor'];
 		$body   = array(
 			'amount'      => $amount,
-			'currency'    => 'usd',
+			'currency'    => strtolower( $fx['cur'] ),
 			'description' => 'Airport transfer ' . $b['number'] . ' · ' . ( $b['snap']['vehicle'] ?? '' ),
 			'receipt_email' => $b['email'],
 			'metadata'    => array( 'booking' => $b['number'], 'booking_id' => (int) $b['id'], 'site' => (string) ( $b['snap']['site'] ?? '' ) ),
@@ -750,8 +760,8 @@ final class ATC_Checkout {
 		if ( ! empty( $b['stripe_payment_intent'] ) ) {
 			$pi = self::stripe( 'GET', 'payment_intents/' . rawurlencode( $b['stripe_payment_intent'] ) );
 			if ( ! is_wp_error( $pi ) && in_array( $pi['status'], array( 'requires_payment_method', 'requires_confirmation', 'requires_action' ), true ) ) {
-				if ( (int) $pi['amount'] !== $amount ) {
-					$pi = self::stripe( 'POST', 'payment_intents/' . rawurlencode( $pi['id'] ), array( 'amount' => $amount ) );
+				if ( (int) $pi['amount'] !== $amount || strtolower( (string) $pi['currency'] ) !== $body['currency'] ) {
+					$pi = self::stripe( 'POST', 'payment_intents/' . rawurlencode( $pi['id'] ), array( 'amount' => $amount, 'currency' => $body['currency'] ) );
 				}
 				return $pi;
 			}
@@ -785,12 +795,12 @@ final class ATC_Checkout {
 		if ( is_wp_error( $pi ) ) {
 			return 'held';
 		}
-		if ( 'succeeded' === $pi['status'] && (int) $pi['amount_received'] >= (int) $b['total_cents'] ) {
+		if ( 'succeeded' === $pi['status'] && (int) $pi['amount_received'] >= ATC_Fx::charge_total( $b ) ) {
 			self::mark_paid( $b, $pi );
 			return 'confirmed';
 		}
 		// The card is held (estimated price): the booking stands, the charge comes later.
-		if ( 'requires_capture' === $pi['status'] && (int) ( $pi['amount_capturable'] ?? 0 ) >= (int) $b['total_cents'] ) {
+		if ( 'requires_capture' === $pi['status'] && (int) ( $pi['amount_capturable'] ?? 0 ) >= ATC_Fx::charge_total( $b ) ) {
 			self::mark_paid( $b, $pi );
 			return 'confirmed';
 		}
@@ -919,7 +929,7 @@ final class ATC_Checkout {
 			case 'charge.refunded':
 				$b = self::find( '', 0, (string) ( $obj['payment_intent'] ?? '' ) );
 				if ( $b ) {
-					ATC_Analytics::refunded( $b, (string) $obj['payment_intent'], (int) ( $obj['amount_refunded'] ?? 0 ) );
+					ATC_Analytics::refunded( $b, (string) $obj['payment_intent'], ATC_Fx::to_usd( $b, (string) $obj['payment_intent'], (int) ( $obj['amount_refunded'] ?? 0 ) ) );
 					$b = self::find( '', (int) $b['id'] );
 				}
 				if ( $b && 'confirmed' === $b['status'] && ! empty( $obj['refunded'] ) ) {

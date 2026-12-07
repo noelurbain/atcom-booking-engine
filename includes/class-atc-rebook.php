@@ -473,11 +473,11 @@ final class ATC_Rebook {
 			if ( $need <= 0 ) {
 				break;
 			}
-			$r = ATC_Checkout::stripe( 'POST', 'refunds', array( 'payment_intent' => $pi, 'amount' => min( $need, $room ), 'reason' => 'requested_by_customer', 'metadata' => array( 'booking' => $b['number'], 'kind' => 'rebook' ) ) );
+			$r = ATC_Fx::refund( $b, (string) $pi, min( $need, $room ), array( 'booking' => $b['number'], 'kind' => 'rebook' ) ); // in the currency paid
 			if ( is_wp_error( $r ) ) {
 				break;
 			}
-			$got                             = (int) $r['amount'];
+			$got                             = (int) $r['usd'];
 			$b['snap']['pi_refunded'][ $pi ] = (int) ( $b['snap']['pi_refunded'][ $pi ] ?? 0 ) + $got;
 			$b['snap']['refunded']           = (int) ( $b['snap']['refunded'] ?? 0 ) + $got;
 			$need -= $got;

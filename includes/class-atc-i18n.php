@@ -601,6 +601,38 @@ final class ATC_I18n {
 		return null;
 	}
 
+	/**
+	 * Point a link to our site at the same page in language $l, when that page exists there. Full links and
+	 * links written as /path/ inside page text (7 Dec: the new route sections linked
+	 * /cancun-airport-to-puerto-morelos/ and stayed English on /es/ pages). Used for pages and emails.
+	 */
+	public static function local_href( string $tag, string $l ): string {
+		if ( ! preg_match( '/^<a\b/i', $tag ) || ! isset( self::LANGS[ $l ] ) ) {
+			return $tag;
+		}
+		$home = untrailingslashit( get_option( 'home' ) );
+		return (string) preg_replace_callback(
+			'/\bhref=(["\'])(' . preg_quote( $home, '/' ) . '[^"\']*|\/(?!\/)[^"\']*)\1/i',
+			static function ( $m ) use ( $l, $home ) {
+				$url  = html_entity_decode( $m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				$path = '/' === $url[0] ? $url : (string) substr( $url, strlen( $home ) );
+				if ( '' === $path || preg_match( '#^/(' . implode( '|', array_keys( self::LANGS ) ) . ')(/|$)#', $path ) || 0 === strpos( $path, '/wp-' ) ) {
+					return $m[0]; // home, already in a language, or not a page
+				}
+				$url = $home . $path;
+				$loc = self::url_in( $url, $l );
+				if ( null === $loc ) {
+					return $m[0];
+				}
+				$q    = (string) wp_parse_url( $url, PHP_URL_QUERY );
+				$f    = (string) wp_parse_url( $url, PHP_URL_FRAGMENT );
+				$loc .= ( '' !== $q ? '?' . $q : '' ) . ( '' !== $f ? '#' . $f : '' );
+				return 'href=' . $m[1] . esc_url( $loc ) . $m[1];
+			},
+			$tag
+		);
+	}
+
 	/** Translate a whole HTML page: text between tags, and the attributes people read. */
 	public static function translate_html( string $html ): string {
 		if ( '' === self::$lang || false === stripos( $html, '<html' ) ) {
@@ -638,7 +670,7 @@ final class ATC_I18n {
 					$out .= $p;
 					continue;
 				}
-				$out .= self::tag( $p );
+				$out .= self::tag( self::local_href( $p, self::$lang ) );
 				continue;
 			}
 			if ( '' === trim( $p ) ) {
@@ -712,31 +744,7 @@ final class ATC_I18n {
 				} elseif ( $skip && preg_match( '/^<\/(span|td|div|strong|b|a)\b/i', $p ) ) {
 					$skip--;
 				}
-				if ( preg_match( '/^<a\b/i', $p ) ) {
-					$p = preg_replace_callback(
-						// Full links to our site, and links written as /path/ inside page text (7 Dec: the new route
-						// sections linked /cancun-airport-to-puerto-morelos/ and stayed English on /es/ pages).
-						'/\bhref=(["\'])(' . preg_quote( $home, '/' ) . '[^"\']*|\/(?!\/)[^"\']*)\1/i',
-						static function ( $m ) use ( $l, $home ) {
-							$url = html_entity_decode( $m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-							if ( '/' === $url[0] ) {
-								if ( preg_match( '#^/(' . implode( '|', array_keys( self::LANGS ) ) . ')/#', $url ) || 0 === strpos( $url, '/wp-' ) ) {
-									return $m[0]; // already in a language, or not a page
-								}
-								$url = $home . $url;
-							}
-							$loc = self::url_in( $url, $l );
-							if ( null === $loc ) {
-								return $m[0];
-							}
-							$q = (string) wp_parse_url( $url, PHP_URL_QUERY );
-							$f = (string) wp_parse_url( $url, PHP_URL_FRAGMENT );
-							$loc .= ( '' !== $q ? '?' . $q : '' ) . ( '' !== $f ? '#' . $f : '' );
-							return 'href=' . $m[1] . esc_url( $loc ) . $m[1];
-						},
-						$p
-					);
-				}
+				$p = self::local_href( $p, $l );
 				$out .= ( '<!--' === substr( $p, 0, 4 ) || preg_match( '/^<style\b/i', $p ) ) ? $p : self::tag( $p );
 				continue;
 			}
@@ -766,6 +774,8 @@ final class ATC_I18n {
 			}
 		}
 		$out = preg_replace( '/<html lang="en"/i', '<html lang="' . $l . '"', $out, 1 );
+		// Sentences still in English (not names, addresses or codes, which stay as they are anyway).
+		self::$mail_missing = count( array_filter( array_keys( self::$missing ), static fn( $x ) => ! self::looks_like_place( (string) $x ) && str_word_count( (string) $x ) >= 3 && (bool) preg_match( '/(^|\s)\p{Ll}{3,}/u', (string) $x ) ) );
 		if ( self::$missing ) {
 			self::add_missing( array_keys( self::$missing ), $l, 'mail', 'mail' );
 		}
@@ -880,18 +890,33 @@ final class ATC_I18n {
 		global $wpdb;
 		$t = self::t( 'i18n' );
 		$n = 0;
-		// Separate caps: texts the browser saw on search and checkout ('ui') can never block page texts again.
-		// Until 7 Dec one cap of 30,000 for both filled up with hotel addresses and froze page translation from 3 Dec.
-		$ui = 0 !== strpos( $scope, 'post:' );
-		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t} WHERE status = 'missing' AND scope " . ( $ui ? '=' : '<>' ) . " 'ui'" ) > ( $ui ? 5000 : 30000 ) ) { // phpcs:ignore
+		// Separate caps per kind: texts the browser saw on search and checkout ('ui') or in the partner portals
+		// ('portal') can never block page texts again. Until 7 Dec one cap of 30,000 for all filled up with hotel
+		// addresses and froze page translation from 3 Dec.
+		$iface = in_array( $scope, array( 'ui', 'portal' ), true );
+		$kind  = 0 === strpos( $scope, 'post:' ) ? "LIKE 'post:%'" : "= '" . esc_sql( $scope ) . "'";
+		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t} WHERE status = 'missing' AND scope {$kind}" ) > ( $iface ? 5000 : 30000 ) ) { // phpcs:ignore
 			return 0;
 		}
+		$promoted = 0;
 		foreach ( array_slice( $srcs, 0, 800 ) as $s ) {
 			$s = mb_substr( (string) $s, 0, 2000 );
-			if ( '' === $s || ( $ui && self::looks_like_place( $s ) ) ) {
+			if ( '' === $s || ( ( $iface || 'mail' === $scope ) && self::looks_like_place( $s ) ) ) {
 				continue;
 			}
-			$n += (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$t} (lang, hash, src, dst, scope, url, status, updated_at) VALUES (%s, %s, %s, NULL, %s, %s, 'missing', %s)", $l, sha1( $s ), $s, $scope, mb_substr( $url, 0, 255 ), current_time( 'mysql', true ) ) ); // phpcs:ignore
+			$add = (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$t} (lang, hash, src, dst, scope, url, status, updated_at) VALUES (%s, %s, %s, NULL, %s, %s, 'missing', %s)", $l, sha1( $s ), $s, $scope, mb_substr( $url, 0, 255 ), current_time( 'mysql', true ) ) ); // phpcs:ignore
+			$n  += $add;
+			if ( ! $add && $iface ) {
+				// Already translated for a page or an email: make it part of the interface the browser loads.
+				// ('ui' is loaded by the portals too, so a 'ui' text stays 'ui'.)
+				$promoted += (int) $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET scope = %s WHERE lang = %s AND hash = %s AND status = 'done' AND scope NOT IN ('ui', %s)", $scope, $l, sha1( $s ), $scope ) ); // phpcs:ignore
+				if ( 'ui' === $scope ) {
+					$promoted += (int) $wpdb->query( $wpdb->prepare( "UPDATE {$t} SET scope = 'ui' WHERE lang = %s AND hash = %s AND status = 'done' AND scope = 'portal'", $l, sha1( $s ) ) ); // phpcs:ignore
+				}
+			}
+		}
+		if ( $promoted ) {
+			update_option( 'atc_i18n_ver', (int) get_option( 'atc_i18n_ver', 1 ) + 1, true );
 		}
 		return $n;
 	}
@@ -901,7 +926,7 @@ final class ATC_I18n {
 	 * never translated, so never queued.
 	 */
 	public static function looks_like_place( string $s ): bool {
-		return 0 === strpos( $s, '→' ) || substr_count( $s, ',' ) >= 2 || (bool) preg_match( '/\p{Han}|\p{Thai}|\p{Arabic}|\p{Myanmar}|\p{Hangul}|\p{Cyrillic}/u', $s );
+		return 0 === strpos( $s, '→' ) || substr_count( $s, ',' ) >= 2 || (bool) preg_match( '/[€£]|CA\$/u', $s ) || (bool) preg_match( '/\p{Han}|\p{Thai}|\p{Arabic}|\p{Myanmar}|\p{Hangul}|\p{Cyrillic}/u', $s );
 	}
 
 	/** One-off (0.92.3): drop the queued search/checkout addresses that filled the list on 3 Dec. */
@@ -914,6 +939,97 @@ final class ATC_I18n {
 		$n = (int) $wpdb->query( "DELETE FROM {$t} WHERE status = 'missing' AND scope = 'ui' AND (url LIKE '%/search/%' OR url LIKE '%/checkout/%' OR url LIKE '%/search?%')" ); // phpcs:ignore
 		update_option( 'atc_i18n_ui_purged', time(), false );
 		return $n;
+	}
+
+	/* ---------- Partner portals and partner emails (7 Dec 2026) ---------- */
+
+	/** How many texts of the last translated email had no translation yet. */
+	public static int $mail_missing = 0;
+
+	const PARTY_LANG = 'atc_party_lang'; // party id => es|de|fr|pt|en, chosen in the portal
+
+	/** The language a country's companies most likely read, or '' for English. */
+	public static function country_lang( string $cc ): string {
+		$cc = strtoupper( $cc );
+		if ( in_array( $cc, array( 'MX', 'ES', 'AR', 'CO', 'CL', 'PE', 'CR', 'DO', 'GT', 'PA', 'EC', 'UY', 'PY', 'BO', 'VE', 'HN', 'SV', 'NI', 'CU', 'PR' ), true ) ) {
+			return 'es';
+		}
+		if ( in_array( $cc, array( 'BR', 'PT', 'AO', 'MZ', 'CV' ), true ) ) {
+			return 'pt';
+		}
+		if ( in_array( $cc, array( 'FR', 'MC', 'SN', 'CI', 'MA', 'TN', 'DZ', 'HT', 'GP', 'MQ', 'RE', 'PF', 'NC' ), true ) ) {
+			return 'fr';
+		}
+		if ( in_array( $cc, array( 'DE', 'AT', 'LI' ), true ) ) {
+			return 'de';
+		}
+		return '';
+	}
+
+	/** A partner's language: what they picked in the portal, else their country's, else English (''). */
+	public static function party_lang( int $party_id ): string {
+		if ( $party_id <= 0 ) {
+			return '';
+		}
+		$map = (array) get_option( self::PARTY_LANG, array() );
+		if ( isset( $map[ $party_id ] ) ) {
+			return 'en' === $map[ $party_id ] ? '' : (string) $map[ $party_id ];
+		}
+		$p = class_exists( 'ATC_Catalog' ) ? ATC_Catalog::party( $party_id ) : null;
+		return $p ? self::country_lang( (string) ( $p['country'] ?? '' ) ) : '';
+	}
+
+	public static function set_party_lang( int $party_id, string $l ): void {
+		if ( $party_id <= 0 || ( 'en' !== $l && ! isset( self::LANGS[ $l ] ) ) ) {
+			return;
+		}
+		$map              = (array) get_option( self::PARTY_LANG, array() );
+		$map[ $party_id ] = $l;
+		update_option( self::PARTY_LANG, $map, false );
+	}
+
+	/** The partner (provider or affiliate) an email address belongs to, or 0. */
+	public static function party_by_email( string $email ): int {
+		global $wpdb;
+		$email = strtolower( trim( $email ) );
+		if ( '' === $email ) {
+			return 0;
+		}
+		$id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'parties' ) . ' WHERE LOWER(email) = %s OR LOWER(booking_email) = %s ORDER BY id LIMIT 1', $email, $email ) ); // phpcs:ignore
+		if ( ! $id ) {
+			$u = get_user_by( 'email', $email );
+			if ( $u ) {
+				$id = (int) ( class_exists( 'ATC_Partner' ) ? ATC_Partner::party_id_for_user( (int) $u->ID ) : 0 );
+				if ( ! $id && class_exists( 'ATC_Affiliates' ) ) {
+					$id = (int) ATC_Affiliates::party_id_for_user( (int) $u->ID );
+				}
+			}
+		}
+		return $id;
+	}
+
+	/** Interface texts for the portals: the traveler interface ('ui') plus the portals' own ('portal'). */
+	public static function portal_memory( string $l ): array {
+		$key = self::CACHE . $l . '_portal_' . (int) get_option( 'atc_i18n_ver', 1 );
+		$m   = wp_cache_get( $key, 'atc' );
+		if ( ! is_array( $m ) ) {
+			global $wpdb;
+			$m = array();
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT src, dst FROM ' . self::t( 'i18n' ) . " WHERE lang = %s AND status = 'done' AND scope IN ('ui','portal')", $l ), ARRAY_A ) as $r ) { // phpcs:ignore
+				$m[ $r['src'] ] = $r['dst'];
+			}
+			wp_cache_set( $key, $m, 'atc', DAY_IN_SECONDS );
+		}
+		return $m;
+	}
+
+	/** Script tags that translate a portal page in the browser (same engine as search and checkout). */
+	public static function portal_scripts( string $l ): string {
+		if ( ! isset( self::LANGS[ $l ] ) ) {
+			return '';
+		}
+		$cfg = array( 'lang' => $l, 'mem' => self::portal_memory( $l ), 'rules' => self::js_rules( $l ), 'seen' => rest_url( 'atc/v1/i18n/seen' ), 'scope' => 'portal' );
+		return '<script>window.ATC_I18N=' . str_replace( '</', '<\/', (string) wp_json_encode( $cfg ) ) . ';</script><script src="' . esc_url( ATC_URL . 'assets/i18n.js?v=' . rawurlencode( ATC_VERSION ) ) . '"></script>';
 	}
 
 	/* ---------- REST ---------- */
@@ -939,7 +1055,9 @@ final class ATC_I18n {
 							$list[] = self::shape( $s )[0];
 						}
 					}
-					return array( 'ok' => true, 'added' => self::add_missing( $list, $l, 'ui', mb_substr( (string) ( $b['url'] ?? '' ), 0, 255 ) ) );
+					// The partner portals report their own texts (signed-in partners only).
+					$scope = 'portal' === ( $b['scope'] ?? '' ) && is_user_logged_in() ? 'portal' : 'ui';
+					return array( 'ok' => true, 'added' => self::add_missing( $list, $l, $scope, mb_substr( (string) ( $b['url'] ?? '' ), 0, 255 ) ) );
 				},
 			)
 		);

@@ -118,7 +118,7 @@ final class ATC_Coupons {
 	private static function sync_stripe( int $booking_id ): void {
 		$b = ATC_Checkout::find( '', $booking_id );
 		if ( $b && ! empty( $b['stripe_payment_intent'] ) ) {
-			ATC_Checkout::payment_intent( $b );
+			ATC_Checkout::payment_intent( $b, ATC_Fx::current() );
 		}
 	}
 

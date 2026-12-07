@@ -112,6 +112,7 @@ final class ATC_I18n_Auto {
 
 	public static function tick(): void {
 		ATC_I18n::purge_ui_places(); // once (0.92.3)
+		self::seed_portal(); // once per plugin version: new portal texts get queued
 		$o = self::opts();
 		if ( empty( $o['on'] ) ) {
 			return;
@@ -287,6 +288,18 @@ final class ATC_I18n_Auto {
 					$done[] = 'leftovers: ' . self::translate_many( array_slice( $lc, 0, 12 ) ) . ' texts';
 				}
 			}
+			// Time left: interface texts (search and checkout, the partner portals, emails), 7 Dec 2026.
+			if ( time() - $t0 < $secs - 25 ) {
+				$ic = array();
+				foreach ( $langs as $l ) {
+					foreach ( self::chunks( self::interface_missing( $l, 140 ) ) as $chunk ) {
+						$ic[] = array( 'l' => $l, 'keys' => $chunk, 'title' => 'Interface of a booking website for airport transfers, its partner portal for transport companies and affiliates, and its emails', 'model' => (string) $o['model_bulk'] );
+					}
+				}
+				if ( $ic ) {
+					$done[] = 'interface: ' . self::translate_many( array_slice( $ic, 0, 12 ) ) . ' texts';
+				}
+			}
 			$o             = self::opts();
 			$o['last_run'] = current_time( 'mysql' );
 			self::put( $o );
@@ -294,6 +307,12 @@ final class ATC_I18n_Auto {
 			delete_transient( 'atc_i18n_auto_lock' );
 		}
 		return array( 'done' => $done, 'secs' => time() - $t0, 'status' => self::status() );
+	}
+
+	/** Interface texts still missing: search and checkout ('ui'), the partner portals ('portal'), emails ('mail'). */
+	private static function interface_missing( string $l, int $limit ): array {
+		global $wpdb;
+		return (array) $wpdb->get_col( $wpdb->prepare( 'SELECT src FROM ' . ATC_Schema::table( 'i18n' ) . " WHERE lang = %s AND status = 'missing' AND scope IN ('portal','mail','ui') AND CHAR_LENGTH(src) <= 1500 ORDER BY FIELD(scope,'portal','mail','ui'), id LIMIT %d", $l, $limit ) ); // phpcs:ignore
 	}
 
 	/** Texts still missing on pages already switched on in this language. */
@@ -964,8 +983,60 @@ final class ATC_I18n_Auto {
 		);
 	}
 
+	/**
+	 * The partner portals' texts, read from their scripts, so the translator has them before any partner opens a
+	 * page (texts built from pieces at run time are reported by the browser later). Queued once per version.
+	 */
+	public static function portal_texts(): array {
+		$out = array();
+		foreach ( array( 'portal.js', 'affiliate.js', 'meeting.js', 'prices.js' ) as $f ) {
+			$src = (string) @file_get_contents( ATC_DIR . 'assets/' . $f ); // phpcs:ignore
+			if ( ! preg_match_all( "/'((?:[^'\\\\\n]|\\\\.)*)'|\"((?:[^\"\\\\\n]|\\\\.)*)\"|`((?:[^`\\\\]|\\\\.)*)`/s", $src, $m, PREG_SET_ORDER ) ) {
+				continue;
+			}
+			foreach ( $m as $x ) {
+				$v = ( $x[1] ?? '' ) !== '' ? $x[1] : ( ( ( $x[2] ?? '' ) !== '' ) ? $x[2] : ( $x[3] ?? '' ) );
+				$v = preg_replace( '/\$\{[^}]*\}/', '{x}', stripcslashes( $v ) );
+				foreach ( preg_split( '/<[^>]*>|\{x\}/', (string) $v ) as $seg ) {
+					$t = ATC_I18n::norm( html_entity_decode( $seg, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+					if ( mb_strlen( $t ) < 2 || mb_strlen( $t ) > 300 || ! preg_match( '/^[A-Z¿¡"“(]/u', $t ) || ! preg_match( '/\p{Ll}/u', $t )
+						|| preg_match( '/[=_{}<>\\\\|]|^\w+\.\w+|https?:|\/\w/', $t ) || ( false === strpos( $t, ' ' ) && false !== strpos( $t, '-' ) ) ) {
+						continue;
+					}
+					$out[ ATC_I18n::shape( $t )[0] ] = true;
+				}
+			}
+		}
+		return array_keys( $out );
+	}
+
+	public static function seed_portal( bool $force = false ): array {
+		if ( ! $force && get_option( 'atc_i18n_portal_seeded' ) === ATC_VERSION ) {
+			return array( 'skipped' => true );
+		}
+		$texts = self::portal_texts();
+		$added = array();
+		foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
+			$added[ $l ] = 0;
+			foreach ( array_chunk( $texts, 800 ) as $chunk ) {
+				$added[ $l ] += ATC_I18n::add_missing( $chunk, $l, 'portal', '/portal/' );
+			}
+		}
+		update_option( 'atc_i18n_portal_seeded', ATC_VERSION, false );
+		return array( 'texts' => count( $texts ), 'queued' => $added );
+	}
+
 	public static function routes(): void {
 		$team = static fn() => current_user_can( 'edit_others_posts' );
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/seed-portal',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				'callback'            => static fn( WP_REST_Request $r ) => self::seed_portal( ! empty( $r->get_json_params()['force'] ) ),
+			)
+		);
 		register_rest_route(
 			'atc/v1',
 			'/control/i18n/compare',

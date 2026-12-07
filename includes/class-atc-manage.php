@@ -197,16 +197,16 @@ final class ATC_Manage {
 		}
 		$refund = 0;
 		if ( ! empty( $b['stripe_payment_intent'] ) ) {
-			$r = ATC_Checkout::stripe( 'POST', 'refunds', array( 'payment_intent' => $b['stripe_payment_intent'], 'reason' => 'requested_by_customer', 'metadata' => array( 'booking' => $b['number'] ) ) );
+			$r = ATC_Fx::refund( $b, (string) $b['stripe_payment_intent'], null, array( 'booking' => $b['number'] ) ); // all of it, in the currency paid
 			if ( is_wp_error( $r ) ) {
 				return new WP_Error( 'atc_refund', 'We could not refund the payment just now. Nothing was cancelled; please try again in a few minutes.', array( 'status' => 502 ) );
 			}
-			$refund = (int) ( $r['amount'] ?? 0 );
+			$refund = (int) ( $r['usd'] ?? 0 );
 			// Extra payments made later (an upgrade) go back too.
 			foreach ( ATC_Charges::all( $b ) as $c ) {
 				if ( 'paid' === $c['status'] && '' !== $c['pi'] ) {
-					$x = ATC_Checkout::stripe( 'POST', 'refunds', array( 'payment_intent' => $c['pi'], 'reason' => 'requested_by_customer', 'metadata' => array( 'booking' => $b['number'] ) ) );
-					$refund += is_wp_error( $x ) ? 0 : (int) ( $x['amount'] ?? 0 );
+					$x = ATC_Fx::refund( $b, (string) $c['pi'], null, array( 'booking' => $b['number'] ) );
+					$refund += is_wp_error( $x ) ? 0 : (int) ( $x['usd'] ?? 0 );
 				}
 			}
 			$b['snap']['refunded'] = (int) ( $b['snap']['refunded'] ?? 0 ) + $refund;

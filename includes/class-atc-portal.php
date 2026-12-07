@@ -98,6 +98,21 @@ final class ATC_Portal {
 		nocache_headers();
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 
+		// Language picker (EN · ES · DE · FR · PT in the header): saved for the company, so its emails follow.
+		if ( isset( $_GET['lang'] ) ) {
+			$l = sanitize_key( wp_unslash( $_GET['lang'] ) );
+			if ( 'en' === $l || isset( ATC_I18n::LANGS[ $l ] ) ) {
+				setcookie( 'atc_plang', $l, time() + YEAR_IN_SECONDS, COOKIEPATH ?: '/', COOKIE_DOMAIN, is_ssl(), true );
+				$_COOKIE['atc_plang'] = $l;
+				$pid = self::party_for_lang();
+				if ( $pid && ! current_user_can( 'atc_manage' ) ) {
+					ATC_I18n::set_party_lang( $pid, $l );
+				}
+			}
+			wp_safe_redirect( remove_query_arg( 'lang', home_url( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/portal/' ) ) );
+			exit;
+		}
+
 		if ( preg_match( '#^file/(\d+)$#', $view, $m ) ) {
 			ATC_Partner::serve_file( (int) $m[1] );
 		}
@@ -188,12 +203,51 @@ final class ATC_Portal {
 
 	/* ---------- Shared frame ---------- */
 
+	private static ?string $lang = null;
+
+	/** The provider or affiliate company of the signed-in user (0 for our team or nobody). */
+	private static function party_for_lang(): int {
+		if ( ! is_user_logged_in() ) {
+			return 0;
+		}
+		$uid = get_current_user_id();
+		return (int) ( ATC_Partner::party_id_for_user( $uid ) ?: ATC_Affiliates::party_id_for_user( $uid ) ?: 0 );
+	}
+
+	/** Portal language: the company's choice (or its country's), else this browser's choice, else the browser language. */
+	public static function lang(): string {
+		if ( null !== self::$lang ) {
+			return self::$lang;
+		}
+		$pid = current_user_can( 'atc_manage' ) ? 0 : self::party_for_lang();
+		$map = (array) get_option( ATC_I18n::PARTY_LANG, array() );
+		if ( $pid && ( isset( $map[ $pid ] ) || '' !== ATC_I18n::party_lang( $pid ) ) ) {
+			$l = isset( $map[ $pid ] ) ? (string) $map[ $pid ] : ATC_I18n::party_lang( $pid );
+		} elseif ( isset( $_COOKIE['atc_plang'] ) ) {
+			$l = sanitize_key( wp_unslash( $_COOKIE['atc_plang'] ) );
+		} else {
+			$l = strtolower( substr( isset( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) ) : '', 0, 2 ) );
+		}
+		self::$lang = isset( ATC_I18n::LANGS[ $l ] ) ? $l : '';
+		return self::$lang;
+	}
+
+	private static function lang_picker(): string {
+		$cur  = self::lang() ?: 'en';
+		$here = remove_query_arg( 'lang', home_url( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/portal/' ) );
+		$out  = array();
+		foreach ( array_merge( array( 'en' ), array_keys( ATC_I18n::LANGS ) ) as $l ) {
+			$out[] = $l === $cur ? '<b>' . strtoupper( $l ) . '</b>' : '<a href="' . esc_url( add_query_arg( 'lang', $l, $here ) ) . '" hreflang="' . esc_attr( $l ) . '">' . strtoupper( $l ) . '</a>';
+		}
+		return '<span class="atc-langs" data-no-i18n style="font-size:13px;margin-left:auto;margin-right:14px;display:flex;gap:6px;align-items:center">' . implode( '<span aria-hidden="true">·</span>', $out ) . '</span>';
+	}
+
 	private static function frame_open( string $title, string $subtitle = 'Partner portal' ): void {
 		$css = ATC_URL . 'assets/control.css?v=' . rawurlencode( ATC_VERSION );
 		$css2 = ATC_URL . 'assets/portal.css?v=' . rawurlencode( ATC_VERSION );
 		?>
 <!doctype html>
-<html lang="en">
+<html lang="<?php echo esc_attr( self::lang() ?: 'en' ); ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -212,6 +266,7 @@ final class ATC_Portal {
 			<?php echo ATC_Control::logo(); // phpcs:ignore -- built by the theme. ?>
 			<span><strong><?php echo esc_html( $subtitle ); ?></strong></span>
 		</a>
+		<?php echo self::lang_picker(); // phpcs:ignore -- escaped inside. ?>
 		<?php if ( is_user_logged_in() ) : ?>
 			<a class="atc-user" href="<?php echo esc_url( wp_nonce_url( home_url( '/portal/logout/' ), 'atc_logout' ) ); ?>">Sign out</a>
 		<?php endif; ?>
@@ -221,6 +276,7 @@ final class ATC_Portal {
 	}
 
 	private static function frame_close( string $extra = '' ): void {
+		echo ATC_I18n::portal_scripts( self::lang() ); // phpcs:ignore -- built by ATC_I18n, before the app draws.
 		echo $extra; // phpcs:ignore -- built by this class.
 		echo "\n</body>\n</html>";
 	}

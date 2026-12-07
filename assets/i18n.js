@@ -27,6 +27,7 @@
     }
     var R = (I.rules || []);
     for (var j = 0; j < R.length; j++) { var re = new RegExp(R[j][0], 'u'); if (re.test(n)) return n.replace(re, R[j][1]); }
+    if (/[€£]|CA\$/.test(n)) return null; // amounts already switched to the traveler's currency
     if (ready && n.length <= 300 && /\p{L}{2}/u.test(n) && !missing[key]) {
       missing[key] = 1;
       queue.push(n);
@@ -37,7 +38,7 @@
   function report() {
     timer = null;
     if (!queue.length || !I.seen) return;
-    var body = JSON.stringify({ lang: I.lang, strings: queue.splice(0, 40), url: location.pathname });
+    var body = JSON.stringify({ lang: I.lang, strings: queue.splice(0, 40), url: location.pathname, scope: I.scope || '' });
     try {
       if (navigator.sendBeacon) navigator.sendBeacon(I.seen, new Blob([body], { type: 'application/json' }));
       else fetch(I.seen, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true });
