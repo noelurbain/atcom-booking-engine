@@ -461,7 +461,9 @@ final class ATC_I18n {
 			}
 			$links[ $l ] = self::url_in( self::current_en(), $l ) ?: untrailingslashit( get_option( 'home' ) ) . '/' . $l . '/';
 		}
-		echo '<script>(function(){var L=' . wp_json_encode( $links ) . ',c=' . wp_json_encode( $cur ) . ';document.querySelectorAll(".atc-topbar span").forEach(function(s){if(!/^\\s*EN\\b/.test(s.textContent))return;s.innerHTML=Object.keys(L).map(function(k){return k===c?"<b>"+k.toUpperCase()+"</b>":"<a href=\\""+L[k]+"\\" hreflang=\\""+k+"\\">"+k.toUpperCase()+"</a>";}).join(" · ");});})();</script>' . "\n";
+		// A drop-down like the currency one (Noel, 7 Dec): "EN ▾" → English, Español, Deutsch, Français, Português.
+		$names = array( 'en' => 'English', 'es' => 'Español', 'de' => 'Deutsch', 'fr' => 'Français', 'pt' => 'Português' );
+		echo '<script data-no-i18n>(function(){var L=' . wp_json_encode( $links ) . ',N=' . wp_json_encode( $names ) . ',c=' . wp_json_encode( $cur ) . ';document.querySelectorAll(".atc-topbar span").forEach(function(s){if(!/^\\s*EN\\b/.test(s.textContent))return;var x=document.createElement("select");x.id="atc-lang";x.className="atc-pick";x.setAttribute("aria-label","Language");x.setAttribute("data-no-i18n","");Object.keys(L).forEach(function(k){var o=document.createElement("option");o.value=L[k];o.textContent=k.toUpperCase()+" · "+(N[k]||k);if(k===c)o.selected=true;x.appendChild(o);});x.onchange=function(){location.href=x.value;};s.textContent="";s.appendChild(x);});})();</script><style>.atc-pick{background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;padding:0 2px}.atc-pick option{color:#111}</style>' . "\n";
 	}
 
 	/* ---------- Translation memory ---------- */

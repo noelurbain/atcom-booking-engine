@@ -18,6 +18,16 @@ final class ATC_Finder {
 	/** Platforms that sell like us, or aren't local companies: never profiled or invited. */
 	const SKIP = array( 'suntransfers', 'welcomepickups', 'kiwitaxi', 'getyourguide', 'viator', 'booking.com', 'uber.', 'lyft.', 'didi', 'cabify', 'hoppa', 'holidaytaxis', 'gotransfer', 'airportshuttles', 'goairportshuttle', 'shuttledirect', 'blacklane', 'mozio', 'tripadvisor', 'expedia', 'rentalcars', 'hertz', 'avis', 'europcar', 'sixt', 'enterprise', 'budget', 'facebook.com', 'instagram.com', 'etransfers', 'transfers.dv', 'sacbetransfers' );
 
+	/** Google Maps types and name words of businesses that aren't transport companies for travelers. */
+	const NOT_TYPES = array( 'airport', 'car_rental', 'parking', 'moving_company', 'storage', 'car_dealer', 'car_repair', 'gas_station', 'lodging', 'hotel', 'resort_hotel', 'airstrip' );
+	const NOT_NAMES = '/\\b(rent|rental|rentals|renta|car hire|alquiler|aluguel|locadora|parking|parq|estacionamiento|estacionamento|aviation|aviación|aviação|fbo|flights?|airlines?|moving|mudanzas?|mudanças|storage|courier|cargo|freight)\\b/iu';
+
+	private static function km( float $a, float $b, float $c, float $d ): float {
+		$r = M_PI / 180;
+		$x = sin( ( $c - $a ) * $r / 2 ) ** 2 + cos( $a * $r ) * cos( $c * $r ) * sin( ( $d - $b ) * $r / 2 ) ** 2;
+		return 12742 * asin( min( 1, sqrt( $x ) ) );
+	}
+
 	/** Free mailboxes a small company may use as its business email. */
 	const FREE_MAIL = array( 'gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'yahoo.com.mx', 'live.com', 'live.com.mx', 'icloud.com', 'hotmail.es', 'outlook.es', 'prodigy.net.mx', 'aol.com', 'msn.com', 'yandex.ru', 'mail.ru', 'gmx.de', 'web.de', 'orange.fr', 'free.fr', 'libero.it', 'qq.com', '163.com' );
 
@@ -231,6 +241,7 @@ final class ATC_Finder {
 		$seen = array();
 		$out  = array();
 		$city = (string) ( $air['city'] ?: $air['name'] );
+		$dlng  = 0.45 / max( 0.2, cos( deg2rad( (float) $air['lat'] ) ) );
 		$local = in_array( strtoupper( (string) $air['country'] ), array( 'BR', 'PT' ), true ) ? 'transfer privativo aeroporto ' . $city : 'transporte privado aeropuerto ' . $city;
 		foreach ( array( 'private airport transfer ' . $city, 'airport transportation ' . $air['name'], $local ) as $text ) {
 			$res = wp_remote_post(
@@ -240,14 +251,15 @@ final class ATC_Finder {
 					'headers' => array(
 						'Content-Type'     => 'application/json',
 						'X-Goog-Api-Key'   => $key,
-						'X-Goog-FieldMask' => 'places.id,places.displayName,places.websiteUri,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.businessStatus,places.types',
+						'X-Goog-FieldMask' => 'places.id,places.displayName,places.websiteUri,places.internationalPhoneNumber,places.rating,places.userRatingCount,places.businessStatus,places.types,places.location',
 					),
 					'body'    => wp_json_encode(
 						array(
 							'textQuery'    => $text,
 							'pageSize'     => 10,
 							'languageCode' => 'en',
-							'locationBias' => array( 'circle' => array( 'center' => array( 'latitude' => (float) $air['lat'], 'longitude' => (float) $air['lng'] ), 'radius' => 50000.0 ) ),
+							// Restricted to ~50 km around the airport: a bias let Los Mochis get Los Cabos companies (7 Dec).
+							'locationRestriction' => array( 'rectangle' => array( 'low' => array( 'latitude' => (float) $air['lat'] - 0.45, 'longitude' => (float) $air['lng'] - $dlng ), 'high' => array( 'latitude' => (float) $air['lat'] + 0.45, 'longitude' => (float) $air['lng'] + $dlng ) ) ),
 						)
 					),
 				)
@@ -259,7 +271,10 @@ final class ATC_Finder {
 				$id   = (string) ( $p['id'] ?? '' );
 				$name = trim( (string) ( $p['displayName']['text'] ?? '' ) );
 				$web  = esc_url_raw( (string) ( $p['websiteUri'] ?? '' ) );
-				if ( '' === $id || isset( $seen[ $id ] ) || '' === $name || 'OPERATIONAL' !== ( $p['businessStatus'] ?? 'OPERATIONAL' ) || in_array( 'airport', (array) ( $p['types'] ?? array() ), true ) ) {
+				if ( '' === $id || isset( $seen[ $id ] ) || '' === $name || 'OPERATIONAL' !== ( $p['businessStatus'] ?? 'OPERATIONAL' ) || array_intersect( self::NOT_TYPES, (array) ( $p['types'] ?? array() ) ) || preg_match( self::NOT_NAMES, $name ) ) {
+					continue; // car rentals, parking, FBOs, movers… (7 Dec)
+				}
+				if ( isset( $p['location']['latitude'] ) && self::km( (float) $air['lat'], (float) $air['lng'], (float) $p['location']['latitude'], (float) $p['location']['longitude'] ) > 60 ) {
 					continue;
 				}
 				$seen[ $id ] = true;
