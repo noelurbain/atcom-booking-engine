@@ -1260,6 +1260,8 @@
       var affRow = h('label', { class: 'field' }, h('span', { text: 'Affiliate' }), aff);
       var min = h('input', { type: 'number', min: 0, step: '1', value: c.min ? c.min / 100 : '', placeholder: 'none', style: 'max-width:140px' });
       var from = h('input', { type: 'date', value: c.from || '' }), to = h('input', { type: 'date', value: c.to || '' });
+      var tfrom = h('input', { type: 'date', value: c.travel_from || '' }), tto = h('input', { type: 'date', value: c.travel_to || '' });
+      var airports = h('input', { type: 'text', value: c.airports || '', placeholder: 'any airport (or e.g. CUN, TQO)', style: 'text-transform:uppercase' });
       var max = h('input', { type: 'number', min: 1, step: '1', value: c.max_uses || '', placeholder: 'no limit', style: 'max-width:140px' });
       var note = h('input', { type: 'text', value: c.note || '', maxlength: 190, placeholder: 'Where it is used (for us)' });
       var status = h('select', null, h('option', { value: 'active', selected: c.status !== 'off', text: 'On' }), h('option', { value: 'off', selected: c.status === 'off', text: 'Off' }));
@@ -1268,7 +1270,7 @@
       var btn = h('button', { class: 'btn dark', type: 'submit', text: c.id ? 'Save' : 'Create code' });
       return h('form', { class: 'card pad', style: 'gap:10px', onsubmit: function (e) {
         e.preventDefault(); btn.disabled = true;
-        var body = { code: code.value, owner: owner.value, party_id: aff.value, min: min.value, from: from.value, to: to.value, max_uses: max.value, note: note.value, status: status.value };
+        var body = { code: code.value, owner: owner.value, party_id: aff.value, min: min.value, from: from.value, to: to.value, travel_from: tfrom.value, travel_to: tto.value, airports: airports.value, max_uses: max.value, note: note.value, status: status.value };
         if (kind.value === 'percent') body.percent = val.value; else body.amount = val.value;
         api('POST', '/coupons' + (c.id ? '/' + c.id : ''), body).then(function () { toast(c.id ? 'Saved.' : 'Code created.'); done(); }).catch(function (x) { btn.disabled = false; fail(x); });
       } },
@@ -1276,7 +1278,11 @@
         h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', { text: 'Code' }), code), h('label', { class: 'field' }, h('span', { text: 'Who pays the discount' }), owner)),
         affRow,
         h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', { text: 'Discount' }), h('div', { class: 'atc-actions' }, kind, val)), h('label', { class: 'field' }, h('span', { text: 'Minimum booking (USD)' }), min)),
-        h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', { text: 'Valid from' }), from), h('label', { class: 'field' }, h('span', { text: 'Valid until' }), to)),
+        h('strong', { class: 'small', text: 'Booking window: when the code can be used' }),
+        h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', { text: 'Book from' }), from), h('label', { class: 'field' }, h('span', { text: 'Book until' }), to)),
+        h('strong', { class: 'small', text: 'Travel window: dates of the rides (every ride of the booking)' }),
+        h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', { text: 'Travel from' }), tfrom), h('label', { class: 'field' }, h('span', { text: 'Travel until' }), tto)),
+        h('label', { class: 'field' }, h('span', { text: 'Airports (empty = all)' }), airports),
         h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', { text: 'Uses allowed' }), max), h('label', { class: 'field' }, h('span', { text: 'Status' }), status)),
         h('label', { class: 'field' }, h('span', { text: 'Note' }), note),
         h('p', { class: 'small atc-muted', text: 'Ours: up to 20% or a fixed amount; the provider is paid the same and an affiliate still earns its rate on what the traveler paid. An affiliate’s: up to its own rate, taken from its commission, and the booking counts as theirs.' }),
@@ -1292,7 +1298,7 @@
             h('td', null, h('code', { class: 'strong', text: c.code }), c.note ? h('div', { class: 'small atc-muted', text: c.note }) : null),
             h('td', { text: c.percent !== null ? c.percent + '%' : cash(c.amount) }),
             h('td', null, c.owner === 'affiliate' ? h('a', { href: C.base + 'affiliates/' + c.party_id + '/', 'data-go': 'affiliates/' + c.party_id, text: c.party }) : 'Ours'),
-            h('td', { class: 'small', text: [c.min ? 'from ' + cash(c.min) : null, c.from ? 'starts ' + c.from : null, c.to ? 'until ' + c.to : null].filter(Boolean).join(' · ') || '–' }),
+            h('td', { class: 'small', text: [c.min ? 'from ' + cash(c.min) : null, (c.from || c.to) ? 'book ' + (c.from || 'now') + ' → ' + (c.to || 'any time') : null, (c.travel_from || c.travel_to) ? 'travel ' + (c.travel_from || 'now') + ' → ' + (c.travel_to || 'any date') : null, c.airports ? c.airports : null].filter(Boolean).join(' · ') || '–' }),
             h('td', { text: c.uses + (c.max_uses ? ' of ' + c.max_uses : '') }),
             h('td', null, h('span', { class: 'chip ' + (c.state === 'Active' ? 'green' : 'grey'), text: c.state }), ' ', h('button', { class: 'link', type: 'button', text: 'Edit', onclick: function () { clear(formBox); add(formBox, couponForm(c, function () { clear(formBox); load(); })); window.scrollTo(0, 0); } }))));
         });
