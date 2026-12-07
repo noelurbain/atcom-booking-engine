@@ -489,6 +489,9 @@ final class ATC_Trips {
 		// provider and to our team) a second apart. A later leg handed to a different provider still gets its own.
 		foreach ( $due as $booking_id => $legs ) {
 			$bk   = ATC_Checkout::find( '', (int) $booking_id );
+			if ( ! $bk || ! empty( $bk['snap']['demo'] ) ) {
+				continue; // Google Play review demo (PLAY002…): no reminders, no hand-over (7 Dec)
+			}
 			$done = array_map( 'intval', (array) ( $bk['snap']['ack_nudged'] ?? array() ) );
 			$new  = array_values( array_diff( $legs, $done ) );
 			if ( ! $new ) {
@@ -534,7 +537,9 @@ final class ATC_Trips {
 			}
 			$soon = strtotime( $l['pickup_at'] . ' UTC' ) - $now < DAY_IN_SECONDS;
 			$wait = (int) ATC_Settings::get( $soon ? 'handover_urgent_minutes' : 'handover_minutes' ) * 60;
-			if ( $now - $nudged < $wait || ATC_Estimates::is( (int) $l['party_id'] ) ) {
+			// Our own companies (CAT etc.) are never handed over: we confirm those ourselves (ATDCXGRC, 7 Dec).
+			$own = in_array( (int) $l['party_id'], array_map( 'intval', (array) get_option( 'atc_own_parties', array( 313, 328, 341, 461, 462, 475 ) ) ), true );
+			if ( $now - $nudged < $wait || $own || ATC_Estimates::is( (int) $l['party_id'] ) ) {
 				continue;
 			}
 			$groups[ (int) $l['party_id'] ][] = $l;

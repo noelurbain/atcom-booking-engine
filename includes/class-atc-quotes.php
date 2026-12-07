@@ -42,6 +42,7 @@ class ATC_Quotes {
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/ask', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_ask' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/price', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_price' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/book', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_book' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/retime', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_retime' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/status', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_status' ), 'permission_callback' => $team ) );
 	}
 
@@ -574,6 +575,8 @@ class ATC_Quotes {
 		if ( ! empty( $in['time'] ) && preg_match( '/^\d{2}:\d{2}$/', (string) $in['time'] ) ) {
 			$q['pickup_time'] = (string) $in['time'];
 		}
+		// The return pickup is often a different hour (ATPR4PUJ: 15:00 landing, 11:30 hotel pickup, 7 Dec).
+		$ret_time = ! empty( $in['return_time'] ) && preg_match( '/^\d{2}:\d{2}$/', (string) $in['return_time'] ) ? (string) $in['return_time'] : '';
 		// "redo": the booking made from this request is still unpaid and wrong: cancel it and make it again.
 		if ( ! empty( $in['redo'] ) && ! empty( $q['snap']['booking'] ) ) {
 			$old = $wpdb->get_row( $wpdb->prepare( 'SELECT id, status FROM ' . ATC_Schema::table( 'bookings' ) . ' WHERE number = %s', (string) $q['snap']['booking'] ), ARRAY_A ); // phpcs:ignore
@@ -725,6 +728,9 @@ class ATC_Quotes {
 			'src'           => (array) ( $q['snap']['src'] ?? array() ), // where the traveler first came from, for ads
 			'fixed'         => array( 'offer' => $fixed_offer, 'search' => $fixed_search ),
 		);
+		if ( '' !== $ret_time && $q['return_date'] ) {
+			$snap['details'] = array( 'return_date' => (string) $q['return_date'], 'return_pickup' => $ret_time ); // checkout form starts with it
+		}
 		$wpdb->insert(
 			ATC_Schema::table( 'bookings' ),
 			array(
@@ -753,6 +759,10 @@ class ATC_Quotes {
 			return self::err( 'The booking could not be saved.', 500 );
 		}
 		$details = array( 'airline' => null, 'flight' => (string) $q['flight'] ?: null, 'landing_date' => $q['pickup_date'], 'landing_time' => $q['pickup_time'], 'suitcases' => (int) $q['bags'] );
+		if ( '' !== $ret_time && $q['return_date'] ) {
+			$details['return_date']   = (string) $q['return_date'];
+			$details['return_pickup'] = $ret_time;
+		}
 		ATC_Checkout::write_legs( $bid, $fixed_offer, $fixed_search, $search, $details );
 		ATC_Bookings::add_note( $num, 'Made by our team from quote ' . $q['number'] . ': USD ' . number_format( $price, 2 ) . ' for the traveler, USD ' . number_format( $amount, 2 ) . ' for ' . ( $company ?: 'the company' ) . '. Give the rides to that provider in Control, or pay them by hand if they are not on the platform.' );
 		ATC_Install::log( 'booking', $bid, 'made_from_quote', array( 'quote' => $q['number'], 'price' => $price, 'amount' => $amount ) );
@@ -780,6 +790,60 @@ class ATC_Quotes {
 		$sent  = ATC_Mail::send( (string) $q['email'], 'Book your transfer: ' . $q['airport_label'] . ' (' . $num . ')', ATC_Mail::wrap( 'Your transfer is ready to book', $body, 'Check details and pay', $link ), array( 'kind' => 'quote_book', 'lang' => (string) ( $q['snap']['lang'] ?? '' ), 'keep' => array( $q['number'], $num, $q['airport_label'] ) ) );
 		ATC_Bookings::add_note( $num, $sent ? 'Payment link emailed to ' . $q['email'] . '.' : 'The payment link email could not be sent.' );
 		return (bool) $sent;
+	}
+
+	/**
+	 * Fix the pickup time of the booking made from this request while it is still unpaid (no provider has it yet):
+	 * {time: "HH:MM"} for the first ride, {return_time: "HH:MM"} for the return, local airport time. The
+	 * checkout form starts with the new times, so the traveler sees them before paying.
+	 */
+	public static function rest_retime( WP_REST_Request $r ) {
+		global $wpdb;
+		$q  = self::get_by_id( (int) $r['id'] );
+		$in = self::body( $r );
+		if ( ! $q || empty( $q['snap']['booking'] ) ) {
+			return self::err( 'No booking was made from this request.', 404 );
+		}
+		$b = ATC_Checkout::find( (string) $q['snap']['booking'] );
+		if ( ! $b ) {
+			return self::err( 'Booking not found.', 404 );
+		}
+		if ( 'held' !== $b['status'] ) {
+			return self::err( 'Booking ' . $b['number'] . ' is ' . $b['status'] . ': change it in Control > Bookings instead.' );
+		}
+		$tz   = (string) ( $b['snap']['timezone'] ?? 'UTC' );
+		$d    = (array) ( $b['snap']['details'] ?? array() );
+		$done = array();
+		$hhmm = static fn( $k ) => ! empty( $in[ $k ] ) && preg_match( '/^\d{2}:\d{2}$/', (string) $in[ $k ] ) ? (string) $in[ $k ] : '';
+		foreach ( (array) $b['legs'] as $i => $l ) {
+			$is_ret = 'departure' === $l['direction'] && count( $b['legs'] ) > 1;
+			$t      = $hhmm( $is_ret ? 'return_time' : 'time' );
+			if ( '' === $t ) {
+				continue;
+			}
+			try {
+				$day = ( new DateTimeImmutable( $l['pickup_at'], new DateTimeZone( 'UTC' ) ) )->setTimezone( new DateTimeZone( $tz ) )->format( 'Y-m-d' );
+				$utc = ( new DateTimeImmutable( $day . ' ' . $t, new DateTimeZone( $tz ) ) )->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+			} catch ( Exception $e ) {
+				return self::err( 'Bad time.' );
+			}
+			$wpdb->update( ATC_Schema::table( 'booking_legs' ), array( 'pickup_at' => $utc ), array( 'id' => (int) $l['id'] ) );
+			if ( $is_ret ) {
+				$d['return_date']   = $day;
+				$d['return_pickup'] = $t;
+			} elseif ( 'arrival' === $l['direction'] ) {
+				$d['landing_date'] = $day;
+				$d['landing_time'] = $t;
+			}
+			$done[] = array( 'leg' => (int) $l['id'], 'local' => $day . ' ' . $t, 'utc' => $utc );
+		}
+		if ( ! $done ) {
+			return self::err( 'Send time and/or return_time as HH:MM.' );
+		}
+		$b['snap']['details'] = $d;
+		ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
+		ATC_Bookings::add_note( (string) $b['number'], 'Pickup time corrected by our team: ' . implode( ', ', array_map( static fn( $x ) => $x['local'], $done ) ) . ' (' . $tz . ').' );
+		return rest_ensure_response( array( 'booking' => $b['number'], 'changed' => $done ) );
 	}
 
 	public static function rest_status( WP_REST_Request $r ) {
