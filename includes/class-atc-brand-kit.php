@@ -141,6 +141,7 @@ final class ATC_Brand_Kit {
 			'profiles' => self::profiles( $d ),
 			'builtin'  => self::builtin(),
 			'files'    => self::file_rows(),
+			'locations'=> class_exists( 'ATC_Locations' ) ? ATC_Locations::all() : array(),
 		);
 	}
 
@@ -170,6 +171,9 @@ final class ATC_Brand_Kit {
 							$saved[ $k ] = in_array( $k, $multi, true ) ? sanitize_textarea_field( $v ) : sanitize_text_field( $v );
 						}
 						update_option( self::OPT, $saved, false );
+						if ( isset( $b['locations'] ) && is_array( $b['locations'] ) && class_exists( 'ATC_Locations' ) ) {
+							ATC_Locations::save( $b['locations'] );
+						}
 						return rest_ensure_response( self::payload() );
 					},
 				),
@@ -295,6 +299,9 @@ final class ATC_Brand_Kit {
 			),
 			'sameAs'        => self::profiles( $d ),
 		);
+		if ( class_exists( 'ATC_Locations' ) && ATC_Locations::active() ) {
+			$org['subOrganization'] = array_map( static fn( $l ) => ATC_Locations::schema( $l, false ), ATC_Locations::active() );
+		}
 		if ( $logo ) {
 			$org['logo'] = array( '@type' => 'ImageObject', 'url' => $logo, 'width' => 512, 'height' => 512 );
 		}

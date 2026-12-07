@@ -214,6 +214,8 @@
     if (parts[0] === 'meeting') return viewMeeting();
     if (parts[0] === 'payouts') return viewPayouts();
     if (parts[0] === 'coupons') return viewCoupons();
+    if (parts[0] === 'events' && parts[1]) return viewEvent(parseInt(parts[1], 10));
+    if (parts[0] === 'events') return viewEvents();
     if (parts[0] === 'today') return viewToday();
     if (parts[0] === 'operations') return viewOperations();
     if (parts[0] === 'p2p') return viewP2P();
@@ -326,16 +328,125 @@
         return h('span', { style: 'display:inline-flex;align-items:center;gap:8px' }, h('span', { style: 'width:28px;height:28px;border-radius:8px;border:1px solid #0002;background:' + c }), h('code', { text: c }), copyBtn(c));
       }));
 
+      // Local offices (Google Business Profiles): shown on their airport booking page and the contact page.
+      var locs = (r.locations || []).map(function (l) { return Object.assign({}, l); });
+      var locBox = h('div', { class: 'stack' });
+      var LF = [['city', 'City'], ['iata', 'Airport'], ['name', 'Name as on Google'], ['street', 'Street'], ['locality', 'Town'], ['region', 'State'], ['postal', 'Postal code'], ['country', 'Country code'], ['phone', 'Phone as on Google'], ['maps', 'Google Maps link'], ['page', 'Booking page']];
+      function drawLocs() {
+        clear(locBox);
+        locs.forEach(function (l, i) {
+          var row = h('div', { class: 'card pad', style: 'gap:8px' });
+          var on = h('input', { type: 'checkbox' }); on.checked = !!l.on; on.onchange = function () { l.on = on.checked; };
+          var typ = h('select', null, ['LocalBusiness', 'TravelAgency'].map(function (t) { var o = h('option', { value: t, text: t }); if (l.type === t) o.selected = true; return o; })); typ.onchange = function () { l.type = typ.value; };
+          var h24 = h('input', { type: 'checkbox' }); h24.checked = l.hours === '24h'; h24.onchange = function () { l.hours = h24.checked ? '24h' : ''; };
+          add(row, [h('div', { class: 'grid3' }, LF.map(function (f) { var x = h('input', { type: 'text' }); x.value = l[f[0]] || ''; x.oninput = function () { l[f[0]] = x.value; }; return field(f[1], x); }), field('Google category', typ)),
+            h('div', { class: 'atc-actions' }, h('label', null, on, ' Shown on the site'), h('label', null, h24, ' Open 24 hours'),
+              h('button', { type: 'button', class: 'link danger', text: 'Remove', onclick: function () { if (confirm('Remove the ' + (l.city || 'new') + ' office?')) { locs.splice(i, 1); drawLocs(); } } }))]);
+          add(locBox, row);
+        });
+      }
+      drawLocs();
+      var locSave = h('button', { class: 'btn dark', type: 'button', text: 'Save offices', onclick: function () {
+        locSave.disabled = true;
+        api('POST', '/brand', { locations: locs }).then(function (x) { toast('Saved.'); render(x); }).catch(function (er) { locSave.disabled = false; fail(er); });
+      } });
+      var locCard = h('section', { class: 'card pad' }, h('h2', { text: 'Local offices (Google Business Profiles)' }),
+        h('p', { class: 'atc-muted', text: 'Each office shows as "Our office in {city}" on its airport booking page (with the data Google reads), and in a list on the contact page under the Miami main office. Name, address and phone must be exactly as on the Google profile. Without a Google Maps link, the map button searches the name and address.' }),
+        locBox, h('div', { class: 'atc-actions' }, h('button', { type: 'button', class: 'btn', text: 'Add an office', onclick: function () { locs.push({ on: true, type: 'LocalBusiness', name: 'Airport Transportation' }); drawLocs(); } }), locSave));
+
       add(box, [
         h('section', { class: 'card pad' }, h('h2', { text: 'Logos and files' }), grid),
         up,
         h('section', { class: 'card pad' }, h('h2', { text: 'Colors and fonts' }), colorChips, h('p', { style: 'white-space:pre-line;margin:0', text: d.colors }), h('p', { style: 'margin:0', text: d.fonts }), h('h3', { text: 'Logo rules' }), h('p', { style: 'white-space:pre-line;margin:0', text: d.logo_rules })),
         h('section', { class: 'card pad' }, h('h2', { text: 'Business details' }), factRows),
         h('section', { class: 'card pad' }, h('h2', { text: 'Company profiles (' + r.profiles.length + ')' }), d.maps_url ? null : h('p', { class: 'atc-muted', text: 'Missing: the Google Maps link of the Miami listing. Add it below.' }), profRows),
+        locCard,
         edit
       ]);
     }
     api('GET', '/brand').then(render).catch(fail);
+  }
+
+  /* ---------- Events (weddings, groups): page, code, bookings, arrivals ---------- */
+
+  function eventForm(ev, done) {
+    ev = ev || {};
+    var f = {};
+    function inp(k, type, ph) { f[k] = h('input', { type: type || 'text', placeholder: ph || '' }); f[k].value = ev[k] || ''; return f[k]; }
+    var kind = h('select', null, ['weddings', 'corporate', 'conferences', 'bachelor-bachelorette', 'birthdays', 'family-reunions', 'sports-teams', 'other'].map(function (k) { var o = h('option', { value: k, text: k.replace(/-/g, ' ') }); if (ev.kind === k) o.selected = true; return o; }));
+    var noindex = h('input', { type: 'checkbox' }); noindex.checked = ev.id ? !!ev.noindex : true;
+    var redirect = h('input', { type: 'checkbox' }); redirect.checked = ev.id ? !!ev.redirect : true;
+    var archived = h('input', { type: 'checkbox' }); archived.checked = ev.status === 'archived';
+    var notes = h('textarea', { rows: 3 }); notes.value = ev.notes || '';
+    var btn = h('button', { class: 'btn dark', type: 'submit', text: ev.id ? 'Save event' : 'Create event' });
+    return h('form', { class: 'card pad', style: 'gap:10px', onsubmit: function (e) {
+      e.preventDefault(); btn.disabled = true;
+      var body = { name: f.name.value, kind: kind.value, page: f.page.value, code: f.code.value, airport: f.airport.value, dest: f.dest.value, date_from: f.date_from.value, date_to: f.date_to.value, redirect_to: f.redirect_to.value, contact: f.contact.value, email: f.email.value, guests: f.guests.value, notes: notes.value, noindex: noindex.checked, redirect: redirect.checked, status: archived.checked ? 'archived' : 'active' };
+      api('POST', '/events' + (ev.id ? '/' + ev.id : ''), body).then(function (r) { toast('Saved.'); done(r); }).catch(function (er) { btn.disabled = false; fail(er); });
+    } },
+      h('h2', { text: ev.id ? 'Edit the event' : 'New event' }),
+      h('div', { class: 'grid3' }, field('Name', inp('name', 'text', 'Alaina & Isaac wedding')), field('Kind of event', kind), field('Guests', inp('guests', 'number')),
+        field('Event page', inp('page', 'text', '/events/alaina-isaac-wedding/'), 'A page you made under /events/.'), field('Discount code', inp('code', 'text', 'ALAINAISAAC'), 'Made in Discount codes (limit it to the airport and travel dates there).'), field('Airport (IATA)', inp('airport', 'text', 'CUN')),
+        field('Venue or hotel', inp('dest', 'text', 'Hotel name or address')), field('First day (arrivals)', inp('date_from', 'date')), field('Last day (returns)', inp('date_to', 'date')),
+        field('Organizer', inp('contact')), field('Organizer email', inp('email', 'email')), field('After the event, send visitors to', inp('redirect_to', 'text', '/events/'))),
+      field('Notes (for us)', notes),
+      h('div', { class: 'atc-actions' }, h('label', null, noindex, ' Hide from Google'), h('label', null, redirect, ' 301 to the page above after the last day'), ev.id ? h('label', null, archived, ' Archived') : null),
+      h('p', { class: 'small atc-muted', text: 'The event page gets a booking box already filled in (airport, venue, dates). Every booking made after visiting the page, or with the code, is counted here.' }),
+      h('div', { class: 'atc-actions' }, btn));
+  }
+
+  function viewEvents() {
+    clear(app);
+    var list = h('div', { class: 'stack' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    var formBox = h('div');
+    add(app, [h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: 'Events' }), h('p', { class: 'atc-muted', text: 'Weddings, company trips and other groups: each event has its page under /events/ and its discount code. Bookings, revenue and the arrivals list per event. Event requests from the /events/ form arrive in Quotes.' })),
+      h('button', { class: 'btn dark', type: 'button', text: 'New event', onclick: function () { clear(formBox); add(formBox, eventForm(null, function (r) { go('events/' + r.id); })); } })), formBox, list]);
+    api('GET', '/events').then(function (d) {
+      clear(list);
+      if (!d.events.length) { add(list, h('p', { class: 'atc-muted', text: 'No events yet.' })); return; }
+      add(list, h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', null,
+        h('thead', null, h('tr', null, ['Event', 'Dates', 'Code', 'Bookings', 'Revenue', 'Page'].map(function (t) { return h('th', { scope: 'col', text: t }); }))),
+        h('tbody', null, d.events.map(function (e) {
+          return h('tr', null,
+            h('td', null, h('a', { href: C.base + 'events/' + e.id + '/', 'data-go': 'events/' + e.id, text: e.name }), h('div', { class: 'small atc-muted', text: [e.kind, e.airport, e.guests ? e.guests + ' guests' : '', e.status === 'archived' ? 'archived' : (e.over ? 'over' : '')].filter(Boolean).join(' · ') })),
+            h('td', { class: 'small', text: (e.date_from || '–') + ' → ' + (e.date_to || '–') }),
+            h('td', null, e.code ? h('code', { text: e.code }) : '–'),
+            h('td', { text: String(e.bookings) + (e.unpaid ? ' (+' + e.unpaid + ' unpaid)' : '') }),
+            h('td', { text: cash(e.revenue) }),
+            h('td', { class: 'small' }, e.url ? h('a', { href: e.url, target: '_blank', rel: 'noopener', text: 'Open ↗' }) : '–', e.noindex ? h('div', { class: 'atc-muted', text: 'hidden from Google' }) : null));
+        }))))));
+    }).catch(fail);
+  }
+
+  function viewEvent(id) {
+    clear(app);
+    var box = h('div', { class: 'stack' }, h('p', { class: 'atc-muted', text: 'Loading…' }));
+    add(app, [h('a', { class: 'back', href: C.base + 'events/', 'data-go': 'events', text: '← Events' }), box]);
+    function draw(e) {
+      clear(box);
+      var arr = e.arrivals || [];
+      var csv = function () {
+        var rows = [['Date and time', 'Direction', 'Name', 'Phone', 'Passengers', 'Bags', 'Flight', 'From', 'To', 'Provider', 'Booking']].concat(arr.map(function (a) { return [a.pickup_at, a.direction, a.name, a.phone, a.pax, a.bags, a.flight, a.from, a.to, a.provider, a.number]; }));
+        var text = rows.map(function (r) { return r.map(function (x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = 'arrivals-' + (e.code || e.id) + '.csv'; a.click();
+      };
+      add(box, [
+        h('div', { class: 'atc-head' }, h('div', null, h('h1', { text: e.name }), h('p', { class: 'atc-muted', text: [e.kind, e.airport, e.dest, (e.date_from || '?') + ' → ' + (e.date_to || '?'), e.guests ? e.guests + ' guests' : ''].filter(Boolean).join(' · ') }))),
+        h('div', { class: 'grid3' },
+          h('div', { class: 'card pad' }, h('small', { class: 'atc-muted', text: 'Paid bookings' }), h('strong', { style: 'font-size:26px', text: String(e.bookings) }), e.unpaid ? h('small', { class: 'atc-muted', text: e.unpaid + ' started, not paid' }) : null),
+          h('div', { class: 'card pad' }, h('small', { class: 'atc-muted', text: 'Revenue' }), h('strong', { style: 'font-size:26px', text: cash(e.revenue) }), e.discounts ? h('small', { class: 'atc-muted', text: 'after ' + cash(e.discounts) + ' of event discounts' }) : null),
+          h('div', { class: 'card pad' }, h('small', { class: 'atc-muted', text: 'Link to share' }), e.share ? h('a', { href: e.share, target: '_blank', rel: 'noopener', text: e.share }) : h('span', { class: 'atc-muted', text: 'Add a page and a code.' }))),
+        h('section', { class: 'card pad' }, h('div', { class: 'atc-actions', style: 'justify-content:space-between' }, h('h2', { text: 'Arrivals and returns (' + arr.length + ')' }), arr.length ? h('button', { class: 'btn', type: 'button', text: 'Download CSV (for the provider)', onclick: csv }) : null),
+          arr.length ? h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['When', 'Ride', 'Name', 'Pax', 'Flight', 'To', 'Provider', 'Booking'].map(function (t) { return h('th', { text: t }); }))),
+            h('tbody', null, arr.map(function (a) {
+              return h('tr', null, h('td', { class: 'small', text: a.pickup_at || '–' }), h('td', { text: a.direction === 'arrival' ? 'Arrival' : 'Return' }), h('td', null, a.name, h('div', { class: 'small atc-muted', text: a.phone })), h('td', { text: a.pax + (a.bags ? ' · ' + a.bags + ' bags' : '') }), h('td', { text: a.flight || '–' }), h('td', { class: 'small', text: a.direction === 'arrival' ? a.to : a.from }), h('td', { class: 'small', text: a.provider || '–' }),
+                h('td', null, h('a', { href: C.base + 'bookings/' + a.number + '/', 'data-go': 'bookings/' + a.number, text: a.number })));
+            })))) : h('p', { class: 'atc-muted', text: 'No paid bookings yet.' })),
+        (e.rows || []).length ? h('section', { class: 'card pad' }, h('h2', { text: 'All bookings' }), h('ul', { style: 'margin:0;padding-left:18px' }, e.rows.map(function (b) { return h('li', null, h('a', { href: C.base + 'bookings/' + b.number + '/', 'data-go': 'bookings/' + b.number, text: b.number }), ' · ' + b.status + ' · ' + (b.first_name + ' ' + b.last_name).trim() + ' · ' + cash(+b.total_cents)); }))) : null,
+        eventForm(e, function () { api('GET', '/events/' + id).then(draw).catch(fail); })
+      ]);
+    }
+    api('GET', '/events/' + id).then(draw).catch(fail);
   }
 
   /* ---------- API keys ---------- */
@@ -3568,7 +3679,23 @@
         d.linked ? h('div', { class: 'atc-actions' },
           d.url ? h('a', { class: 'btn', href: d.url, target: '_blank', rel: 'noopener', text: 'View profile ↗' }) : null,
           h('a', { class: 'btn dark', href: C.base + 'providers/' + id + '/directory/', 'data-go': 'providers/' + id + '/directory', text: 'Edit profile' })) : null));
+      function claimBox() {
+        if (!d.claim) return;
+        var cc = d.claim.contact || {};
+        add(card, h('div', { class: 'dir-hit', style: 'border-color:#F0A030' }, h('span', null, h('strong', { text: 'Claim to check: ' }), 'they say this directory profile is theirs: ', h('a', { href: d.claim.url, target: '_blank', rel: 'noopener', text: d.claim.title + ' ↗' }),
+          h('div', { class: 'small atc-muted', text: 'Email we have for that company: ' + (cc.email || 'none') + (cc.phone ? ' · phone ' + cc.phone : '') + (d.claim.invited && d.claim.invited.indexOf('skipped') !== 0 ? ' · invited ' + d.claim.invited : '') + '. Their sign-up email did not match, so check before approving (call them, or ask them to write from the company email).' + (d.linked ? ' Approving keeps that directory profile: their description, logo and contacts move onto it where it has none, and the profile made from their sign-up goes to the trash (its address redirects).' : '') })),
+          h('span', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+            h('button', { class: 'btn dark', type: 'button', text: 'Approve claim', onclick: function () {
+              if (!confirm('Give ' + d.claim.title + ' to this provider? They can then edit it.')) return;
+              api('POST', '/providers/' + id + '/directory/claim', { post_id: d.claim.id }).then(function (nd) { toast('Claim approved.'); draw(nd); }).catch(fail);
+            } }),
+            h('button', { class: 'btn', type: 'button', text: 'Reject', onclick: function () {
+              if (!confirm('Reject this claim? ' + d.claim.title + ' stays in the directory, unowned.')) return;
+              api('POST', '/providers/' + id + '/directory/claim', { post_id: d.claim.id, action: 'reject' }).then(function (nd) { toast('Claim rejected.'); draw(nd); }).catch(fail);
+            } }))));
+      }
       if (d.linked) {
+        claimBox();
         var logo = h('span', { class: 'dir-logo', style: 'width:64px;height:64px;flex-basis:64px;border-radius:14px' });
         if (d.logo) logo.style.backgroundImage = 'url("' + String(d.logo).replace(/["\\\n]/g, '') + '")';
         add(card, h('div', { class: 'row-flat', style: 'justify-content:flex-start;gap:14px' }, logo,
@@ -3581,12 +3708,7 @@
         return;
       }
       add(card, h('p', { class: 'atc-muted', text: 'Not linked to a directory profile yet. Link the profile that is theirs, or make a new one from their details.' }));
-      if (d.claim) {
-        var cc = d.claim.contact || {};
-        add(card, h('div', { class: 'dir-hit', style: 'border-color:#F0A030' }, h('span', null, h('strong', { text: 'Claim to check: ' }), 'they say this profile is theirs: ', h('a', { href: d.claim.url, target: '_blank', rel: 'noopener', text: d.claim.title + ' ↗' }),
-          h('div', { class: 'small atc-muted', text: 'Email we have for that company: ' + (cc.email || 'none') + (cc.phone ? ' · phone ' + cc.phone : '') + '. Their sign-up email did not match, so check before approving (call them, or ask them to write from the company email).' })),
-          h('button', { class: 'btn dark', type: 'button', text: 'Approve claim', onclick: function () { if (confirm('Give ' + d.claim.title + ' to this provider? They can then edit it.')) linkTo(d.claim.id); } })));
-      }
+      claimBox();
       if (d.match) add(card, h('div', { class: 'dir-hit' }, h('span', null, 'Looks like theirs: ', h('a', { href: d.match.url, target: '_blank', rel: 'noopener', text: d.match.title + ' ↗' })),
         h('button', { class: 'btn dark', type: 'button', text: 'Link it', onclick: function () { linkTo(d.match.id); } })));
       var q = h('input', { type: 'search', placeholder: 'Search the directory by company name' });
@@ -3934,7 +4056,7 @@
                 h('div', { class: 'small' }, r.party ? h('a', { href: C.base + 'providers/' + r.party + '/', 'data-go': 'providers/' + r.party, text: 'Provider page' }) : null, r.party && r.id ? ' · ' : null, r.id ? h('a', { href: r.edit, target: '_blank', rel: 'noopener', text: 'Edit profile' }) : null)),
               h('td', { class: 'small' }, r.airports.length ? r.airports.slice(0, 4).map(function (a) { return h('div', { text: a.label }); }) : h('span', { class: 'atc-muted', text: '–' }), r.airports.length > 4 ? h('div', { class: 'atc-muted', text: '+' + (r.airports.length - 4) + ' more' }) : null),
               h('td', null, h('span', { class: 'chip ' + s[1], title: s[2], text: s[0] }),
-                h('div', { class: 'small atc-muted', text: [r.invited ? 'invited ' + r.invited : '', r.joined ? 'signed up ' + r.joined : '', r.party && !r.agreement ? 'agreement not accepted' : '', r.claim ? 'claim waiting' : ''].filter(Boolean).join(' · ') })),
+                h('div', { class: 'small atc-muted', text: [r.invited ? 'invited ' + r.invited : '', r.joined ? 'signed up ' + r.joined : '', r.party && !r.agreement ? 'agreement not accepted' : '', ''].filter(Boolean).join(' · ') }), r.claim ? h('div', { class: 'small' }, h('a', { href: C.base + 'providers/' + r.claim + '/', 'data-go': 'providers/' + r.claim, text: 'Claim waiting: check and approve →' })) : null),
               h('td', { text: r.prices ? String(r.prices) : '–' }),
               h('td', null, r.bookings ? h('strong', { text: String(r.bookings) }) : h('span', { class: 'atc-muted', text: '–' }), r.bookings ? h('div', { class: 'small atc-muted', text: r.completed + ' completed · last ' + r.last }) : null),
               h('td', null, h('span', { class: 'chip ' + b[1], text: b[0] }), r.bl_page && r.backlink === 'found' ? h('div', { class: 'small' }, h('a', { href: r.bl_page, target: '_blank', rel: 'noopener', text: 'Page ↗' })) : null, r.bl_check ? h('div', { class: 'small atc-muted', text: 'checked ' + r.bl_check }) : null));

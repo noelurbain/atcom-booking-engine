@@ -233,10 +233,12 @@ final class ATC_Checkout {
 	private static function save_snapshot( int $id, array $snap ): void {
 		global $wpdb;
 		// The currency a booking was charged in (ATC_Fx) is never lost by a save from an older copy of the booking.
-		if ( ! isset( $snap['fx'] ) ) {
+		if ( ! isset( $snap['fx'] ) || ! isset( $snap['event'] ) ) {
 			$old = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT snapshot FROM ' . self::t( 'bookings' ) . ' WHERE id = %d', $id ) ), true ); // phpcs:ignore
-			if ( is_array( $old ) && isset( $old['fx'] ) ) {
-				$snap['fx'] = $old['fx'];
+			foreach ( array( 'fx', 'event' ) as $k ) { // nor the group event it came through (ATC_Events)
+				if ( ! isset( $snap[ $k ] ) && is_array( $old ) && isset( $old[ $k ] ) ) {
+					$snap[ $k ] = $old[ $k ];
+				}
 			}
 		}
 		$wpdb->update( self::t( 'bookings' ), array( 'snapshot' => wp_json_encode( $snap ), 'updated_at' => self::now() ), array( 'id' => $id ) );

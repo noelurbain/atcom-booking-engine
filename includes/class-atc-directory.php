@@ -271,6 +271,64 @@ final class ATC_Directory {
 		return true;
 	}
 
+	/**
+	 * Staff approves a claim. When the provider already has a profile made from their sign-up, the claimed
+	 * directory profile (the older one, with its address on Google and in our invitations) is kept: their
+	 * description, logo and contacts move onto it where it has none, the sign-up profile goes to the trash and
+	 * its address redirects to the kept one.
+	 */
+	public static function approve_claim( int $party_id, int $post_id ) {
+		$post_id = $post_id ?: self::pending_claim( $party_id );
+		$pend    = (int) get_post_meta( $post_id, self::CLAIM_PENDING, true );
+		if ( ! $post_id || $pend !== $party_id ) {
+			return new WP_Error( 'atc_claim', 'No claim from this provider waits on that profile.', array( 'status' => 404 ) );
+		}
+		$old = self::post_id( $party_id );
+		$res = self::link( $party_id, $post_id );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		if ( $old && $old !== $post_id ) {
+			$from = get_post( $old );
+			$to   = get_post( $post_id );
+			if ( $from && $to ) {
+				if ( '' === trim( wp_strip_all_tags( (string) $to->post_content ) ) && '' !== trim( wp_strip_all_tags( (string) $from->post_content ) ) ) {
+					wp_update_post( array( 'ID' => $post_id, 'post_content' => $from->post_content ) );
+				}
+				$mf = (array) get_post_meta( $old, '_atc', true );
+				$mt = (array) get_post_meta( $post_id, '_atc', true );
+				foreach ( array( 'logo', 'summary', 'phone', 'whatsapp', 'address', 'services', 'destinations', 'gallery' ) as $k ) {
+					if ( empty( $mt[ $k ] ) && ! empty( $mf[ $k ] ) ) {
+						$mt[ $k ] = $mf[ $k ];
+					}
+				}
+				update_post_meta( $post_id, '_atc', $mt );
+				if ( ! get_post_meta( $post_id, '_atc_site', true ) && get_post_meta( $old, '_atc_site', true ) ) {
+					update_post_meta( $post_id, '_atc_site', get_post_meta( $old, '_atc_site', true ) );
+				}
+				if ( 'engine' === get_post_meta( $old, '_atc_src', true ) ) {
+					if ( 'publish' === $from->post_status && '' !== $from->post_name ) {
+						add_post_meta( $post_id, '_wp_old_slug', $from->post_name );
+					}
+					wp_trash_post( $old );
+				}
+			}
+		}
+		ATC_Install::log( 'party', $party_id, 'directory_claim_approved', array( 'post_id' => $post_id, 'merged_from' => $old && $old !== $post_id ? $old : 0, 'by' => get_current_user_id() ) );
+		return self::profile( $party_id );
+	}
+
+	/** Staff rejects a claim: the profile stays unowned and claimable. */
+	public static function reject_claim( int $party_id, int $post_id ) {
+		$post_id = $post_id ?: self::pending_claim( $party_id );
+		if ( ! $post_id || (int) get_post_meta( $post_id, self::CLAIM_PENDING, true ) !== $party_id ) {
+			return new WP_Error( 'atc_claim', 'No claim from this provider waits on that profile.', array( 'status' => 404 ) );
+		}
+		delete_post_meta( $post_id, self::CLAIM_PENDING );
+		ATC_Install::log( 'party', $party_id, 'directory_claim_rejected', array( 'post_id' => $post_id, 'by' => get_current_user_id() ) );
+		return self::profile( $party_id );
+	}
+
 	/** The profile a provider asked to claim, still waiting for our team. */
 	public static function pending_claim( int $party_id ): int {
 		global $wpdb;
@@ -547,11 +605,12 @@ final class ATC_Directory {
 			'airport'   => $a ? ATC_Catalog::airport_label( $a ) : '',
 			'provider_live' => $p && 'live' === $p['status'],
 		);
+		// A claim can wait while they already have a profile made from their sign-up (Flarent, 7 Dec 2026).
+		$claim        = self::pending_claim( $party_id );
+		$out['claim'] = $claim && $claim !== $pid ? array( 'id' => $claim, 'title' => get_the_title( $claim ), 'url' => get_permalink( $claim ), 'contact' => (array) get_post_meta( $claim, self::CLAIM_CONTACT, true ), 'invited' => (string) get_post_meta( $claim, self::CLAIM_INVITED, true ) ) : null;
 		if ( ! $pid ) {
 			$match           = self::find_match( $party_id );
 			$out['match']    = $match ? array( 'id' => $match, 'title' => get_the_title( $match ), 'url' => get_permalink( $match ) ) : null;
-			$claim           = self::pending_claim( $party_id );
-			$out['claim']    = $claim ? array( 'id' => $claim, 'title' => get_the_title( $claim ), 'url' => get_permalink( $claim ), 'contact' => (array) get_post_meta( $claim, self::CLAIM_CONTACT, true ) ) : null;
 			return $out;
 		}
 		$post = get_post( $pid );

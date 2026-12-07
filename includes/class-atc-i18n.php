@@ -928,7 +928,9 @@ final class ATC_I18n {
 	 * never translated, so never queued.
 	 */
 	public static function looks_like_place( string $s ): bool {
-		return 0 === strpos( $s, '→' ) || substr_count( $s, ',' ) >= 2 || (bool) preg_match( '/[€£]|CA\$/u', $s ) || (bool) preg_match( '/\p{Han}|\p{Thai}|\p{Arabic}|\p{Myanmar}|\p{Hangul}|\p{Cyrillic}/u', $s );
+		// Two commas = an address ("Calle 5, Centro, Cancún") only in short texts: a sentence like "Joining is
+		// free. You set your prices, and …, so you keep …" is prose and must be translated (7 Dec 2026).
+		return 0 === strpos( $s, '→' ) || ( substr_count( $s, ',' ) >= 2 && str_word_count( $s ) <= 10 ) || (bool) preg_match( '/[€£]|CA\$/u', $s ) || (bool) preg_match( '/\p{Han}|\p{Thai}|\p{Arabic}|\p{Myanmar}|\p{Hangul}|\p{Cyrillic}/u', $s );
 	}
 
 	/** One-off (0.92.3): drop the queued search/checkout addresses that filled the list on 3 Dec. */

@@ -324,8 +324,14 @@ window.atcTrack.push(function(){posthog.init(<?php echo wp_json_encode( $ph ); ?
 
 	/** Checkout started: the booking exists, before payment. */
 	public static function placed( array $b ): void {
-		if ( empty( $b['snap']['src'] ) ) {
-			$b['snap']['src'] = self::source();
+		$ev = empty( $b['snap']['event'] ) && class_exists( 'ATC_Events' ) ? ATC_Events::for_booking( $b ) : 0;
+		if ( empty( $b['snap']['src'] ) || $ev ) {
+			if ( empty( $b['snap']['src'] ) ) {
+				$b['snap']['src'] = self::source();
+			}
+			if ( $ev ) {
+				$b['snap']['event'] = $ev; // the group event it came through (Control → Events)
+			}
 			ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
 		}
 		self::server_event( 'atcom_booking_placed', ATC_Insights::visitor(), self::props( $b ) + array( 'source' => (string) ( $b['snap']['src']['channel'] ?? '' ) ) );

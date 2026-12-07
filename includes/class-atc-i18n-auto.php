@@ -1022,6 +1022,16 @@ final class ATC_I18n_Auto {
 				$added[ $l ] += ATC_I18n::add_missing( $chunk, $l, 'portal', '/portal/' );
 			}
 		}
+		// Partner emails with fixed wording (the claim invitation): run one through each language so every
+		// sentence is queued before the next invitation goes out.
+		$ids = get_posts( array( 'post_type' => 'atc_provider', 'post_status' => 'publish', 'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_atc_airport' ) ); // phpcs:ignore
+		$pid = (int) ( $ids[0] ?? 0 );
+		if ( $pid && class_exists( 'ATC_Directory' ) ) {
+			$m = ATC_Directory::claim_mail( $pid );
+			foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
+				ATC_I18n::mail( (string) $m['subject'], (string) $m['html'], $l );
+			}
+		}
 		update_option( 'atc_i18n_portal_seeded', ATC_VERSION, false );
 		return array( 'texts' => count( $texts ), 'queued' => $added );
 	}
