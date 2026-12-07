@@ -49,7 +49,10 @@ final class ATC_Mail {
 		// Provider and affiliate emails go out in the company's language (picked in the portal, else its
 		// country's), only once every text of that email is translated: never half English (7 Dec 2026).
 		$partner = false;
-		if ( '' === $lang && 'team' !== ( $opts['kind'] ?? '' ) && class_exists( 'ATC_I18n' ) && strtolower( $to ) !== strtolower( (string) ATC_Settings::get( 'from_email' ) ) ) {
+		if ( '' === $lang && ! empty( $opts['lang_complete'] ) ) {
+			$lang    = (string) $opts['lang_complete']; // only if fully translated (claim invites by country)
+			$partner = true;
+		} elseif ( '' === $lang && 'team' !== ( $opts['kind'] ?? '' ) && class_exists( 'ATC_I18n' ) && strtolower( $to ) !== strtolower( (string) ATC_Settings::get( 'from_email' ) ) ) {
 			$pid = (int) ( $opts['party_id'] ?? 0 ) ?: ATC_I18n::party_by_email( $to );
 			if ( $pid ) {
 				$lang    = ATC_I18n::party_lang( $pid );

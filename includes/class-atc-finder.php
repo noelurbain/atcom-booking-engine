@@ -24,8 +24,153 @@ final class ATC_Finder {
 	/** Link pages and social profiles: not the company's own site, never read for an email. */
 	const LINK_HUBS = array( 'linktr.ee', 'wa.me', 'whatsapp.com', 'facebook.com', 'instagram.com', 'tiktok.com', 'linkin.bio', 'beacons.ai', 'bio.link', 'msha.ke', 'taplink' );
 
+	const BATCH   = 'atc_find_batch';      // airports queued for "find 5 companies" (coverage), worked one at a time
+	const BATCH_Q = 'atc_find_batch_queue';
+	const INVITES = 'atc_invite_at_9';      // airport id => queued at: claim invites go out at 9:00 airport time
+	const LOG     = 'atc_find_batch_log';
+
 	public static function init(): void {
 		add_action( self::HOOK, array( __CLASS__, 'run' ) );
+		add_action( self::BATCH, array( __CLASS__, 'batch_step' ) );
+		add_action( 'atc_hourly', array( __CLASS__, 'invites_at_9' ) );
+	}
+
+	/* ---------- Coverage: 5 companies per airport (Noel, 7 Dec 2026) ---------- */
+
+	/** Queue airports (ids or IATA codes): each gets up to $want local companies with a directory profile. */
+	public static function queue( array $airports, int $want = 5, bool $invite = true ): array {
+		global $wpdb;
+		$q = (array) get_option( self::BATCH_Q, array() );
+		$n = 0;
+		foreach ( $airports as $a ) {
+			$id = is_numeric( $a ) ? (int) $a : (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . ATC_Schema::table( 'airports' ) . ' WHERE iata = %s', strtoupper( (string) $a ) ) ); // phpcs:ignore
+			if ( $id && ! isset( $q[ $id ] ) ) {
+				$q[ $id ] = array( 'want' => max( 1, min( 10, $want ) ), 'invite' => $invite );
+				++$n;
+			}
+		}
+		update_option( self::BATCH_Q, $q, false );
+		if ( $q && ! wp_next_scheduled( self::BATCH ) ) {
+			wp_schedule_single_event( time() + 5, self::BATCH );
+		}
+		return array( 'queued' => $n, 'waiting' => count( $q ) );
+	}
+
+	/** One airport per run, then the next in 20 seconds. */
+	public static function batch_step(): void {
+		$q = (array) get_option( self::BATCH_Q, array() );
+		if ( ! $q ) {
+			return;
+		}
+		$aid = (int) array_key_first( $q );
+		$job = $q[ $aid ];
+		unset( $q[ $aid ] );
+		update_option( self::BATCH_Q, $q, false );
+		$res = self::for_airport( $aid, (int) $job['want'], ! empty( $job['invite'] ) );
+		$log = (array) get_option( self::LOG, array() );
+		array_unshift( $log, array( 'at' => current_time( 'mysql', true ) ) + $res );
+		update_option( self::LOG, array_slice( $log, 0, 200 ), false );
+		if ( $q ) {
+			wp_schedule_single_event( time() + 20, self::BATCH );
+		}
+	}
+
+	/**
+	 * Up to $want local companies for this airport from Google Maps (those with an email first), as directory
+	 * profiles (no prices). Companies already in the directory for it count toward $want. With $invite, their
+	 * claim invitation goes out at 9:00 airport time (invites_at_9).
+	 */
+	public static function for_airport( int $aid, int $want = 5, bool $invite = true ): array {
+		$air = ATC_Catalog::airport( $aid );
+		if ( ! $air ) {
+			return array( 'airport' => $aid, 'error' => 'unknown airport' );
+		}
+		$have  = count( ATC_Companies::ids_for( $aid ) );
+		$need  = max( 0, $want - $have );
+		$found = $need ? self::companies( $air ) : array();
+		$pick  = array_slice( $found, 0, $need ); // sorted: with an email first, then most reviews
+		if ( $pick ) {
+			ATC_Companies::setup(
+				array(
+					'airport_id' => $aid,
+					'apply'      => false,
+					'companies'  => array_map(
+						static fn( $c ) => array(
+							'name'     => $c['name'],
+							'summary'  => 'Private transfers and airport transportation in ' . $air['city'] . '.',
+							'location' => (string) $air['city'],
+							'phone'    => $c['phone'],
+							'email'    => $c['email'],
+							'website'  => $c['website'],
+						),
+						$pick
+					),
+				)
+			);
+		}
+		$with = count( array_filter( $pick, static fn( $c ) => '' !== $c['email'] ) );
+		if ( $invite ) {
+			$inv         = (array) get_option( self::INVITES, array() );
+			$inv[ $aid ] = time();
+			update_option( self::INVITES, $inv, false );
+			self::warm_invite( $aid, (string) $air['country'] );
+		}
+		return array(
+			'airport'    => (string) ( $air['iata'] ?: $air['name'] ),
+			'had'        => $have,
+			'found'      => count( $found ),
+			'added'      => count( $pick ),
+			'with_email' => $with,
+			'names'      => array_map( static fn( $c ) => $c['name'] . ( $c['email'] ? '' : ' (no email)' ), $pick ),
+		);
+	}
+
+	/** Render one invitation in the airport's language so its texts are queued for the translator before 9:00. */
+	private static function warm_invite( int $aid, string $country ): void {
+		$l    = ATC_I18n::country_lang( $country );
+		$rows = '' !== $l ? ATC_Directory::claim_batch( array( $aid ) ) : array();
+		if ( $rows ) {
+			$m = ATC_Directory::claim_mail( (int) $rows[0]['id'], (string) $rows[0]['airport'] );
+			ATC_I18n::mail( (string) $m['subject'], (string) $m['html'], $l );
+		}
+	}
+
+	/** Hourly: claim invitations for queued airports where it is now 9 in the morning (Mon–Sat). */
+	public static function invites_at_9(): void {
+		$inv = (array) get_option( self::INVITES, array() );
+		if ( ! $inv ) {
+			return;
+		}
+		$log = (array) get_option( self::LOG, array() );
+		foreach ( array_keys( $inv ) as $aid ) {
+			$air = ATC_Catalog::airport( (int) $aid );
+			if ( ! $air ) {
+				unset( $inv[ $aid ] );
+				continue;
+			}
+			try {
+				$now = new DateTimeImmutable( 'now', new DateTimeZone( (string) $air['timezone'] ?: 'UTC' ) );
+			} catch ( Exception $e ) {
+				$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+			}
+			if ( 9 !== (int) $now->format( 'G' ) || '7' === $now->format( 'N' ) ) {
+				continue;
+			}
+			$r = ATC_Directory::send_claim_invites( 20, '', array( (int) $aid ) );
+			unset( $inv[ $aid ] );
+			array_unshift( $log, array( 'at' => current_time( 'mysql', true ), 'airport' => (string) ( $air['iata'] ?: $air['name'] ), 'invites' => is_wp_error( $r ) ? $r->get_error_message() : (int) ( $r['sent'] ?? 0 ), 'local' => $now->format( 'D H:i' ) ) );
+		}
+		update_option( self::INVITES, $inv, false );
+		update_option( self::LOG, array_slice( $log, 0, 200 ), false );
+	}
+
+	public static function batch_status(): array {
+		$inv = (array) get_option( self::INVITES, array() );
+		return array(
+			'queued'          => array_keys( (array) get_option( self::BATCH_Q, array() ) ),
+			'invites_waiting' => array_keys( $inv ),
+			'log'             => array_slice( (array) get_option( self::LOG, array() ), 0, 120 ),
+		);
 	}
 
 	public static function schedule( int $quote_id ): void {
@@ -86,7 +231,8 @@ final class ATC_Finder {
 		$seen = array();
 		$out  = array();
 		$city = (string) ( $air['city'] ?: $air['name'] );
-		foreach ( array( 'private airport transfer ' . $city, 'airport transportation ' . $air['name'], 'transporte privado aeropuerto ' . $city ) as $text ) {
+		$local = in_array( strtoupper( (string) $air['country'] ), array( 'BR', 'PT' ), true ) ? 'transfer privativo aeroporto ' . $city : 'transporte privado aeropuerto ' . $city;
+		foreach ( array( 'private airport transfer ' . $city, 'airport transportation ' . $air['name'], $local ) as $text ) {
 			$res = wp_remote_post(
 				'https://places.googleapis.com/v1/places:searchText',
 				array(

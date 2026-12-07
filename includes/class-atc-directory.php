@@ -330,7 +330,7 @@ final class ATC_Directory {
 		return array( 'rows' => $rows, 'waiting' => count( array_filter( $rows, static fn( $r ) => '' === $r['invited'] ) ) );
 	}
 
-	private static function claim_mail( int $pid, string $airport = '' ): array {
+	public static function claim_mail( int $pid, string $airport = '' ): array {
 		$title = html_entity_decode( get_the_title( $pid ), ENT_QUOTES );
 		if ( '' === $airport ) {
 			$aid = (int) strtok( (string) get_post_meta( $pid, '_atc_airport', true ), ',' );
@@ -372,7 +372,7 @@ final class ATC_Directory {
 				if ( isset( $rows[ $c['id'] ] ) || ! empty( $c['contact']['party'] ) || '' === $c['contact']['email'] || ! self::claimable( (int) $c['id'] ) ) {
 					continue;
 				}
-				$rows[ $c['id'] ] = array( 'id' => (int) $c['id'], 'title' => $c['name'], 'email' => $c['contact']['email'], 'airport' => (string) $a['name'], 'invited' => (string) get_post_meta( (int) $c['id'], self::CLAIM_INVITED, true ) );
+				$rows[ $c['id'] ] = array( 'id' => (int) $c['id'], 'title' => $c['name'], 'email' => $c['contact']['email'], 'airport' => (string) $a['name'], 'country' => (string) $a['country'], 'invited' => (string) get_post_meta( (int) $c['id'], self::CLAIM_INVITED, true ) );
 			}
 		}
 		return array_values( $rows );
@@ -402,7 +402,8 @@ final class ATC_Directory {
 				break;
 			}
 			$m = self::claim_mail( $r['id'], (string) ( $r['airport'] ?? '' ) );
-			if ( ATC_Mail::send( $r['email'], $m['subject'], $m['html'], array( 'kind' => 'directory_claim' ) ) ) {
+			$cc = (string) ( $r['country'] ?? '' );
+			if ( ATC_Mail::send( $r['email'], $m['subject'], $m['html'], array( 'kind' => 'directory_claim', 'lang_complete' => ATC_I18n::country_lang( $cc ) ) ) ) {
 				update_post_meta( $r['id'], self::CLAIM_INVITED, current_time( 'mysql', true ) );
 				++$sent;
 			} else {
