@@ -111,6 +111,7 @@ final class ATC_I18n_Auto {
 	/* ---------- Driver ---------- */
 
 	public static function tick(): void {
+		ATC_I18n::purge_ui_places(); // once (0.92.3)
 		$o = self::opts();
 		if ( empty( $o['on'] ) ) {
 			return;

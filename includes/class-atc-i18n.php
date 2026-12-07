@@ -714,9 +714,17 @@ final class ATC_I18n {
 				}
 				if ( preg_match( '/^<a\b/i', $p ) ) {
 					$p = preg_replace_callback(
-						'/\bhref=(["\'])(' . preg_quote( $home, '/' ) . '[^"\']*)\1/i',
-						static function ( $m ) use ( $l ) {
+						// Full links to our site, and links written as /path/ inside page text (7 Dec: the new route
+						// sections linked /cancun-airport-to-puerto-morelos/ and stayed English on /es/ pages).
+						'/\bhref=(["\'])(' . preg_quote( $home, '/' ) . '[^"\']*|\/(?!\/)[^"\']*)\1/i',
+						static function ( $m ) use ( $l, $home ) {
 							$url = html_entity_decode( $m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+							if ( '/' === $url[0] ) {
+								if ( preg_match( '#^/(' . implode( '|', array_keys( self::LANGS ) ) . ')/#', $url ) || 0 === strpos( $url, '/wp-' ) ) {
+									return $m[0]; // already in a language, or not a page
+								}
+								$url = $home . $url;
+							}
 							$loc = self::url_in( $url, $l );
 							if ( null === $loc ) {
 								return $m[0];
@@ -872,16 +880,39 @@ final class ATC_I18n {
 		global $wpdb;
 		$t = self::t( 'i18n' );
 		$n = 0;
-		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t} WHERE status = 'missing'" ) > 30000 ) { // phpcs:ignore
+		// Separate caps: texts the browser saw on search and checkout ('ui') can never block page texts again.
+		// Until 7 Dec one cap of 30,000 for both filled up with hotel addresses and froze page translation from 3 Dec.
+		$ui = 0 !== strpos( $scope, 'post:' );
+		if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t} WHERE status = 'missing' AND scope " . ( $ui ? '=' : '<>' ) . " 'ui'" ) > ( $ui ? 5000 : 30000 ) ) { // phpcs:ignore
 			return 0;
 		}
 		foreach ( array_slice( $srcs, 0, 800 ) as $s ) {
 			$s = mb_substr( (string) $s, 0, 2000 );
-			if ( '' === $s ) {
+			if ( '' === $s || ( $ui && self::looks_like_place( $s ) ) ) {
 				continue;
 			}
 			$n += (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$t} (lang, hash, src, dst, scope, url, status, updated_at) VALUES (%s, %s, %s, NULL, %s, %s, 'missing', %s)", $l, sha1( $s ), $s, $scope, mb_substr( $url, 0, 255 ), current_time( 'mysql', true ) ) ); // phpcs:ignore
 		}
+		return $n;
+	}
+
+	/**
+	 * A hotel name or address a traveler typed or Google returned ("→ Lloyd's Inn Bali, Jl. Double Six, …"):
+	 * never translated, so never queued.
+	 */
+	public static function looks_like_place( string $s ): bool {
+		return 0 === strpos( $s, '→' ) || substr_count( $s, ',' ) >= 2 || (bool) preg_match( '/\p{Han}|\p{Thai}|\p{Arabic}|\p{Myanmar}|\p{Hangul}|\p{Cyrillic}/u', $s );
+	}
+
+	/** One-off (0.92.3): drop the queued search/checkout addresses that filled the list on 3 Dec. */
+	public static function purge_ui_places(): int {
+		global $wpdb;
+		if ( get_option( 'atc_i18n_ui_purged' ) ) {
+			return 0;
+		}
+		$t = self::t( 'i18n' );
+		$n = (int) $wpdb->query( "DELETE FROM {$t} WHERE status = 'missing' AND scope = 'ui' AND (url LIKE '%/search/%' OR url LIKE '%/checkout/%' OR url LIKE '%/search?%')" ); // phpcs:ignore
+		update_option( 'atc_i18n_ui_purged', time(), false );
 		return $n;
 	}
 
