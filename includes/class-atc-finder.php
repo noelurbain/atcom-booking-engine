@@ -19,8 +19,8 @@ final class ATC_Finder {
 	const SKIP = array( 'suntransfers', 'welcomepickups', 'kiwitaxi', 'getyourguide', 'viator', 'booking.com', 'uber.', 'lyft.', 'didi', 'cabify', 'hoppa', 'holidaytaxis', 'gotransfer', 'airportshuttles', 'goairportshuttle', 'shuttledirect', 'blacklane', 'mozio', 'tripadvisor', 'expedia', 'rentalcars', 'hertz', 'avis', 'europcar', 'sixt', 'enterprise', 'budget', 'facebook.com', 'instagram.com', 'etransfers', 'transfers.dv', 'sacbetransfers' );
 
 	/** Google Maps types and name words of businesses that aren't transport companies for travelers. */
-	const NOT_TYPES = array( 'airport', 'car_rental', 'parking', 'moving_company', 'storage', 'car_dealer', 'car_repair', 'gas_station', 'lodging', 'hotel', 'resort_hotel', 'airstrip' );
-	const NOT_NAMES = '/\\b(rent|rental|rentals|renta|car hire|alquiler|aluguel|locadora|parking|parq|estacionamiento|estacionamento|aviation|aviación|aviação|fbo|flights?|airlines?|moving|mudanzas?|mudanças|storage|courier|cargo|freight)\\b/iu';
+	const NOT_TYPES = array( 'airport', 'car_rental', 'parking', 'moving_company', 'storage', 'car_dealer', 'car_repair', 'gas_station', 'lodging', 'hotel', 'resort_hotel', 'airstrip', 'bus_station', 'transit_station', 'train_station', 'subway_station', 'department_store', 'shopping_mall', 'cafe', 'restaurant', 'store' );
+	const NOT_NAMES = '/\\b(rent|rental|rentals|renta|car hire|alquiler|aluguel|locadora|parking|parq|estacionamiento|estacionamento|aviation|aviación|aviação|fbo|flights?|airlines?|moving|mudanzas?|mudanças|storage|courier|cargo|freight|fletes|acarreos|vuelos?|terminal|autobus(es)?|omnibus|bus station|tren|toll(booth)?|capufe|caseta|heli\\w*|ambulance|care)\\b/iu';
 
 	private static function km( float $a, float $b, float $c, float $d ): float {
 		$r = M_PI / 180;
