@@ -461,14 +461,19 @@ final class ATC_Checkout {
 
 	/** Car seats asked for where the provider has no priced seat extra: requested on the driver notes. */
 	public static function seat_request( array $in ): array {
-		$out = array();
-		foreach ( array( 'seat_infant' => 'infant seat', 'seat_child' => 'child seat', 'seat_booster' => 'booster seat' ) as $k => $label ) {
-			$n = max( 0, min( 4, (int) ( $in[ $k ] ?? 0 ) ) );
-			if ( $n ) {
-				$out[] = $n . ' ' . $label . ( $n > 1 ? 's' : '' );
+		// One free seat per booking: the dropdown (seat_kind), or the first of the old counters.
+		$labels = array( 'infant' => 'infant seat', 'child' => 'child seat', 'booster' => 'booster seat' );
+		$kind   = sanitize_key( (string) ( $in['seat_kind'] ?? '' ) );
+		if ( ! isset( $labels[ $kind ] ) ) {
+			$kind = '';
+			foreach ( array_keys( $labels ) as $k ) {
+				if ( (int) ( $in[ 'seat_' . $k ] ?? 0 ) > 0 ) {
+					$kind = $k;
+					break;
+				}
 			}
 		}
-		return $out;
+		return '' === $kind ? array() : array( '1 ' . $labels[ $kind ] );
 	}
 
 	private static function notes_with_seats( array $in ): string {

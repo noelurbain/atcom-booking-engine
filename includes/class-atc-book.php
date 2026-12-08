@@ -98,7 +98,7 @@ final class ATC_Book {
 			<div class="ab-pills" role="group" aria-label="Trip type">
 				<button type="button" data-trip="one_way" aria-pressed="<?php echo $round ? 'false' : 'true'; ?>">One way</button>
 				<button type="button" data-trip="round_trip" aria-pressed="<?php echo $round ? 'true' : 'false'; ?>">Round trip</button>
-				<button type="button" data-ab-mode="p2p" aria-pressed="false">Hotel to hotel</button>
+				<button type="button" data-ab-mode="p2p" aria-pressed="false" hidden>Hotel to hotel</button><?php // Hidden for now (Noel, 8 Dec); the code stays. ?>
 			</div>
 			<input type="hidden" name="mode" value="" disabled>
 			<div class="ab-row">
@@ -883,11 +883,23 @@ final class ATC_Book {
 						$sv  = static fn( $k, $word ) => preg_match( '/(\d+) ' . $word . '/', $was, $m ) ? (int) $m[1] : 0;
 						?>
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-seats">
-						<h2 id="ab-h-seats">Car seats for children <span class="ab-muted">(optional)</span></h2>
-						<p class="ab-muted">Travelling with a baby or a small child? Ask for a seat here. We confirm it with your driver’s company before your trip and tell you if there is a charge.</p>
-						<?php echo $step( 'seat_infant', 'Infant seat', 'Rear-facing, babies up to about 1 year', $sv( 'seat_infant', 'infant seat' ) ); // phpcs:ignore ?>
-						<?php echo $step( 'seat_child', 'Child seat', 'About 1 to 4 years', $sv( 'seat_child', 'child seat' ) ); // phpcs:ignore ?>
-						<?php echo $step( 'seat_booster', 'Booster seat', 'About 4 to 12 years', $sv( 'seat_booster', 'booster seat' ) ); // phpcs:ignore ?>
+						<h2 id="ab-h-seats">Car seat for a child <span class="ab-muted">(optional, free)</span></h2>
+						<?php
+						$seat_now = '';
+						foreach ( array( 'infant' => 'infant seat', 'child' => 'child seat', 'booster' => 'booster seat' ) as $sk => $sw ) {
+							if ( '' === $seat_now && ( $sv( 'seat_' . $sk, $sw ) || $sk === $v( 'seat_kind' ) ) ) {
+								$seat_now = $sk;
+							}
+						}
+						?>
+						<div class="ab-field"><label for="ab-seat">One free car seat per booking. Need more? Write it in the notes and we confirm it with you.</label>
+							<select id="ab-seat" name="seat_kind">
+								<option value="">No car seat</option>
+								<option value="infant" <?php selected( $seat_now, 'infant' ); ?>>Infant seat · rear-facing, babies up to about 1 year</option>
+								<option value="child" <?php selected( $seat_now, 'child' ); ?>>Child seat · about 1 to 4 years</option>
+								<option value="booster" <?php selected( $seat_now, 'booster' ); ?>>Booster seat · about 4 to 12 years</option>
+							</select>
+						</div>
 					</section>
 					<?php endif; ?>
 

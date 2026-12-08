@@ -206,8 +206,9 @@
       var bIn = bField.querySelector('[data-ab-b]'), blat = bField.querySelector('input[name=blat]'), blng = bField.querySelector('input[name=blng]');
       var p2p = false;
       function setMode(on) {
-        p2p = on;
+        // Click One way first: its handler would switch hotel to hotel back off if p2p were already true.
         if (on) { setDir(false); form.querySelector('[data-trip=one_way]').click(); }
+        p2p = on;
         modeIn.disabled = !on; modeIn.value = on ? 'p2p' : '';
         bField.hidden = !on; bIn.disabled = blat.disabled = blng.disabled = !on; bIn.required = on;
         modeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
