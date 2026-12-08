@@ -289,6 +289,27 @@ final class ATC_Trips {
 		return array( 'ok' => true );
 	}
 
+	/** Our team marks a ride completed (the provider couldn't, e.g. an old-site booking). After pickup time only. */
+	public static function complete_for_team( string $number, int $leg_id, string $how ) {
+		global $wpdb;
+		$l = $wpdb->get_row( $wpdb->prepare( 'SELECT l.*, b.status AS bstatus FROM ' . self::t( 'booking_legs' ) . ' l JOIN ' . self::t( 'bookings' ) . ' b ON b.id = l.booking_id WHERE l.id = %d AND b.number = %s', $leg_id, $number ), ARRAY_A );
+		if ( ! $l ) {
+			return new WP_Error( 'atc_not_found', 'Ride not found on this booking.', array( 'status' => 404 ) );
+		}
+		if ( ! in_array( $l['bstatus'], array( 'confirmed', 'completed' ), true ) ) {
+			return new WP_Error( 'atc_closed', 'This booking is cancelled.', array( 'status' => 409 ) );
+		}
+		$ok = self::open( $l );
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
+		if ( strtotime( $l['pickup_at'] . ' UTC' ) > time() ) {
+			return new WP_Error( 'atc_early', 'A ride can be marked completed only after its pickup time.', array( 'status' => 409 ) );
+		}
+		self::close( $l, 'completed', 'team', mb_substr( sanitize_text_field( $how ), 0, 200 ) );
+		return array( 'ok' => true, 'leg' => $leg_id, 'status' => 'completed' );
+	}
+
 	/** Confirm every ride of a booking at once (the list's button). */
 	public static function acknowledge_booking( int $pid, string $number ) {
 		$b = ATC_Checkout::find( $number );

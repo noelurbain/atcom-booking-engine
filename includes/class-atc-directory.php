@@ -370,6 +370,36 @@ final class ATC_Directory {
 	}
 
 	/** Profiles nobody owns yet, with an email we found: who can get the claim invitation, and who already did. */
+	/**
+	 * Take a directory profile offline (draft: no page, out of the sitemap and of claim invites) or back online.
+	 * Rule: only when the company asks to be removed, or Noel asks.
+	 */
+	public static function set_offline( int $post_id, bool $off, string $reason ) {
+		$p = get_post( $post_id );
+		if ( ! $p || self::PT !== $p->post_type ) {
+			return new WP_Error( 'atc_not_found', 'Directory profile not found.', array( 'status' => 404 ) );
+		}
+		$reason = mb_substr( trim( sanitize_text_field( $reason ) ), 0, 300 );
+		if ( $off && '' === $reason ) {
+			return new WP_Error( 'atc_reason', 'Say why it goes offline (e.g. "The company asked to be removed by email on 8 Dec").', array( 'status' => 400 ) );
+		}
+		$url = get_permalink( $post_id );
+		wp_update_post( array( 'ID' => $post_id, 'post_status' => $off ? 'draft' : 'publish' ) );
+		if ( $off ) {
+			update_post_meta( $post_id, '_atc_offline', array( 'at' => gmdate( 'Y-m-d H:i:s' ), 'by' => get_current_user_id(), 'reason' => $reason ) );
+			if ( ! get_post_meta( $post_id, self::CLAIM_INVITED, true ) ) {
+				update_post_meta( $post_id, self::CLAIM_INVITED, 'skipped' );
+			}
+		} else {
+			delete_post_meta( $post_id, '_atc_offline' );
+		}
+		ATC_Install::log( 'directory', $post_id, $off ? 'directory_offline' : 'directory_online', array( 'reason' => $reason, 'by' => get_current_user_id() ) );
+		if ( $url && class_exists( 'CDN_Clear_Cache_Api' ) ) {
+			CDN_Clear_Cache_Api::cache_api_call( array( $url ), 'purge' );
+		}
+		return array( 'ok' => true, 'id' => $post_id, 'title' => get_the_title( $post_id ), 'status' => get_post_status( $post_id ), 'url' => $url );
+	}
+
 	public static function claim_invites(): array {
 		global $wpdb;
 		$ids  = $wpdb->get_col( $wpdb->prepare( "SELECT m.post_id FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type = %s AND p.post_status = 'publish' WHERE m.meta_key = %s", self::PT, self::CLAIM_CONTACT ) );

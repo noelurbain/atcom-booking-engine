@@ -94,6 +94,7 @@ final class ATC_REST_Control {
 			}
 		);
 		$bk( 'reach', static fn( $n, $b ) => ATC_Today::confirm_reach( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['note'] ?? '' ) ) );
+		$bk( 'complete', static fn( $n, $b ) => ATC_Trips::complete_for_team( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['how'] ?? '' ) ) );
 		$bk( 'ack', static fn( $n, $b ) => ATC_Trips::acknowledge_for_provider( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['how'] ?? '' ) ) );
 		$bk( 'charge', static fn( $n, $b ) => ATC_Charges::request( $n, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ), (string) ( $b['reason'] ?? '' ), (int) ( $b['leg'] ?? 0 ) ) );
 		$bk( 'charge-cancel', static fn( $n, $b ) => ATC_Charges::cancel( $n, sanitize_key( (string) ( $b['id'] ?? '' ) ) ) );
@@ -241,6 +242,8 @@ final class ATC_REST_Control {
 			)
 		);
 		self::route( '/directory/claim-contacts', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Directory::import_claim_contacts( (array) ( self::body( $r )['rows'] ?? array() ) ) ) ) );
+		self::route( '/directory/(?P<id>\\d+)/offline', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Directory::set_offline( (int) $r['id'], true, (string) ( self::body( $r )['reason'] ?? '' ) ) ) ) );
+		self::route( '/directory/(?P<id>\\d+)/online', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Directory::set_offline( (int) $r['id'], false, (string) ( self::body( $r )['reason'] ?? '' ) ) ) ) );
 		self::route( '/directory/search', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Directory::search( (string) $r['q'] ) ) ) );
 		self::route(
 			'/providers/(?P<id>\\d+)/directory',

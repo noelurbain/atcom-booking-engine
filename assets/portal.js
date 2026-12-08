@@ -44,6 +44,25 @@
       });
     });
   }
+  // File upload with progress and a time limit, so a slow or blocked upload never looks frozen.
+  function upload(path, fd, onPct) {
+    return new Promise(function (resolve, reject) {
+      var x = new XMLHttpRequest();
+      x.open('POST', C.rest + path);
+      x.withCredentials = true;
+      x.setRequestHeader('X-WP-Nonce', C.nonce);
+      x.timeout = 180000;
+      if (x.upload && onPct) x.upload.onprogress = function (e) { if (e.lengthComputable) onPct(Math.min(99, Math.round(100 * e.loaded / e.total))); };
+      x.onload = function () {
+        var data = {}; try { data = JSON.parse(x.responseText); } catch (e) {}
+        if (x.status >= 200 && x.status < 300) return resolve(data);
+        reject(new Error((data && data.message) || (x.status === 413 ? 'The file is too big for our server. Files up to 10 MB, please.' : 'Upload failed (error ' + x.status + '). Try again, or email the file to ' + (C.support || 'us') + '.')));
+      };
+      x.onerror = function () { reject(new Error('The connection dropped during the upload. Check your internet and try again.')); };
+      x.ontimeout = function () { reject(new Error('The upload took too long. Try a smaller file (a photo of the page works), or email it to ' + (C.support || 'us') + '.')); };
+      x.send(fd);
+    });
+  }
   var toastTimer;
   function toast(msg, bad) {
     var t = document.getElementById('atc-toast');
@@ -201,6 +220,8 @@
       add(side, navLink(v[0], v[1] + (v[0] === 'airports' && me.airports.length > 1 ? ' (' + me.airports.length + ')' : '')));
     });
     add(side, h('button', { class: 'side-help', type: 'button', 'data-nav': 'help', onclick: function () { welcomeTour(); } }, h('span', { class: 'q', text: '?' }), 'Show me around'));
+    // Also in the menu: on phones the header link is easy to miss.
+    if (C.logout) add(side, h('a', { class: 'side-signout', href: C.logout, text: 'Sign out' }));
   }
 
   function route() {
@@ -1938,16 +1959,19 @@
     me.doc_types.forEach(function (t) {
       var docs = me.documents.filter(function (d) { return d.type === t.type; });
       var latest = docs[0];
-      var file = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png,image/webp' });
+      var file = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png,image/webp,image/heic,.heic' });
       var exp = h('input', { type: 'date' });
       var btn = h('button', { class: 'btn dark', type: 'submit', text: latest ? 'Upload a new one' : 'Upload' });
       var form = h('form', { class: 'grid3 align-end', onsubmit: function (e) {
         e.preventDefault();
         if (!file.files.length) { file.focus(); return; }
+        var f = file.files[0];
+        if (f.size > 10 * 1024 * 1024) { fail(new Error('This file is ' + (f.size / 1048576).toFixed(1) + ' MB. Files up to 10 MB, please: take a photo of the page, or email it to ' + (C.support || 'us') + '.')); return; }
         var fd = new FormData();
-        fd.append('type', t.type); fd.append('expires_on', exp.value); fd.append('file', file.files[0]);
+        fd.append('type', t.type); fd.append('expires_on', exp.value); fd.append('file', f);
         btn.disabled = true; btn.textContent = 'Uploading…';
-        api('POST', '/documents', fd, true).then(function (d) { saved(d, 'Uploaded. We will review it.'); }).catch(fail)
+        upload('/documents', fd, function (pct) { btn.textContent = 'Uploading… ' + pct + '%'; })
+          .then(function (d) { saved(d, 'Uploaded. We will review it.'); }).catch(fail)
           .then(function () { btn.disabled = false; btn.textContent = 'Upload'; });
       } }, field('File (PDF or photo, up to 10 MB)', file), field('Expires on (if it has a date)', exp), h('div', { class: 'atc-actions' }, btn));
       var chip = latest ? h('span', { class: 'chip ' + ({ approved: 'green', rejected: 'red', pending: 'orange' }[latest.status] || 'grey'), text: { approved: 'Approved', rejected: 'Not accepted', pending: 'Under review' }[latest.status] || latest.status }) : h('span', { class: 'chip grey', text: t.required ? 'Required' : 'Optional' });
