@@ -1194,15 +1194,44 @@ final class ATC_I18n_Auto {
 					$map = ATC_I18n::worth_map();
 					$yes = array_keys( array_filter( $map ) );
 					$no  = array_keys( array_filter( $map, static fn( $v ) => ! $v ) );
-					$out = array( 'indexed' => count( $yes ), 'noindex' => count( $no ), 'sample_indexed' => array_slice( $yes, 0, 25 ), 'sample_noindex' => array_slice( $no, 0, 25 ), 'by_lang' => array() );
+					$out = array( 'indexed' => count( $yes ), 'noindex' => count( $no ), 'sample_indexed' => array_slice( $yes, 0, 25 ), 'sample_noindex' => array_slice( $no, 0, 25 ), 'by_lang' => array(), 'plan' => ATC_I18n::open_plan(), 'kinds' => array_count_values( ATC_I18n::kind_map() ) );
+					foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
+						$out['open'][ $l ] = ATC_I18n::open_kinds( $l );
+					}
 					foreach ( array_keys( ATC_I18n::LANGS ) as $l ) {
 						$n = 0;
 						foreach ( ATC_I18n::slugs( $l ) as $en ) {
-							$n += ATC_I18n::worth( (string) $en ) ? 1 : 0;
+							$n += ATC_I18n::worth( (string) $en, $l ) ? 1 : 0;
 						}
 						$out['by_lang'][ $l ] = array( 'live' => count( ATC_I18n::slugs( $l ) ), 'in_google' => $n );
 					}
 					return $out;
+				},
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/open',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				// {plan:[{date:"2026-12-08",langs:["es","fr"],kinds:["post"]},…]}: batches that open more pages to Google.
+				'callback'            => static function ( WP_REST_Request $r ) {
+					$ok    = array( 'post', 'atc_route', 'atc_airline', 'noprice' );
+					$plan  = array();
+					foreach ( (array) ( $r->get_json_params()['plan'] ?? array() ) as $b ) {
+						$b = (array) $b;
+						if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $b['date'] ?? '' ) ) ) {
+							continue;
+						}
+						$plan[] = array(
+							'date'  => (string) $b['date'],
+							'langs' => array_values( array_intersect( (array) ( $b['langs'] ?? array() ), array_keys( ATC_I18n::LANGS ) ) ),
+							'kinds' => array_values( array_intersect( (array) ( $b['kinds'] ?? array() ), $ok ) ),
+						);
+					}
+					update_option( ATC_I18n::OPEN_OPT, $plan, false );
+					return rest_ensure_response( array( 'plan' => $plan ) );
 				},
 			)
 		);

@@ -183,7 +183,7 @@ final class ATC_I18n {
 			if ( in_array( explode( '/', (string) $en )[0], self::ENGINE, true ) ) {
 				continue; // search, checkout, manage booking: not for Google
 			}
-			if ( ! self::worth( (string) $en ) ) {
+			if ( ! self::worth( (string) $en, $l ) ) {
 				continue; // thin in translation (routes, airlines, no live price): not for Google
 			}
 			$out[] = array( 'loc' => $base . '/' . $l . '/' . trailingslashit( $loc ) );
@@ -336,13 +336,53 @@ final class ATC_I18n {
 	 * open to travelers, only noindex, out of hreflang and out of the language sitemaps. A page turns
 	 * on by itself once a provider sells at its airport. The English pages are not affected.
 	 */
-	public static function worth( string $en_path ): bool {
+	public static function worth( string $en_path, string $lang = '' ): bool {
 		$en_path = trim( $en_path, '/' );
 		if ( '' === $en_path ) {
 			return true;
 		}
 		$map = self::worth_map();
-		return $map[ $en_path ] ?? true; // pages that are not posts (hubs, lists): keep
+		$yes = $map[ $en_path ] ?? true; // pages that are not posts (hubs, lists): keep
+		if ( $yes || '' === $lang ) {
+			return $yes;
+		}
+		$kind = self::kind_map()[ $en_path ] ?? '';
+		return '' !== $kind && in_array( $kind, self::open_kinds( $lang ), true );
+	}
+
+	/**
+	 * Opening the rest of a language to Google in batches (Noel, 8 Dec 2026: Spanish and French fully open by
+	 * Friday 11 Dec). Option atc_i18n_open = list of {date, langs, kinds}; a batch counts from its date (site
+	 * time). Kinds: post (blog), atc_route, atc_airline, noprice (booking and airport pages with nothing
+	 * bookable yet).
+	 */
+	const OPEN_OPT = 'atc_i18n_open';
+
+	public static function open_plan(): array {
+		$p = get_option( self::OPEN_OPT, array() );
+		return is_array( $p ) ? array_values( $p ) : array();
+	}
+
+	public static function open_kinds( string $lang ): array {
+		static $memo = array();
+		if ( isset( $memo[ $lang ] ) ) {
+			return $memo[ $lang ];
+		}
+		$today = wp_date( 'Y-m-d' );
+		$out   = array();
+		foreach ( self::open_plan() as $b ) {
+			if ( (string) ( $b['date'] ?? '9999' ) <= $today && in_array( $lang, (array) ( $b['langs'] ?? array() ), true ) ) {
+				$out = array_merge( $out, (array) ( $b['kinds'] ?? array() ) );
+			}
+		}
+		return $memo[ $lang ] = array_values( array_unique( $out ) );
+	}
+
+	/** English path => kind (post, atc_route, atc_airline, noprice) for the pages worth_map keeps out. */
+	public static function kind_map(): array {
+		self::worth_map();
+		$k = get_transient( 'atc_i18n_kind' );
+		return is_array( $k ) ? $k : array();
 	}
 
 	/** English path => worth, for every page switched on in any language. Cached 30 minutes. */
@@ -369,7 +409,8 @@ final class ATC_I18n {
 				$paths[ trim( (string) $en, '/' ) ] = true;
 			}
 		}
-		$out = array();
+		$out   = array();
+		$kinds = array();
 		foreach ( array_keys( $paths ) as $path ) {
 			$id = url_to_postid( home_url( '/' . $path . '/' ) );
 			if ( ! $id ) {
@@ -390,12 +431,17 @@ final class ATC_I18n {
 				$out[ $path ] = true; // hub page of a city with several airports (London, Paris…)
 			} elseif ( 'atc_booking' === $type || 'atc_airport' === $type ) {
 				$out[ $path ] = isset( $live[ $iata ] );
+				if ( ! $out[ $path ] ) {
+					$kinds[ $path ] = 'noprice';
+				}
 			} elseif ( 'atc_route' === $type || 'atc_airline' === $type || 'post' === $type ) {
-				$out[ $path ] = false;
+				$out[ $path ]   = false;
+				$kinds[ $path ] = $type;
 			} else {
 				$out[ $path ] = true;
 			}
 		}
+		set_transient( 'atc_i18n_kind', $kinds, 35 * MINUTE_IN_SECONDS );
 		set_transient( 'atc_i18n_worth', $out, 30 * MINUTE_IN_SECONDS );
 		return $memo = $out;
 	}
@@ -404,7 +450,7 @@ final class ATC_I18n {
 		if ( '' === self::$lang ) {
 			return $r;
 		}
-		if ( ! self::indexed( self::$lang ) || ! self::page_on() || ! self::worth( trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' ) ) ) {
+		if ( ! self::indexed( self::$lang ) || ! self::page_on() || ! self::worth( trim( (string) wp_parse_url( self::current_en(), PHP_URL_PATH ), '/' ), self::$lang ) ) {
 			$r['noindex'] = true;
 			unset( $r['max-image-preview'] );
 		}
@@ -428,11 +474,11 @@ final class ATC_I18n {
 		$alt = array( 'en' => self::url_in( $en, '' ) );
 		foreach ( array_keys( self::LANGS ) as $l ) {
 			$path = trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' );
-			if ( ( self::indexed( $l ) || $l === self::$lang ) && ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) && ( $l === self::$lang || self::worth( $path ) ) ) {
+			if ( ( self::indexed( $l ) || $l === self::$lang ) && ( '' === $path || in_array( $path, self::slugs( $l ), true ) ) && ( $l === self::$lang || self::worth( $path, $l ) ) ) {
 				$alt[ $l ] = self::url_in( $en, $l );
 			}
 		}
-		if ( count( $alt ) > 1 && ( '' === self::$lang || ( self::indexed( self::$lang ) && self::worth( trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' ) ) ) ) ) {
+		if ( count( $alt ) > 1 && ( '' === self::$lang || ( self::indexed( self::$lang ) && self::worth( trim( (string) wp_parse_url( $en, PHP_URL_PATH ), '/' ), self::$lang ) ) ) ) {
 			foreach ( $alt as $l => $u ) {
 				echo '<link rel="alternate" hreflang="' . esc_attr( $l ) . '" href="' . esc_url( $u ) . "\">\n";
 			}
