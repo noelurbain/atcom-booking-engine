@@ -422,6 +422,10 @@ final class ATC_I18n {
 				continue;
 			}
 			$type = get_post_type( $id );
+			if ( get_post_meta( $id, '_atc_noindex', true ) ) {
+				$out[ $path ] = false; // hidden from Google in English (e.g. the 135 airline pages with no clicks): never opened in any language
+				continue;
+			}
 			$m    = get_post_meta( $id, '_atc', true );
 			$iata = strtoupper( is_array( $m ) ? (string) ( $m['iata'] ?? '' ) : '' );
 			if ( 'atc_airport' === $type && ! preg_match( '/^[A-Z]{3}$/', $iata ) ) {
