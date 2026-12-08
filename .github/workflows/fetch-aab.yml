@@ -1,18 +1,20 @@
 name: Fetch app bundle
-# Downloads an EAS build artifact (.aab) and keeps it as a workflow artifact, so it can be uploaded to Play Console.
+# Downloads an EAS build artifact (.aab) onto a temporary branch (aab-temp), so it can be uploaded to Play Console.
 on:
   workflow_dispatch:
     inputs:
       url:
         description: EAS artifact URL (https://expo.dev/artifacts/eas/....aab)
         required: true
+permissions:
+  contents: write
 jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsSL "${{ inputs.url }}" -o app.aab && ls -l app.aab
-      - uses: actions/upload-artifact@v4
-        with:
-          name: app-aab
-          path: app.aab
-          retention-days: 3
+      - run: |
+          mkdir out && cd out && git init -q -b aab-temp
+          curl -fsSL "${{ inputs.url }}" -o app.aab && ls -l app.aab
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add app.aab && git commit -qm "temp app bundle"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" aab-temp
