@@ -282,6 +282,12 @@ final class ATC_I18n {
 				ob_start( array( __CLASS__, 'translate_html' ) );
 				return;
 			}
+			// A translated page taken offline (hidden from Google in English): 301 to the English page.
+			$off = get_option( self::OFF_OPT, array() );
+			if ( null === self::local_path( $path, self::$lang ) && isset( $off[ self::$lang ][ $path ] ) ) {
+				wp_safe_redirect( untrailingslashit( get_option( 'home' ) ) . '/' . trailingslashit( (string) $off[ self::$lang ][ $path ] ), 301 );
+				exit;
+			}
 			// A localized address we renamed (better place name): 301 to the new one.
 			$moved = get_option( 'atc_i18n_moved', array() );
 			if ( null === self::local_path( $path, self::$lang ) && isset( $moved[ self::$lang ][ $path ] ) ) {
@@ -357,6 +363,7 @@ final class ATC_I18n {
 	 * bookable yet).
 	 */
 	const OPEN_OPT = 'atc_i18n_open';
+	const OFF_OPT  = 'atc_i18n_off'; // lang => [ localized path => English path ]: taken offline, 301 to English
 
 	public static function open_plan(): array {
 		$p = get_option( self::OPEN_OPT, array() );

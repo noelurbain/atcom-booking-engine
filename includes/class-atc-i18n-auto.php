@@ -113,6 +113,10 @@ final class ATC_I18n_Auto {
 	public static function tick(): void {
 		ATC_I18n::purge_ui_places(); // once (0.92.3)
 		self::seed_portal(); // once per plugin version: new portal texts get queued
+		if ( ! get_transient( 'atc_i18n_retire_check' ) ) { // hourly: ~1,500 address lookups
+			set_transient( 'atc_i18n_retire_check', 1, HOUR_IN_SECONDS );
+			self::retire_hidden();
+		}
 		$o = self::opts();
 		if ( empty( $o['on'] ) ) {
 			return;
@@ -121,6 +125,43 @@ final class ATC_I18n_Auto {
 	}
 
 	public static array $last_debug = array();
+
+	/**
+	 * Translated copies of pages hidden from Google in English (_atc_noindex, e.g. the 135 airline pages with no
+	 * clicks) go offline: out of the language's page list (so out of sitemaps, hreflang and the switcher) and their
+	 * localized address answers 301 to the English page (Noel, 8 Dec 2026). Runs on every tick; cheap.
+	 */
+	public static function retire_hidden( bool $dry = false ): array {
+		$all  = self::fresh( ATC_I18n::SLUGS );
+		$off  = get_option( ATC_I18n::OFF_OPT, array() );
+		$off  = is_array( $off ) ? $off : array();
+		$done = array();
+		$memo = array();
+		foreach ( $all as $l => $map ) {
+			foreach ( (array) $map as $loc => $en ) {
+				$en = trim( (string) $en, '/' );
+				if ( ! isset( $memo[ $en ] ) ) {
+					$id          = url_to_postid( home_url( '/' . $en . '/' ) );
+					$memo[ $en ] = $id && ( get_post_meta( $id, '_atc_noindex', true ) || 'publish' !== get_post_status( $id ) ) ? $id : 0;
+				}
+				if ( ! $memo[ $en ] ) {
+					continue;
+				}
+				$done[ $l ][] = $loc;
+				if ( ! $dry ) {
+					unset( $all[ $l ][ $loc ] );
+					$off[ $l ][ $loc ] = $en;
+					self::set_state( (string) $l, (int) $memo[ $en ], 'skip' );
+				}
+			}
+		}
+		if ( ! $dry && $done ) {
+			update_option( ATC_I18n::SLUGS, $all, true );
+			update_option( ATC_I18n::OFF_OPT, $off, false );
+			delete_transient( 'atc_i18n_worth' );
+		}
+		return array_map( 'count', $done );
+	}
 
 	/** Pages in flight per language at once. */
 	const FLIGHT = 6;
@@ -1207,6 +1248,15 @@ final class ATC_I18n_Auto {
 					}
 					return $out;
 				},
+			)
+		);
+		register_rest_route(
+			'atc/v1',
+			'/control/i18n/retire-hidden',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static fn() => current_user_can( 'manage_options' ),
+				'callback'            => static fn( WP_REST_Request $r ) => rest_ensure_response( array( 'retired' => self::retire_hidden( ! empty( $r->get_json_params()['dry'] ) ) ) ),
 			)
 		);
 		register_rest_route(
