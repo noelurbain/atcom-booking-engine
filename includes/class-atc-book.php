@@ -883,7 +883,7 @@ final class ATC_Book {
 						$sv  = static fn( $k, $word ) => preg_match( '/(\d+) ' . $word . '/', $was, $m ) ? (int) $m[1] : 0;
 						?>
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-seats">
-						<h2 id="ab-h-seats">Car seat for a child <span class="ab-muted">(optional, free)</span></h2>
+						<h2 id="ab-h-seats">Car seat for a child <span class="ab-muted">(optional, free upon availability)</span></h2>
 						<?php
 						$seat_now = '';
 						foreach ( array( 'infant' => 'infant seat', 'child' => 'child seat', 'booster' => 'booster seat' ) as $sk => $sw ) {
@@ -892,7 +892,7 @@ final class ATC_Book {
 							}
 						}
 						?>
-						<div class="ab-field"><label for="ab-seat">One free car seat per booking. Need more? Write it in the notes and we confirm it with you.</label>
+						<div class="ab-field"><label for="ab-seat">One free car seat per booking, upon availability. Need more? Write it in the notes and we confirm it with you.</label>
 							<select id="ab-seat" name="seat_kind">
 								<option value="">No car seat</option>
 								<option value="infant" <?php selected( $seat_now, 'infant' ); ?>>Infant seat · rear-facing, babies up to about 1 year</option>
