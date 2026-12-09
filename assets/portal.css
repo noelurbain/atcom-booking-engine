@@ -222,3 +222,6 @@ table.ops-p select.ops-empty{border-color:#f59e0b;background:#fffbeb}
 .atc-shell [hidden] { display: none !important; }
 
 .atc-side a.side-signout{color:#B4531A;font-weight:700;margin-top:8px}
+
+.only-phone{display:none}
+@media (max-width:760px){.only-phone{display:inline-flex;margin-top:6px}}

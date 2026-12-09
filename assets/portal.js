@@ -37,11 +37,26 @@
     if (method !== 'GET' && method !== 'POST') opts.headers['X-HTTP-Method-Override'] = method;
     if (isForm) opts.body = body;
     else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    // A request that hangs (weak mobile signal) must never leave a button stuck: give up after 30 s.
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctl) opts.signal = ctl.signal;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : null;
     return fetch(C.rest + path, opts).then(function (res) {
+      if (timer) clearTimeout(timer);
       return res.json().catch(function () { return {}; }).then(function (data) {
+        // Page left open for hours (phones keep tabs alive): the security token expired. Reload once to get a fresh one.
+        if (res.status === 403 && data && data.code === 'rest_cookie_invalid_nonce') {
+          var k = 'atc_nonce_reload';
+          var last = 0; try { last = +sessionStorage.getItem(k) || 0; } catch (e) {}
+          if (Date.now() - last > 60000) { try { sessionStorage.setItem(k, String(Date.now())); } catch (e) {} location.reload(); }
+          throw new Error('Your session expired. The page is reloading: try again in a moment.');
+        }
         if (!res.ok) throw new Error((data && data.message) || ('Error ' + res.status));
         return data;
       });
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw new Error(err && err.name === 'AbortError' ? 'No answer from our server after 30 seconds. Check your internet and try again.' : 'Connection problem. Check your internet and try again.');
     });
   }
   // File upload with progress and a time limit, so a slow or blocked upload never looks frozen.
@@ -517,7 +532,8 @@
             } }) : null;
             return h('tr', null,
               h('td', null, h('div', { class: 'strong', text: r.time }), h('div', { class: 'small atc-muted', text: r.day })),
-              h('td', null, h('a', { class: 'strong', href: C.base + 'bookings/' + r.number + '/', 'data-go': 'bookings/' + r.number, text: r.number }), h('div', { class: 'small atc-muted', text: r.direction })),
+              h('td', null, h('a', { class: 'strong', href: C.base + 'bookings/' + r.number + '/', 'data-go': 'bookings/' + r.number, text: r.number }), h('div', { class: 'small atc-muted', text: r.direction }),
+                r.needs_ack ? h('button', { type: 'button', class: 'btn dark only-phone', text: 'Confirm', onclick: function (e) { ack.click(); e.target.disabled = true; setTimeout(function () { e.target.disabled = false; }, 4000); } }) : null),
               h('td', { text: r.flight || '–' }),
               h('td', null, h('div', { text: r.from }), h('div', { class: 'small atc-muted', text: '→ ' + r.to })),
               h('td', { text: r.vehicle }),

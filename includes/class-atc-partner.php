@@ -746,6 +746,50 @@ final class ATC_Partner {
 		return array( 'id' => $id );
 	}
 
+	/** Our team saves a document a provider sent by email (file as base64), so they don't have to use the portal. */
+	public static function upload_document_team( int $party_id, string $type, string $filename, string $b64, string $expires_on = '' ) {
+		global $wpdb;
+		if ( ! ATC_Catalog::party( $party_id ) ) {
+			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );
+		}
+		if ( ! isset( self::doc_types()[ $type ] ) ) {
+			return new WP_Error( 'atc_doc_type', 'Unknown document type. Use one of: ' . implode( ', ', array_keys( self::doc_types() ) ) . '.', array( 'status' => 400 ) );
+		}
+		$data = base64_decode( preg_replace( '/^data:[^,]*,/', '', $b64 ), true );
+		if ( false === $data || '' === $data ) {
+			return new WP_Error( 'atc_doc_file', 'content_b64 is not valid base64.', array( 'status' => 400 ) );
+		}
+		if ( strlen( $data ) > 10 * MB_IN_BYTES ) {
+			return new WP_Error( 'atc_doc_size', 'Files up to 10 MB.', array( 'status' => 400 ) );
+		}
+		$allowed = array( 'application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic' => 'heic' );
+		$mime    = function_exists( 'finfo_open' ) ? (string) finfo_buffer( finfo_open( FILEINFO_MIME_TYPE ), $data ) : '';
+		if ( ! isset( $allowed[ $mime ] ) ) {
+			return new WP_Error( 'atc_doc_mime', 'Only PDF or photos (JPG, PNG, WEBP, HEIC). This file is ' . ( $mime ?: 'unknown' ) . '.', array( 'status' => 400 ) );
+		}
+		$name = $party_id . '-' . $type . '-' . wp_generate_password( 24, false, false ) . '.' . $allowed[ $mime ];
+		if ( false === file_put_contents( self::private_dir() . '/' . $name, $data ) ) { // phpcs:ignore
+			return new WP_Error( 'atc_doc_move', 'Could not save the file.', array( 'status' => 500 ) );
+		}
+		$wpdb->insert(
+			self::t( 'documents' ),
+			array(
+				'party_id'      => $party_id,
+				'type'          => $type,
+				'file'          => $name,
+				'original_name' => mb_substr( sanitize_file_name( $filename ?: ( $type . '.' . $allowed[ $mime ] ) ), 0, 190 ),
+				'mime'          => $mime,
+				'size'          => strlen( $data ),
+				'expires_on'    => preg_match( '/^\d{4}-\d{2}-\d{2}$/', $expires_on ) ? $expires_on : null,
+				'status'        => 'pending',
+				'created_at'    => self::now(),
+			)
+		);
+		$id = (int) $wpdb->insert_id;
+		ATC_Install::log( 'document', $id, 'uploaded', array( 'party_id' => $party_id, 'type' => $type, 'by' => 'team', 'user' => get_current_user_id() ) );
+		return array( 'id' => $id, 'type' => $type, 'mime' => $mime, 'size' => strlen( $data ) );
+	}
+
 	public static function document( int $id ): ?array {
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t( 'documents' ) . ' WHERE id = %d', $id ), ARRAY_A );

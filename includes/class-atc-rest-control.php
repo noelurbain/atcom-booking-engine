@@ -655,6 +655,10 @@ final class ATC_REST_Control {
 				'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Partner::preview_document( (int) $r['id'], max( 1, (int) ( $r['page'] ?? 1 ) ) ) ),
 			)
 		);
+		self::route( '/providers/(?P<id>\\d+)/documents', array( 'POST' => static function ( WP_REST_Request $r ) {
+			$b = self::body( $r );
+			return self::out( ATC_Partner::upload_document_team( (int) $r['id'], (string) ( $b['type'] ?? '' ), (string) ( $b['filename'] ?? '' ), (string) ( $b['content_b64'] ?? '' ), (string) ( $b['expires_on'] ?? '' ) ) );
+		} ) );
 		self::route(
 			'/documents/(?P<id>\d+)/review',
 			array(
