@@ -13,7 +13,11 @@ class ATC_Push {
 
 	private static array $queue = array();
 
+	/** Android App Links: proves com.airporttransportation.app belongs to this site (fingerprint = Play app signing key). */
+	const ASSETLINKS = '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.airporttransportation.app","sha256_cert_fingerprints":["E8:2E:8C:67:C6:3E:6B:3F:F0:BA:87:E7:B4:CF:6E:25:51:40:51:CB:F0:1E:09:7C:C4:39:34:C9:FF:94:9C:0C"]}}]';
+
 	public static function init(): void {
+		add_action( 'init', array( __CLASS__, 'assetlinks' ), 0 );
 		add_filter( 'query_vars', static fn( $v ) => array_merge( $v, array( 'atc_push_file' ) ) );
 		add_action( 'init', array( __CLASS__, 'rewrites' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'serve' ), 0 );
@@ -372,5 +376,18 @@ JS;
 			$o      += 2 + $len;
 		}
 		return $parts[0] . $parts[1];
+	}
+
+	public static function assetlinks(): void {
+		$path = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ); // phpcs:ignore
+		if ( '/.well-known/assetlinks.json' !== $path ) {
+			return;
+		}
+		status_header( 200 );
+		header( 'Content-Type: application/json' );
+		header( 'Cache-Control: public, max-age=3600' );
+		header( 'Access-Control-Allow-Origin: *' );
+		echo self::ASSETLINKS; // phpcs:ignore
+		exit;
 	}
 }
