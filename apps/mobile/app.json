@@ -12,7 +12,10 @@
       "associatedDomains": [
         "applinks:airporttransportation.com"
       ],
-      "buildNumber": "1"
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.airporttransportation.app",
