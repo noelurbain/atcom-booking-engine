@@ -253,7 +253,20 @@ final class ATC_Checkout {
 		$pc    = explode( '|', (string) ( $in['phone_code'] ?? '' ) );
 		$code  = preg_replace( '/[^0-9+]/', '', $pc[0] );
 		$iso   = strtoupper( preg_replace( '/[^A-Za-z]/', '', $pc[1] ?? '' ) );
-		$phone = preg_replace( '/[^0-9]/', '', (string) ( $in['phone'] ?? '' ) );
+		$raw   = trim( (string) ( $in['phone'] ?? '' ) );
+		$phone = preg_replace( '/[^0-9]/', '', $raw );
+		// Typed in international form (+61…, 0061…): use it as typed, whatever the flag says.
+		if ( '' !== $raw && ( '+' === $raw[0] || 0 === strpos( $phone, '00' ) ) ) {
+			$phone = ltrim( $phone, '0' );
+			$code  = '';
+			$iso   = '';
+			$phone = '+' . $phone;
+		} elseif ( '+1' === $code && '' !== $phone && in_array( $phone[0], array( '0' ), true ) ) {
+			// US/Canada numbers never start with 0: the traveler kept the default flag with a foreign number.
+			return new WP_Error( 'atc_contact', 'That mobile number doesn’t look like a US or Canada number. Please pick your country code next to it (or type it with + and your country code).', array( 'status' => 400 ) );
+		} elseif ( '' !== $code && '+1' !== $code && '+39' !== $code && '0' === ( $phone[0] ?? '' ) ) {
+			$phone = ltrim( $phone, '0' ); // national trunk 0 (07… → +44 7…).
+		}
 		if ( '' === $first || '' === $last ) {
 			return new WP_Error( 'atc_contact', 'Please type the lead traveler’s first and last name.', array( 'status' => 400 ) );
 		}
@@ -267,7 +280,7 @@ final class ATC_Checkout {
 			'first_name' => mb_substr( $first, 0, 100 ),
 			'last_name'  => mb_substr( $last, 0, 100 ),
 			'email'      => mb_substr( $email, 0, 190 ),
-			'phone'      => mb_substr( ( '' !== $code ? ( '+' === $code[0] ? $code : '+' . $code ) . ' ' : '' ) . $phone, 0, 40 ),
+			'phone'      => mb_substr( ( '' !== $code && '+' !== ( $phone[0] ?? '' ) ? ( '+' === $code[0] ? $code : '+' . $code ) . ' ' : '' ) . $phone, 0, 40 ),
 			'whatsapp'   => ! empty( $in['whatsapp'] ),
 			'country'    => strlen( $iso ) === 2 ? $iso : '',
 		);

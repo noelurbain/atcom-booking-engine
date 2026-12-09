@@ -594,6 +594,13 @@ final class ATC_Book {
 		return (string) ob_get_clean();
 	}
 
+	/** Default phone flag: the visitor's own country (from the CDN), else US. */
+	private static function visitor_phone_code(): string {
+		$all = require ATC_DIR . 'includes/phone-codes.php';
+		$cc  = strtoupper( (string) ( $_SERVER['HTTP_CF_IPCOUNTRY'] ?? '' ) ); // phpcs:ignore
+		return isset( $all[ $cc ] ) ? $all[ $cc ][1] . '|' . $cc : '+1|US';
+	}
+
 	/** Every country with its calling code; the usual ones first. Value "+1|US" keeps the country. */
 	private static function phone_options( string $selected ): string {
 		$all  = require ATC_DIR . 'includes/phone-codes.php';
@@ -715,7 +722,7 @@ final class ATC_Book {
 		$d      = $b['snap']['details'] ?? array();
 		$v      = static fn( $k, $def = '' ) => (string) ( $d[ $k ] ?? $def );
 		$phone  = $b ? explode( ' ', (string) $b['phone'], 2 ) : array();
-		$pcode  = ( $b['snap']['phone_country'] ?? '' ) ? $phone[0] . '|' . $b['snap']['phone_country'] : '+1|US';
+		$pcode  = ( $b['snap']['phone_country'] ?? '' ) ? $phone[0] . '|' . $b['snap']['phone_country'] : self::visitor_phone_code();
 		$pnum   = isset( $phone[1] ) ? $phone[1] : ( $phone[0] ?? '' );
 				$total  = $b ? (int) $b['total_cents'] : (int) $offer['retail'];
 		$cfg    = array(
