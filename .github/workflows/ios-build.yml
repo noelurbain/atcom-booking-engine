@@ -13,6 +13,10 @@ on:
         description: "Send the build to App Store Connect / TestFlight when it is done (yes/no)"
         default: "yes"
         required: true
+      setup:
+        description: "First time only: create the Apple distribution certificate and profile with the API key (yes/no)"
+        default: "no"
+        required: true
 env:
   EXPO_ASC_KEY_ID: A842ULAZ64
   EXPO_ASC_ISSUER_ID: c0ef5257-5dd8-4396-9e6a-3b5758da899f
@@ -42,9 +46,14 @@ jobs:
           echo "EXPO_ASC_API_KEY_PATH=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
       - run: npm ci
       - run: eas init --non-interactive --force
+      - name: Set up Apple credentials (answers the prompts with their defaults)
+        if: ${{ github.event.inputs.setup == 'yes' }}
+        run: |
+          yes "" | script -qefc "eas credentials:configure-build --platform ios --profile ${{ github.event.inputs.profile }}" /dev/null || true
+          yes "" | script -qefc "eas build --platform ios --profile ${{ github.event.inputs.profile }} --auto-submit --no-wait" /dev/null
       - name: Build
-        if: ${{ github.event.inputs.submit != 'yes' }}
+        if: ${{ github.event.inputs.setup != 'yes' && github.event.inputs.submit != 'yes' }}
         run: eas build --platform ios --profile ${{ github.event.inputs.profile }} --non-interactive --no-wait
       - name: Build and submit to TestFlight
-        if: ${{ github.event.inputs.submit == 'yes' }}
+        if: ${{ github.event.inputs.setup != 'yes' && github.event.inputs.submit == 'yes' }}
         run: eas build --platform ios --profile ${{ github.event.inputs.profile }} --non-interactive --auto-submit --no-wait
