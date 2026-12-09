@@ -465,7 +465,12 @@ final class ATC_Mail {
 			}
 		}
 		$arr = $one;
-		$rows[] = array( 'Vehicle', '<span>' . self::e( $s['vehicle'] ?? '' ) . '</span><span>, private</span>', true );
+		$veh = (string) ( $s['vehicle'] ?? '' );
+		if ( '' === $veh && ! empty( $one['service_id'] ) ) { // Old-site bookings: no vehicle in the snapshot, take it from the ride's service.
+			global $wpdb;
+			$veh = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT v.name FROM ' . $wpdb->prefix . 'atc_services s JOIN ' . $wpdb->prefix . 'atc_vehicle_types v ON v.id = s.vehicle_type_id WHERE s.id = %d', (int) $one['service_id'] ) );
+		}
+		$rows[] = array( 'Vehicle', '<span>' . self::e( '' !== $veh ? $veh : 'Vehicle' ) . '</span><span>, private</span>', true );
 		$rows[] = array( 'Passengers', '<span>' . self::e( self::pax( $b ) ) . '</span> · <span>' . self::bags( (int) ( $arr['suitcases'] ?? 0 ), (int) ( $arr['carry_ons'] ?? 0 ) ) . '</span>', true );
 		$xl = ATC_Extras::lines( (int) $b['id'] );
 		if ( $xl ) {
