@@ -748,6 +748,8 @@
           var relBox = h('div', { class: 'card pad', hidden: true, style: 'gap:8px' }, h('strong', { text: 'Hand back this ride?' }), h('span', { class: 'small atc-muted', text: 'Our team gives it to another provider. You won’t be paid for it. Too many hand-backs lower your place in results.' }), why,
             h('div', null, h('button', { type: 'button', class: 'btn danger', text: 'Hand back', onclick: function (e) { e.target.disabled = true; api('POST', '/legs/' + leg + '/release', { reason: why.value }).then(function () { toast('Handed back. Our team will reassign it.'); refreshMe(); go('bookings'); }).catch(function (x) { e.target.disabled = false; fail(x); }); } })));
           add(card, [h('div', null, h('button', { type: 'button', class: 'link', text: 'Hand back this ride', onclick: function () { relBox.hidden = !relBox.hidden; } })), relBox]);
+        } else if (r.leg_status === 'accepted' || r.leg_status === 'new') {
+          add(card, h('p', { class: 'small atc-muted', text: 'Problem with this ride? Write to us at hello@airporttransportation.com or WhatsApp +1 786 943 8732.' }));
         }
         if (r.can_decline) {
           var whyD = h('textarea', { rows: 2, placeholder: 'Why (optional): no driver free, too short notice…' });

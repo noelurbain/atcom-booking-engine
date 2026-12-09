@@ -155,7 +155,7 @@ final class ATC_Trips {
 				'completed_how' => (string) $l['completed_how'],
 				'can_code'      => in_array( $l['status'], array( 'new', 'accepted' ), true ) && 'confirmed' === $b['status'] && $pickup - time() < 12 * HOUR_IN_SECONDS,
 				'can_noshow'    => in_array( $l['status'], array( 'new', 'accepted' ), true ) && 'confirmed' === $b['status'] && time() > $pickup,
-				'can_release'   => in_array( $l['status'], array( 'new', 'accepted' ), true ) && 'confirmed' === $b['status'] && $pickup - time() > 2 * HOUR_IN_SECONDS,
+				'can_release'   => self::SELF_RELEASE && in_array( $l['status'], array( 'new', 'accepted' ), true ) && 'confirmed' === $b['status'] && $pickup - time() > 2 * HOUR_IN_SECONDS,
 				// Last-minute only: not confirmed yet and too close for "Hand back". No penalty (Noel, 2026-11-27).
 				'can_decline'   => 'new' === $l['status'] && 'confirmed' === $b['status'] && $pickup - time() <= 2 * HOUR_IN_SECONDS && $pickup > time(),
 			);
@@ -412,8 +412,14 @@ final class ATC_Trips {
 	}
 
 	/** Hand the ride back to our team (more than 2 hours before pickup). */
+	/** Providers can hand rides back themselves only when this is on (off since 9 Dec 2026: they must write to us). */
+	const SELF_RELEASE = false;
+
 	public static function release( int $pid, int $leg_id, string $reason ) {
 		global $wpdb;
+		if ( ! self::SELF_RELEASE ) {
+			return new WP_Error( 'atc_release_off', 'You can\'t hand back a ride you confirmed. If something is wrong, write to us at hello@airporttransportation.com or WhatsApp +1 786 943 8732.', array( 'status' => 403 ) );
+		}
 		$l = self::mine( $pid, $leg_id );
 		if ( is_wp_error( $l ) ) {
 			return $l;
