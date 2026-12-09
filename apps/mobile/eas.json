@@ -21,7 +21,10 @@
     "production": {
       "ios": {
         "appleTeamId": "98SMLXM84J",
-        "ascAppId": "6845251892"
+        "ascAppId": "6845251892",
+        "ascApiKeyPath": "./asc.p8",
+        "ascApiKeyIssuerId": "c0ef5257-5dd8-4396-9e6a-3b5758da899f",
+        "ascApiKeyId": "A842ULAZ64"
       }
     }
   }
