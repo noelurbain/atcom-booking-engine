@@ -994,32 +994,66 @@ final class ATC_Mail {
 					continue;
 				}
 			}
-			$key = ATC_Checkout::key_of( $b );
-			$b   = ATC_Checkout::find( '', (int) $id );
-			if ( 0 === $count ) {
-				$b['snap']['review_asked'] = gmdate( 'Y-m-d H:i:s' );
-			} else {
-				$sent[]                        = gmdate( 'Y-m-d H:i:s' );
-				$b['snap']['review_reminders'] = $sent;
-			}
-			ATC_Checkout::snapshot( (int) $id, $b['snap'] );
-			$url   = ATC_Checkout::reservation_url( $b['number'], $key );
-			$stars = '';
-			for ( $i = 5; $i >= 1; $i-- ) {
-				$stars .= '<a href="' . esc_url( add_query_arg( 'rate', $i, $url ) . '#rate' ) . '" style="display:inline-block;margin:0 6px 6px 0;padding:10px 14px;border:1px solid #ECE8E1;border-radius:12px;color:#15171C;text-decoration:none;font-weight:800"><span style="color:#E08A00">' . str_repeat( '★', $i ) . '</span> ' . $i . '</a>';
-			}
-			$prov = empty( $b['snap']['provider'] ) ? 'your provider' : self::nt( $b['snap']['provider'] );
-			if ( 0 === $count ) {
-				$subject = 'How was your transfer with ' . ( $b['snap']['provider'] ?? 'your provider' ) . '?';
-				$intro   = 'Hi ' . self::nt( $b['first_name'] ) . ', tell other travelers how ' . $prov . ' did. One tap is enough.';
-			} elseif ( 1 === $count ) {
-				$subject = 'One tap: how was your ride with ' . ( $b['snap']['provider'] ?? 'your provider' ) . '?';
-				$intro   = 'Hi ' . self::nt( $b['first_name'] ) . ', we’d love to know how your transfer went. Your rating helps other travelers choose, and helps ' . $prov . ' keep improving. Just tap the stars.';
-			} else {
-				$subject = 'Last reminder: rate your transfer with ' . ( $b['snap']['provider'] ?? 'your provider' );
-				$intro   = 'Hi ' . self::nt( $b['first_name'] ) . ', this is our last reminder, we promise. If you have a second, tap the stars to rate your ride with ' . $prov . '. If something went wrong, choose 1 or 2 stars and our team will contact you.';
-			}
-			self::send( $b['email'], $subject, self::wrap( 'How was your ride?', self::p( $intro ) . '<div style="margin:12px 0">' . $stars . '</div>' ), array( 'booking_id' => (int) $id, 'kind' => 0 === $count ? 'review' : 'review_reminder', 'keep' => array_filter( array( (string) ( $b['snap']['provider'] ?? '' ) ) ) ) );
+			self::review_email( (int) $id, $count, $sent );
 		}
+	}
+
+	/** One rating email: the first ask ($count 0) or a reminder (1, 2). Also used by Control's "ask for a review now". */
+	public static function review_email( int $id, int $count, array $sent = array() ): bool {
+		$b = ATC_Checkout::find( '', $id );
+		if ( ! $b ) {
+			return false;
+		}
+		$key = ATC_Checkout::key_of( $b );
+		$b   = ATC_Checkout::find( '', $id );
+		if ( 0 === $count ) {
+			$b['snap']['review_asked'] = gmdate( 'Y-m-d H:i:s' );
+		} else {
+			$sent[]                        = gmdate( 'Y-m-d H:i:s' );
+			$b['snap']['review_reminders'] = $sent;
+		}
+		ATC_Checkout::snapshot( $id, $b['snap'] );
+		$url   = ATC_Checkout::reservation_url( $b['number'], $key );
+		$stars = '';
+		for ( $i = 5; $i >= 1; $i-- ) {
+			$stars .= '<a href="' . esc_url( add_query_arg( 'rate', $i, $url ) . '#rate' ) . '" style="display:inline-block;margin:0 6px 6px 0;padding:10px 14px;border:1px solid #ECE8E1;border-radius:12px;color:#15171C;text-decoration:none;font-weight:800"><span style="color:#E08A00">' . str_repeat( '★', $i ) . '</span> ' . $i . '</a>';
+		}
+		// The company name the traveler knows: for quote bookings the offer's company, never the "Local partner" placeholder.
+		$pname = trim( (string) ( $b['snap']['quote_company'] ?? '' ) ) ?: trim( (string) ( $b['snap']['provider'] ?? '' ) );
+		if ( '' === $pname || 'local partner' === strtolower( $pname ) ) {
+			$pname = '';
+		}
+		$prov = '' === $pname ? 'your driver' : self::nt( $pname );
+		if ( 0 === $count ) {
+			$subject = ( '' === $pname ? 'How was your transfer?' : 'How was your transfer with ' . $pname . '?' );
+			$intro   = 'Hi ' . self::nt( $b['first_name'] ) . ', tell other travelers how ' . $prov . ' did. One tap is enough.';
+		} elseif ( 1 === $count ) {
+			$subject = ( '' === $pname ? 'One tap: how was your ride?' : 'One tap: how was your ride with ' . $pname . '?' );
+			$intro   = 'Hi ' . self::nt( $b['first_name'] ) . ', we’d love to know how your transfer went. Your rating helps other travelers choose, and helps ' . $prov . ' keep improving. Just tap the stars.';
+		} else {
+			$subject = ( '' === $pname ? 'Last reminder: rate your transfer' : 'Last reminder: rate your transfer with ' . $pname );
+			$intro   = 'Hi ' . self::nt( $b['first_name'] ) . ', this is our last reminder, we promise. If you have a second, tap the stars to rate your ride with ' . $prov . '. If something went wrong, choose 1 or 2 stars and our team will contact you.';
+		}
+		self::send( $b['email'], $subject, self::wrap( 'How was your ride?', self::p( $intro ) . '<div style="margin:12px 0">' . $stars . '</div>' ), array( 'booking_id' => $id, 'kind' => 0 === $count ? 'review' : 'review_reminder', 'keep' => array_filter( array( $pname ) ) ) );
+		return true;
+	}
+
+	/** Control: send the next rating email for a booking now (first ask or the next reminder, at most 3). */
+	public static function review_now( string $number ) {
+		$b = ATC_Checkout::find( $number );
+		if ( ! $b ) {
+			return new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) );
+		}
+		if ( ATC_Manage::reviewed( (int) $b['id'] ) ) {
+			return new WP_Error( 'atc_rated', 'The traveler already rated this booking.', array( 'status' => 409 ) );
+		}
+		$sent  = (array) ( $b['snap']['review_reminders'] ?? array() );
+		$count = ( empty( $b['snap']['review_asked'] ) ? 0 : 1 ) + count( $sent );
+		if ( $count >= 3 ) {
+			return new WP_Error( 'atc_done', 'Three rating emails were already sent.', array( 'status' => 409 ) );
+		}
+		$ok = self::review_email( (int) $b['id'], $count, $sent );
+		ATC_Bookings::add_note( $b['number'], $ok ? 'Rating email ' . ( $count + 1 ) . ' of 3 sent by our team.' : 'Rating email could not be sent.' );
+		return array( 'sent' => $ok, 'which' => $count + 1, 'email' => $b['email'] );
 	}
 }

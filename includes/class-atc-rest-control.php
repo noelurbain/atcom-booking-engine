@@ -78,6 +78,7 @@ final class ATC_REST_Control {
 				'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Mail::provider_price_sheet( (int) $r['id'] ) ),
 			)
 		);
+		$bk( 'review-ask', static fn( $n, $b ) => ATC_Mail::review_now( $n ) );
 		$bk( 'followup', static fn( $n, $b ) => ATC_Mail::followup_unpaid( $n, (string) ( $b['text'] ?? '' ), ! empty( $b['force'] ) ) );
 		$bk(
 			'reassign',
