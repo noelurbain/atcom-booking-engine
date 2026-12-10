@@ -780,9 +780,8 @@ final class ATC_Checkout {
 		if ( ! empty( $b['stripe_payment_intent'] ) ) {
 			$pi = self::stripe( 'GET', 'payment_intents/' . rawurlencode( $b['stripe_payment_intent'] ) );
 			if ( ! is_wp_error( $pi ) && in_array( $pi['status'], array( 'requires_payment_method', 'requires_confirmation', 'requires_action' ), true ) ) {
-				$has_link = in_array( 'link', (array) ( $pi['payment_method_types'] ?? array() ), true );
-				if ( $has_link || (int) $pi['amount'] !== $amount || strtolower( (string) $pi['currency'] ) !== $body['currency'] ) {
-					$pi = self::stripe( 'POST', 'payment_intents/' . rawurlencode( $pi['id'] ), array( 'amount' => $amount, 'currency' => $body['currency'], 'excluded_payment_method_types' => array( 'link' ) ) );
+				if ( (int) $pi['amount'] !== $amount || strtolower( (string) $pi['currency'] ) !== $body['currency'] ) {
+					$pi = self::stripe( 'POST', 'payment_intents/' . rawurlencode( $pi['id'] ), array( 'amount' => $amount, 'currency' => $body['currency'] ) );
 				}
 				return $pi;
 			}
@@ -791,8 +790,7 @@ final class ATC_Checkout {
 			}
 		}
 		$body['automatic_payment_methods'] = array( 'enabled' => 'true' );
-		// No Stripe Link (Noel, 9 Dec 2026): travelers failed its SMS code and lost the booking. Cards, Apple Pay and Google Pay stay.
-		$body['excluded_payment_method_types'] = array( 'link' );
+		// Stripe Link: switch it off in the Stripe Dashboard (Settings → Payment methods). Stripe refuses 'link' in excluded_payment_method_types (broke every payment on 9–10 Dec 2026).
 		// Estimated price: only hold the card; it is charged when our team gives the ride to a provider.
 		if ( ATC_Estimates::is_booking( $b ) && empty( $b['snap']['quote_booking'] ) ) {
 			$body['capture_method']       = 'manual';
