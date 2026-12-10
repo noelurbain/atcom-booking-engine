@@ -170,4 +170,72 @@ final class ATC_Demo {
 		$v = (int) $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'vehicles' ) . " SET status = 'active' WHERE party_id = %d AND status = 'demo'", self::PARTY ) ); // phpcs:ignore
 		return array( 'removed' => count( $ids ), 'drivers' => $d, 'units' => $v, 'left' => self::count() );
 	}
+	/* ------------------------------------------------------------------
+	 * App Review demo (10 Dec 2026): a hidden demo company for Apple and Google reviewers.
+	 * Company "Demo Transfers (App Review)", status pending (never in search or the directory),
+	 * login hello+appreview@airporttransportation.com (Noel sets the password in WP admin).
+	 * Two Cancún rides in January: one new (to confirm), one accepted with driver and vehicle.
+	 * Bookings ATAPPRV1/2, traveler hello+apptraveler@airporttransportation.com. No emails are sent.
+	 * ------------------------------------------------------------------ */
+	const REVIEW_EMAIL    = 'hello+appreview@airporttransportation.com';
+	const REVIEW_TRAVELER = 'hello+apptraveler@airporttransportation.com';
+
+	public static function review_party(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'parties' ) . " WHERE type = 'provider' AND email = %s LIMIT 1", self::REVIEW_EMAIL ) ); // phpcs:ignore
+	}
+
+	public static function review_load() {
+		global $wpdb;
+		$now = current_time( 'mysql', true );
+		$pid = self::review_party();
+		if ( ! $pid ) {
+			$cun = (int) $wpdb->get_var( 'SELECT id FROM ' . self::t( 'airports' ) . " WHERE iata = 'CUN' LIMIT 1" ); // phpcs:ignore
+			$wpdb->insert( self::t( 'parties' ), array( 'type' => 'provider', 'name' => 'Demo Transfers (App Review)', 'country' => 'MX', 'email' => self::REVIEW_EMAIL, 'phone' => '+1 786 943 8732', 'languages' => 'English, Spanish', 'contact_name' => 'App Review', 'home_airport_id' => $cun ?: null, 'status' => 'pending', 'about' => 'Demo company for app store reviewers. Not a real provider; never shown on the site.', 'created_at' => $now, 'updated_at' => $now ) );
+			$pid = (int) $wpdb->insert_id;
+		}
+		$uid = (int) email_exists( self::REVIEW_EMAIL );
+		if ( ! $uid ) {
+			$uid = wp_insert_user( array( 'user_login' => 'appreview', 'user_email' => self::REVIEW_EMAIL, 'user_pass' => wp_generate_password( 32, true, true ), 'display_name' => 'App Review', 'role' => 'atc_provider' ) );
+			if ( is_wp_error( $uid ) ) {
+				return $uid;
+			}
+		}
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT party_id FROM ' . self::t( 'party_users' ) . ' WHERE party_id = %d AND user_id = %d', $pid, $uid ) ) ) { // phpcs:ignore
+			$wpdb->insert( self::t( 'party_users' ), array( 'party_id' => $pid, 'user_id' => (int) $uid, 'role' => 'owner' ) );
+		}
+		if ( $wpdb->get_var( "SELECT id FROM " . self::t( 'bookings' ) . " WHERE number LIKE 'ATAPPRV%' LIMIT 1" ) ) { // phpcs:ignore
+			return array( 'party' => $pid, 'user' => (int) $uid, 'bookings' => 'already there' );
+		}
+		$did = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'drivers' ) . ' WHERE party_id = %d LIMIT 1', $pid ) ); // phpcs:ignore
+		if ( ! $did ) {
+			$wpdb->insert( self::t( 'drivers' ), array( 'party_id' => $pid, 'name' => 'Carlos Demo', 'phone' => '+52 998 000 0000', 'languages' => 'English, Spanish', 'status' => 'active' ) );
+			$did = (int) $wpdb->insert_id;
+			$wpdb->insert( self::t( 'drivers' ), array( 'party_id' => $pid, 'name' => 'Ana Demo', 'phone' => '+52 998 000 0001', 'languages' => 'English, Spanish', 'status' => 'active' ) );
+		}
+		$svc = self::service( 'Private' ); // a Cancún minivan service (only used for the vehicle type)
+		$vt  = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT vehicle_type_id FROM ' . self::t( 'services' ) . ' WHERE id = %d', $svc ) ); // phpcs:ignore
+		$vid = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'vehicles' ) . ' WHERE party_id = %d LIMIT 1', $pid ) ); // phpcs:ignore
+		if ( ! $vid ) {
+			$wpdb->insert( self::t( 'vehicles' ), array( 'party_id' => $pid, 'vehicle_type_id' => $vt ?: 5, 'make_model' => 'Toyota Hiace', 'year' => 2023, 'plate' => 'DEMO-01', 'seats' => 8, 'status' => 'active' ) );
+			$vid = (int) $wpdb->insert_id;
+		}
+		$tz    = new DateTimeZone( 'America/Cancun' );
+		$rides = array(
+			array( 'ATAPPRV1', 'Emma', 'Reviewer', '2027-01-15 14:30', 'American Airlines', 'AA1234', 'Hyatt Ziva Cancún', 'new', null, null ),
+			array( 'ATAPPRV2', 'Liam', 'Reviewer', '2027-01-20 11:15', 'Delta', 'DL567', 'Hotel Xcaret México, Playa del Carmen', 'accepted', $did, $vid ),
+		);
+		$made = array();
+		foreach ( $rides as $r ) {
+			$loc = new DateTime( $r[3], $tz );
+			$loc->setTimezone( new DateTimeZone( 'UTC' ) );
+			$utc  = $loc->format( 'Y-m-d H:i:s' );
+			$snap = array( 'demo' => true, 'app_review' => true, 'iata' => 'CUN', 'timezone' => 'America/Cancun', 'vehicle' => 'Minivan' );
+			$wpdb->insert( self::t( 'bookings' ), array( 'number' => $r[0], 'status' => 'confirmed', 'channel' => 'web', 'trip_type' => 'one_way', 'first_name' => $r[1], 'last_name' => $r[2], 'email' => self::REVIEW_TRAVELER, 'phone' => '+1 305 555 0100', 'adults' => 2, 'children' => 0, 'retail_cents' => 6000, 'total_cents' => 6000, 'snapshot' => wp_json_encode( $snap ), 'service_code' => 'DEMO', 'created_at' => $now, 'updated_at' => $now ) );
+			$bid = (int) $wpdb->insert_id;
+			$wpdb->insert( self::t( 'booking_legs' ), array( 'booking_id' => $bid, 'direction' => 'arrival', 'service_id' => $svc ?: null, 'party_id' => $pid, 'pickup_at' => $utc, 'flight_airline' => $r[4], 'flight_number' => $r[5], 'flight_time' => $utc, 'from_place' => 'Cancún International Airport', 'to_place' => $r[6], 'suitcases' => 2, 'notes' => 'Demo ride for app review.', 'driver_id' => $r[8], 'vehicle_id' => $r[9], 'retail_cents' => 6000, 'provider_cents' => 4500, 'status' => $r[7], 'acknowledged_at' => 'accepted' === $r[7] ? $now : null ) );
+			$made[] = $r[0];
+		}
+		return array( 'party' => $pid, 'user' => (int) $uid, 'login' => self::REVIEW_EMAIL, 'bookings' => $made, 'traveler' => self::REVIEW_TRAVELER );
+	}
 }
