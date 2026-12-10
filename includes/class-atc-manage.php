@@ -182,17 +182,24 @@ final class ATC_Manage {
 
 	/* ---------- Cancel ---------- */
 
-	public static function cancel( string $number, string $key ) {
+	public static function cancel( string $number, string $key, string $reason = '', string $note = '' ) {
 		$b = ATC_Checkout::load( $number, $key );
 		if ( ! $b ) {
 			return new WP_Error( 'atc_not_found', 'We could not open that booking.', array( 'status' => 404 ) );
 		}
+		// A reason is required to cancel online (Noel, 10 Dec 2026), so we learn why travelers cancel.
+		$reason = mb_substr( sanitize_text_field( $reason ), 0, 120 );
+		$note   = mb_substr( sanitize_textarea_field( $note ), 0, 500 );
+		if ( '' === $reason ) {
+			return new WP_Error( 'atc_reason', 'Please tell us why you are cancelling.', array( 'status' => 400 ) );
+		}
+		$why = 'Cancelled by the traveler: ' . $reason . ( '' !== $note ? ' — ' . $note : '' );
 		if ( ! self::can_cancel( $b ) ) {
 			return new WP_Error( 'atc_closed', 'Free cancellation has ended for this booking, so it can’t be cancelled online.', array( 'status' => 409 ) );
 		}
 		if ( ATC_Estimates::on_hold( $b ) ) {
 			// Estimated price, card only held: release it, nothing to refund.
-			$r = ATC_Estimates::release( $b, 'Cancelled by the traveler', false );
+			$r = ATC_Estimates::release( $b, $why, false );
 			return is_wp_error( $r ) ? new WP_Error( 'atc_refund', 'We could not cancel just now. Nothing was changed; please try again in a few minutes.', array( 'status' => 502 ) ) : array( 'cancelled' => true, 'refund' => 0 );
 		}
 		$refund = 0;
@@ -212,9 +219,12 @@ final class ATC_Manage {
 			$b['snap']['refunded'] = (int) ( $b['snap']['refunded'] ?? 0 ) + $refund;
 			ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
 			global $wpdb;
-			$wpdb->insert( self::t( 'ledger' ), array( 'booking_id' => (int) $b['id'], 'party_id' => null, 'role' => 'refund', 'amount_cents' => -$refund, 'currency' => 'USD', 'status' => 'paid', 'note' => 'Cancelled by the traveler', 'created_at' => self::now(), 'updated_at' => self::now() ) );
+			$wpdb->insert( self::t( 'ledger' ), array( 'booking_id' => (int) $b['id'], 'party_id' => null, 'role' => 'refund', 'amount_cents' => -$refund, 'currency' => 'USD', 'status' => 'paid', 'note' => mb_substr( $why, 0, 190 ), 'created_at' => self::now(), 'updated_at' => self::now() ) );
 		}
-		self::cancelled( $b, 'Cancelled by the traveler', $refund );
+		$b['snap']['cancel_reason'] = $reason;
+		$b['snap']['cancel_note']   = $note;
+		ATC_Checkout::snapshot( (int) $b['id'], $b['snap'] );
+		self::cancelled( $b, $why, $refund );
 		return array( 'cancelled' => true, 'refund' => $refund );
 	}
 

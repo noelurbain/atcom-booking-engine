@@ -117,7 +117,7 @@ final class ATC_REST {
 			'/booking/update' => $open( 'booking_update', static fn( $p, $n, $k ) => ATC_Manage::update( $n, $k, $p ) ),
 			'/booking/rebook/quote' => $open( 'booking_rebook', static fn( $p, $n, $k ) => ATC_Rebook::quote( $n, $k, $p ) ),
 			'/booking/rebook' => $open( 'booking_rebook', static fn( $p, $n, $k ) => ATC_Rebook::apply( $n, $k, $p ) ),
-			'/booking/cancel' => $open( 'booking_cancel', static fn( $p, $n, $k ) => ATC_Manage::cancel( $n, $k ) ),
+			'/booking/cancel' => $open( 'booking_cancel', static fn( $p, $n, $k ) => ATC_Manage::cancel( $n, $k, (string) ( $p['reason'] ?? '' ), (string) ( $p['note'] ?? '' ) ) ),
 			'/booking/review' => $open( 'booking_review', static fn( $p, $n, $k ) => ATC_Manage::review( $n, $k, (int) ( $p['rating'] ?? 0 ), (string) ( $p['comment'] ?? '' ) ) ),
 			'/account/link'   => $open( 'account_link', static fn( $p, $n, $k ) => ATC_Account::request( (string) ( $p['email'] ?? '' ) ) ),
 			'/booking/find'   => $open( 'booking_find', static fn( $p, $n, $k ) => ATC_Manage::lookup( $n, (string) ( $p['email'] ?? '' ) ) ),

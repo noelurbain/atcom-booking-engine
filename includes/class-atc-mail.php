@@ -660,7 +660,7 @@ final class ATC_Mail {
 			ATC_Push::to_party( (int) $p['id'], array( 'title' => '❌ Cancelled · don’t send a driver', 'body' => $b['number'] . ' · ' . self::subject_when( $b ) . ' · ' . self::subject_route( $b ), 'url' => '/portal/bookings/' . $b['number'] . '/', 'tag' => 'bk-' . $b['number'], 'urgent' => true ) );
 			do_action( 'atc_provider_event', (int) $p['id'], 'booking.cancelled', (string) $b['number'] ); // API webhooks
 		}
-		self::team( '❌ CANCELLED · ' . self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · refund ' . ATC_Book::money( $refund_cents ) . ' · ' . $b['number'],self::wrap( 'Cancelled ' . $b['number'], self::p( 'Refund ' . self::e( ATC_Book::money( $refund_cents ) ) ) . self::table( self::team_rows( $b ) ) ) );
+		self::team( '❌ CANCELLED · ' . self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · refund ' . ATC_Book::money( $refund_cents ) . ' · ' . $b['number'],self::wrap( 'Cancelled ' . $b['number'], self::p( 'Refund ' . self::e( ATC_Book::money( $refund_cents ) ) ) . ( empty( $b['snap']['cancel_reason'] ) ? '' : self::p( '<strong>Reason:</strong> ' . self::e( $b['snap']['cancel_reason'] ) . ( empty( $b['snap']['cancel_note'] ) ? '' : ' — ' . self::e( $b['snap']['cancel_note'] ) ) ) ) . self::table( self::team_rows( $b ) ) ) );
 		ATC_Push::to_team( array( 'title' => '❌ Cancelled · ' . $b['number'], 'body' => self::subject_route( $b ) . ' · ' . self::subject_when( $b ) . ' · refund ' . ATC_Book::money( $refund_cents ), 'url' => '/control/bookings/' . $b['number'] . '/', 'tag' => 'team-' . $b['number'] ) );
 	}
 

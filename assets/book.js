@@ -881,8 +881,11 @@
     var go = man.querySelector('[data-ab-cancelgo]');
     if (go) go.addEventListener('click', function () {
       var box = man.querySelector('[data-ab-cancel]'), err = box.querySelector('[data-ab-error]');
-      showError(err, ''); go.disabled = true; go.textContent = 'Cancelling…';
-      post(C.api + 'booking/cancel', { number: mc.number, key: mc.key }).then(function () { backTo(mc.back, 'cancelled'); })
+      showError(err, '');
+      var why = box.querySelector('[data-ab-cancelwhy]'), note = box.querySelector('[data-ab-cancelnote]');
+      if (why && !why.value) { showError(err, 'Please tell us why you are cancelling.'); why.focus(); return; }
+      go.disabled = true; go.textContent = 'Cancelling…';
+      post(C.api + 'booking/cancel', { number: mc.number, key: mc.key, reason: why ? why.value : '', note: note ? note.value : '' }).then(function () { backTo(mc.back, 'cancelled'); })
         .catch(function (x) { go.disabled = false; go.textContent = 'Yes, cancel my booking'; showError(err, x.message); });
     });
   }

@@ -1426,6 +1426,18 @@ final class ATC_Book {
 				<?php if ( $cancel ) : ?>
 				<div class="ab-cancelbox" id="ab-cancel" hidden data-ab-cancel>
 					<p><strong>Cancel and get <span data-no-fx><?php echo esc_html( ATC_Fx::money( $b, $left ) ); ?></span> back on your card?</strong><br><span class="ab-muted">This can’t be undone. Banks usually show the refund within 5 to 10 days.</span></p>
+					<div class="ab-field"><label for="ab-cancel-why">Why are you cancelling? (required)</label>
+						<select id="ab-cancel-why" name="cancel_reason" required data-ab-cancelwhy>
+							<option value="">Choose a reason</option>
+							<option>My trip was cancelled or changed</option>
+							<option>I found a cheaper option</option>
+							<option>I booked something else (taxi, hotel shuttle, rental car)</option>
+							<option>The ride was not confirmed by the driver yet</option>
+							<option>I made a mistake in the booking</option>
+							<option>Payment or price problem</option>
+							<option>Other</option>
+						</select></div>
+					<div class="ab-field"><label for="ab-cancel-note">Anything else we should know? (optional)</label><textarea id="ab-cancel-note" name="cancel_note" rows="2" maxlength="500" data-ab-cancelnote></textarea></div>
 					<div class="ab-alert" role="alert" hidden data-ab-error></div>
 					<div class="ab-actions"><button type="button" class="ab-btn is-danger" data-ab-cancelgo>Yes, cancel my booking</button><button type="button" class="ab-btn is-line" data-ab-open="cancel">Keep my booking</button></div>
 				</div>
