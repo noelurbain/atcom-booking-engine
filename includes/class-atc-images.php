@@ -327,7 +327,7 @@ class ATC_Images {
 				continue;
 			}
 			$t = html_entity_decode( get_the_title( $bid ), ENT_QUOTES );
-			$heroes[ mb_strtolower( trim( preg_replace( '/\s+Airport Transportation$/i', '', $t ) ) ) ] = $thumb;
+			$heroes[ mb_strtolower( remove_accents( trim( preg_replace( '/\s+Airport Transportation$/i', '', $t ) ) ) ) ] = $thumb;
 		}
 		$out = array( 'set' => 0, 'already' => 0, 'own' => 0, 'no_hero' => array() );
 		foreach ( get_posts( array( 'post_type' => 'atc_route', 'post_status' => array( 'publish', 'draft' ), 'posts_per_page' => -1, 'fields' => 'ids' ) ) as $id ) {
@@ -336,7 +336,7 @@ class ATC_Images {
 				continue;
 			}
 			$ap   = self::airport_label( html_entity_decode( get_the_title( $id ), ENT_QUOTES ) );
-			$hero = $heroes[ mb_strtolower( $ap ) ] ?? 0;
+			$hero = $heroes[ mb_strtolower( remove_accents( $ap ) ) ] ?? 0;
 			if ( ! $hero ) {
 				$out['no_hero'][ $ap ] = ( $out['no_hero'][ $ap ] ?? 0 ) + 1;
 				continue;
