@@ -313,6 +313,7 @@ final class ATC_REST_Control {
 		);
 		self::route( '/push/test', array( 'POST' => static fn() => rest_ensure_response( array( 'sent' => ATC_Push::to_user( get_current_user_id(), array( 'title' => '✅ Booking alerts are on', 'body' => 'New bookings, last-minute bookings and provider problems will reach you here.', 'url' => '/control/bookings/', 'tag' => 'atc-test' ) ) ) ) ) );
 		self::route( '/airports', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Airports::list( (string) $r['q'] ) ) ) );
+		self::route( '/airports/(?P<id>\\d+)/move-providers', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Airports::move_providers( (int) $r['id'], (string) ( self::body( $r )['to'] ?? '' ) ) ) ) );
 		self::route( '/airports/(?P<id>\\d+)', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Airports::save( (int) $r['id'], self::body( $r ) ) ) ) );
 
 		self::route(

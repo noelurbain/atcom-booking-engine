@@ -42,6 +42,62 @@ final class ATC_Airports {
 		return array( 'airports' => $rows, 'timezones' => timezone_identifiers_list() );
 	}
 
+	/**
+	 * Move the providers of a closed airport to the airport that replaced it (e.g. DIA → DOH).
+	 * A vehicle the provider already sells at the new airport: the old one is paused (it is a duplicate).
+	 * A vehicle it doesn't: the service moves, with its prices copied to every zone the provider already
+	 * prices at the new airport. Providers with nothing at the new airport are paused there and listed.
+	 */
+	public static function move_providers( int $from, string $to_iata ) {
+		global $wpdb;
+		$t  = self::t();
+		$sv = ATC_Schema::table( 'services' );
+		$px = ATC_Schema::table( 'prices' );
+		$sz = ATC_Schema::table( 'service_zones' );
+		$to = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$t} WHERE iata = %s AND status <> 'closed'", strtoupper( $to_iata ) ) );
+		if ( ! $to || $to === $from ) {
+			return new WP_Error( 'atc_airport', 'Pick an open airport by its code (e.g. DOH).', array( 'status' => 400 ) );
+		}
+		$out = array( 'moved' => array(), 'paused' => array(), 'no_zones' => array() );
+		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT id, party_id, vehicle_type_id FROM {$sv} WHERE airport_id = %d AND status <> 'paused'", $from ), ARRAY_A ) as $s ) { // phpcs:ignore
+			$sid  = (int) $s['id'];
+			$pid  = (int) $s['party_id'];
+			$dupe = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$sv} WHERE party_id = %d AND airport_id = %d AND vehicle_type_id = %d", $pid, $to, (int) $s['vehicle_type_id'] ) );
+			if ( $dupe ) {
+				$wpdb->update( $sv, array( 'status' => 'paused' ), array( 'id' => $sid ) );
+				$out['paused'][] = $sid;
+				continue;
+			}
+			$zones = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT z.zone_id FROM {$sz} z JOIN {$sv} s ON s.id = z.service_id WHERE s.party_id = %d AND s.airport_id = %d", $pid, $to ) ) );
+			if ( ! $zones ) {
+				$wpdb->update( $sv, array( 'status' => 'paused' ), array( 'id' => $sid ) );
+				$out['no_zones'][] = $sid;
+				continue;
+			}
+			$old = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$px} WHERE service_id = %d AND valid_from IS NULL", $sid ), ARRAY_A );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$px} WHERE service_id = %d", $sid ) );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$sz} WHERE service_id = %d", $sid ) );
+			$seen = array();
+			foreach ( $old as $r ) {
+				foreach ( $zones as $z ) {
+					$k = $z . '|' . $r['direction'];
+					if ( isset( $seen[ $k ] ) ) {
+						continue;
+					}
+					$seen[ $k ] = true;
+					$wpdb->insert( $px, array( 'service_id' => $sid, 'zone_id' => $z, 'direction' => $r['direction'], 'retail_cents' => (int) $r['retail_cents'], 'provider_cents' => (int) $r['provider_cents'], 'currency' => $r['currency'], 'updated_by' => get_current_user_id(), 'updated_at' => current_time( 'mysql', true ) ) );
+				}
+			}
+			foreach ( $zones as $z ) {
+				$wpdb->insert( $sz, array( 'service_id' => $sid, 'zone_id' => $z ) );
+			}
+			$wpdb->update( $sv, array( 'airport_id' => $to ), array( 'id' => $sid ) );
+			$out['moved'][] = $sid;
+		}
+		ATC_Install::log( 'airport', $from, 'providers_moved', $out + array( 'to' => $to ) );
+		return $out + array( 'to' => $to );
+	}
+
 	public static function save( int $id, array $in ) {
 		global $wpdb;
 		$a = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE id = %d', $id ), ARRAY_A );
