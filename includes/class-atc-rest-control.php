@@ -161,6 +161,7 @@ final class ATC_REST_Control {
 		self::route( '/p2p/quote', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_P2P::quote( $r->get_query_params() + array( 'include_off' => 1 ) ) ) ) );
 		self::route( '/providers/(?P<id>\\d+)/p2p', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_P2P::set( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/blog/flags', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? rest_ensure_response( ATC_Noindex::apply( self::body( $r ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can change this.', array( 'status' => 403 ) ) ) );
+		self::route( '/review-demo/more', array( 'POST' => static fn() => current_user_can( 'atc_settings' ) ? self::out( ATC_Demo::review_more() ) : new WP_Error( 'atc_forbidden', 'Only admins.', array( 'status' => 403 ) ) ) );
 		self::route( '/review-demo', array( 'POST' => static fn() => current_user_can( 'atc_settings' ) ? self::out( ATC_Demo::review_load() ) : new WP_Error( 'atc_forbidden', 'Only admins.', array( 'status' => 403 ) ) ) );
 		self::route( '/demo', array(
 			'GET'    => static fn() => rest_ensure_response( array( 'loaded' => ATC_Demo::count() ) ),

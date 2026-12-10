@@ -238,4 +238,43 @@ final class ATC_Demo {
 		}
 		return array( 'party' => $pid, 'user' => (int) $uid, 'login' => self::REVIEW_EMAIL, 'bookings' => $made, 'traveler' => self::REVIEW_TRAVELER );
 	}
+	/** More demo rides for store screenshots (ATAPPRV3–6). Near-term ones are already accepted, so no alerts. */
+	public static function review_more() {
+		global $wpdb;
+		$pid = self::review_party();
+		if ( ! $pid ) {
+			return new WP_Error( 'atc_demo', 'Load the review demo first.', array( 'status' => 400 ) );
+		}
+		if ( $wpdb->get_var( "SELECT id FROM " . self::t( 'bookings' ) . " WHERE number = 'ATAPPRV3'" ) ) { // phpcs:ignore
+			return array( 'bookings' => 'already there' );
+		}
+		$now  = current_time( 'mysql', true );
+		$svc  = self::service( 'Private' );
+		$lux  = self::service( 'Luxury' );
+		$dr   = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'drivers' ) . ' WHERE party_id = %d ORDER BY id', $pid ) ) ); // phpcs:ignore
+		$vid  = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'vehicles' ) . ' WHERE party_id = %d LIMIT 1', $pid ) ); // phpcs:ignore
+		$tz   = new DateTimeZone( 'America/Cancun' );
+		$tom  = ( new DateTime( 'tomorrow', $tz ) )->format( 'Y-m-d' );
+		// number, first, last, local pickup, airline, flight, place, direction, status, driver, vehicle, service, adults, children, bags, provider cents
+		$rides = array(
+			array( 'ATAPPRV3', 'Sophie', 'Martin', $tom . ' 10:40', 'Air France', 'AF438', 'Grand Velas Riviera Maya', 'arrival', 'accepted', $dr[0] ?? null, $vid, $lux, 2, 1, 3, 8500 ),
+			array( 'ATAPPRV4', 'James', 'Walker', $tom . ' 16:05', 'United', 'UA1196', 'Hard Rock Hotel Cancún', 'departure', 'accepted', $dr[1] ?? null, $vid, $svc, 4, 0, 4, 4500 ),
+			array( 'ATAPPRV5', 'Lucía', 'Fernández', '2027-01-08 13:20', 'Aeroméxico', 'AM542', 'Secrets Akumal Riviera Maya', 'arrival', 'new', null, null, $svc, 2, 2, 4, 6500 ),
+			array( 'ATAPPRV6', 'Daniel', 'Kim', '2027-01-12 09:00', 'JetBlue', 'B6771', 'Breathless Cancún Soul', 'arrival', 'accepted', $dr[0] ?? null, $vid, $svc, 3, 0, 3, 4500 ),
+		);
+		$made = array();
+		foreach ( $rides as $r ) {
+			$loc = new DateTime( $r[3], $tz );
+			$loc->setTimezone( new DateTimeZone( 'UTC' ) );
+			$utc   = $loc->format( 'Y-m-d H:i:s' );
+			$arr   = 'arrival' === $r[7];
+			$ret   = (int) ( ceil( $r[15] * 1.34 / 100 ) * 100 );
+			$snap  = array( 'demo' => true, 'app_review' => true, 'iata' => 'CUN', 'timezone' => 'America/Cancun', 'vehicle' => $r[11] === $lux ? 'Premium SUV' : 'Minivan' );
+			$wpdb->insert( self::t( 'bookings' ), array( 'number' => $r[0], 'status' => 'confirmed', 'channel' => 'web', 'trip_type' => 'one_way', 'first_name' => $r[1], 'last_name' => $r[2], 'email' => self::REVIEW_TRAVELER, 'phone' => '+1 305 555 0100', 'adults' => $r[12], 'children' => $r[13], 'retail_cents' => $ret, 'total_cents' => $ret, 'snapshot' => wp_json_encode( $snap ), 'service_code' => 'DEMO', 'created_at' => $now, 'updated_at' => $now ) );
+			$bid = (int) $wpdb->insert_id;
+			$wpdb->insert( self::t( 'booking_legs' ), array( 'booking_id' => $bid, 'direction' => $arr ? 'arrival' : 'departure', 'service_id' => $r[11] ?: null, 'party_id' => $pid, 'pickup_at' => $utc, 'flight_airline' => $r[4], 'flight_number' => $r[5], 'flight_time' => $arr ? $utc : null, 'from_place' => $arr ? 'Cancún International Airport' : $r[6], 'to_place' => $arr ? $r[6] : 'Cancún International Airport', 'suitcases' => $r[14], 'notes' => 'Demo ride for app review.', 'driver_id' => $r[9], 'vehicle_id' => $r[10], 'retail_cents' => $ret, 'provider_cents' => $r[15], 'status' => $r[8], 'acknowledged_at' => 'accepted' === $r[8] ? $now : null ) );
+			$made[] = $r[0];
+		}
+		return array( 'bookings' => $made );
+	}
 }
