@@ -170,6 +170,7 @@ try {
 		<a href="<?php echo esc_url( home_url( '/control/operations/' ) ); ?>" data-view="operations">Operations</a>
 		<a href="<?php echo esc_url( home_url( '/control/bookings/' ) ); ?>" data-view="bookings">Bookings</a>
 		<a href="<?php echo esc_url( home_url( '/control/providers/' ) ); ?>" data-view="providers">Providers</a>
+		<a href="<?php echo esc_url( home_url( '/control/insights/' ) ); ?>" data-view="insights">Searches</a>
 		<a href="<?php echo esc_url( home_url( '/control/coverage/' ) ); ?>" data-view="coverage">Coverage</a>
 		<a href="<?php echo esc_url( home_url( '/control/companies/' ) ); ?>" data-view="companies">Local companies</a>
 		<a href="<?php echo esc_url( home_url( '/control/directory/' ) ); ?>" data-view="directory">Directory</a>
@@ -184,7 +185,6 @@ try {
 		<a href="<?php echo esc_url( home_url( '/control/coupons/' ) ); ?>" data-view="coupons">Discount codes</a>
 		<a href="<?php echo esc_url( home_url( '/control/events/' ) ); ?>" data-view="events">Events</a>
 		<a href="<?php echo esc_url( home_url( '/control/extras/' ) ); ?>" data-view="extras">Extras</a>
-		<a href="<?php echo esc_url( home_url( '/control/insights/' ) ); ?>" data-view="insights">Searches</a>
 		<?php if ( current_user_can( 'atc_payouts' ) ) : ?>
 			<a href="<?php echo esc_url( home_url( '/control/report/' ) ); ?>" data-view="report">Money report</a>
 			<a href="<?php echo esc_url( home_url( '/control/accounting/' ) ); ?>" data-view="accounting">Accounting</a>
