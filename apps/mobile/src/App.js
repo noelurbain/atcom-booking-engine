@@ -210,6 +210,19 @@ function Company({ signOut }) {
     catch (e) { Alert.alert('Not done', e.message); }
   }
 
+  // Driver and vehicle: the sheet stays open until both are picked, and shows what is picked.
+  async function pick(kind, id) {
+    const next = { ...open, [kind]: id };
+    try {
+      await call('POST', '/rides/' + open.leg + '/assign', { driver_id: next.driver_id || 0, vehicle_id: next.vehicle_id || 0 });
+      if (next.needs_ack) { next.needs_ack = false; next.status = 'Confirmed'; }
+      if (next.driver_id && next.vehicle_id) { setOpen(null); load(filter); Alert.alert('Driver and vehicle assigned', 'The traveler can see them in their booking.'); }
+      else { setOpen(next); load(filter); }
+    } catch (e) { Alert.alert('Not done', e.message); }
+  }
+  const driverName = (id) => (drivers.find((d) => d.id === id) || {}).name || '';
+  const vehicleName = (id) => { const v = vehicles.find((x) => x.id === id); return v ? (v.model || v.category) + (v.plate ? ' · ' + v.plate : '') : ''; };
+
   return (
     <View style={{ flex: 1 }}>
       <View style={[s.top, { borderColor: c.line }]}>
@@ -237,6 +250,11 @@ function Company({ signOut }) {
             </View>
             <Text style={[s.p, { color: c.ink }]}>{r.from} → {r.to}</Text>
             <Text style={[s.small, { color: c.muted }]}>{r.direction} · {r.flight} · {r.traveler} · {r.pax} pax · {r.bags} bags · {r.vehicle}</Text>
+            {r.driver_id || r.vehicle_id ? (
+              <Text style={[s.small, { color: c.ink, marginTop: 4 }]}>{[driverName(r.driver_id), vehicleName(r.vehicle_id)].filter(Boolean).join(' · ')}</Text>
+            ) : (r.leg_status === 'new' || r.leg_status === 'accepted') ? (
+              <Text style={[s.small, { color: c.warn, marginTop: 4 }]}>No driver or vehicle yet</Text>
+            ) : null}
           </Pressable>
         )}
       />
@@ -249,18 +267,20 @@ function Company({ signOut }) {
               <Text style={[s.p, { color: c.ink }]}>{open.from} → {open.to}</Text>
               <Text style={[s.small, { color: c.muted }]}>{open.number} · {open.direction} · {open.flight} · {open.traveler} · {open.pax} pax · {open.bags} bags · {open.vehicle}</Text>
               {open.needs_ack ? <Button title="Confirm this ride" onPress={() => act(open, 'confirm', {}, 'Confirmed. The traveler is told.')} /> : null}
-              <Text style={[s.label, { color: c.muted }]}>Driver</Text>
+              <Text style={[s.label, { color: c.muted }]}>Driver{open.driver_id ? ': ' + driverName(open.driver_id) : ''}</Text>
               <View style={s.wrap}>
-                {drivers.map((d) => <Button key={d.id} kind="plain" title={d.name} onPress={() => act(open, 'assign', { driver_id: d.id }, 'Driver assigned.')} />)}
+                {drivers.map((d) => <Button key={d.id} kind={open.driver_id === d.id ? 'accent' : 'plain'} title={(open.driver_id === d.id ? '✓ ' : '') + d.name} onPress={() => pick('driver_id', d.id)} />)}
                 {!drivers.length ? <Text style={[s.small, { color: c.muted }]}>Add drivers in your portal.</Text> : null}
               </View>
-              <Text style={[s.label, { color: c.muted }]}>Vehicle</Text>
+              <Text style={[s.label, { color: c.muted }]}>Vehicle{open.vehicle_id ? ': ' + vehicleName(open.vehicle_id) : ''}</Text>
               <View style={s.wrap}>
-                {vehicles.map((v) => <Button key={v.id} kind="plain" title={(v.model || v.category) + (v.plate ? ' · ' + v.plate : '')} onPress={() => act(open, 'assign', { vehicle_id: v.id }, 'Vehicle assigned.')} />)}
+                {vehicles.map((v) => <Button key={v.id} kind={open.vehicle_id === v.id ? 'accent' : 'plain'} title={(open.vehicle_id === v.id ? '✓ ' : '') + (v.model || v.category) + (v.plate ? ' · ' + v.plate : '')} onPress={() => pick('vehicle_id', v.id)} />)}
+                {!vehicles.length ? <Text style={[s.small, { color: c.muted }]}>Add vehicles in your portal.</Text> : null}
               </View>
-              <CodeBox onDone={(code) => act(open, 'complete', { code }, 'Ride completed.')} />
-              <Button title="Traveler didn't show up" kind="plain" onPress={() => Alert.alert('No-show', 'Report that the traveler did not show up?', [{ text: 'Cancel' }, { text: 'Report', onPress: () => act(open, 'no-show', { note: 'Reported from the app' }, 'Reported. We check it with the traveler.') }])} />
-              <Button title="Can't do this ride" kind="danger" onPress={() => Alert.alert('Hand back', 'Give this ride back to Airport Transportation?', [{ text: 'Cancel' }, { text: 'Hand back', style: 'destructive', onPress: () => act(open, 'hand-back', { reason: 'From the app' }, 'Handed back.') }])} />
+              {open.can_finish ? <CodeBox onDone={(code) => act(open, 'complete', { code }, 'Ride completed.')} /> : null}
+              {open.can_noshow ? <Button title="Traveler didn't show up" kind="plain" onPress={() => Alert.alert('No-show', 'Report that the traveler did not show up?', [{ text: 'Cancel' }, { text: 'Report', onPress: () => act(open, 'no-show', { note: 'Reported from the app' }, 'Reported. We check it with the traveler.') }])} /> : null}
+              {open.can_decline ? <Button title="Can't do this ride" kind="danger" onPress={() => Alert.alert('Decline', 'Tell us you can\'t do this ride?', [{ text: 'Cancel' }, { text: 'Decline', style: 'destructive', onPress: () => act(open, 'decline', { reason: 'From the app' }, 'Done. We find another driver.') }])} /> : null}
+              <Text style={[s.small, { color: c.muted, marginTop: 16 }]}>Can't do this ride or something changed? Write to hello@airporttransportation.com or WhatsApp +1 786 943 8732.</Text>
             </ScrollView>
           </SafeAreaView>
         ) : null}

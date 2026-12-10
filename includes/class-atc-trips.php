@@ -119,6 +119,13 @@ final class ATC_Trips {
 			'tone'      => $tone,
 			'needs_ack' => 'new' === $r['status'] && 'confirmed' === $r['bstatus'],
 			'amount'    => (int) $r['provider_cents'],
+			// For the app: who is assigned and what can be done now.
+			'driver_id'   => (int) $r['driver_id'],
+			'vehicle_id'  => (int) $r['vehicle_id'],
+			'leg_status'  => (string) $r['status'],
+			'can_finish'  => in_array( $r['status'], array( 'new', 'accepted' ), true ) && 'confirmed' === $r['bstatus'] && strtotime( $r['pickup_at'] . ' UTC' ) - time() < 12 * HOUR_IN_SECONDS,
+			'can_noshow'  => in_array( $r['status'], array( 'new', 'accepted' ), true ) && 'confirmed' === $r['bstatus'] && time() > strtotime( $r['pickup_at'] . ' UTC' ),
+			'can_decline' => 'new' === $r['status'] && 'confirmed' === $r['bstatus'] && strtotime( $r['pickup_at'] . ' UTC' ) - time() <= 2 * HOUR_IN_SECONDS && strtotime( $r['pickup_at'] . ' UTC' ) > time(),
 		);
 	}
 
@@ -338,7 +345,17 @@ final class ATC_Trips {
 		if ( $vehicle && ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'vehicles' ) . ' WHERE id = %d AND party_id = %d', $vehicle, $pid ) ) ) {
 			return new WP_Error( 'atc_vehicle', 'Pick one of your vehicles.', array( 'status' => 400 ) );
 		}
-		$wpdb->update( self::t( 'booking_legs' ), array( 'driver_id' => $driver ?: null, 'vehicle_id' => $vehicle ?: null ), array( 'id' => $leg_id ) );
+		// Only change what was sent: picking a driver keeps the vehicle, and the other way round (app, 10 Dec 2026).
+		$set = array();
+		if ( array_key_exists( 'driver_id', $in ) ) {
+			$set['driver_id'] = $driver ?: null;
+		}
+		if ( array_key_exists( 'vehicle_id', $in ) ) {
+			$set['vehicle_id'] = $vehicle ?: null;
+		}
+		if ( $set ) {
+			$wpdb->update( self::t( 'booking_legs' ), $set, array( 'id' => $leg_id ) );
+		}
 		if ( 'new' === $l['status'] ) {
 			$wpdb->update( self::t( 'booking_legs' ), array( 'status' => 'accepted', 'acknowledged_at' => self::now() ), array( 'id' => $leg_id ) );
 		}
