@@ -29,6 +29,7 @@ class ATC_Images {
 	public static function routes(): void {
 		$team = array( 'ATC_Rest_Control', 'can' );
 		register_rest_route( self::NS, '/control/images', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'rest_list' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/images/fallback', array( 'methods' => 'POST', 'callback' => static fn() => rest_ensure_response( self::fallback_heroes() ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/images/(?P<id>\d+)', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_make' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/routes/(?P<id>\d+)/meta', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_route_meta' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/media/(?P<id>\d+)/copy', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_copy' ), 'permission_callback' => $team ) );
@@ -313,6 +314,45 @@ class ATC_Images {
 	}
 
 	/** @return array|WP_Error */
+	/**
+	 * Until a destination page gets its own photo, it shows the hero of its airport's booking page
+	 * ("Managua Airport to Granada" → the "Managua Airport Transportation" photo) instead of a stock car.
+	 * Pages with their own photo are never touched. Safe to run again: POST /control/images/fallback.
+	 */
+	public static function fallback_heroes(): array {
+		$heroes = array();
+		foreach ( get_posts( array( 'post_type' => 'atc_booking', 'post_status' => 'publish', 'posts_per_page' => -1, 'fields' => 'ids' ) ) as $bid ) {
+			$thumb = (int) get_post_thumbnail_id( $bid );
+			if ( ! $thumb || ! ( self::has_own( $bid ) || get_post_meta( $bid, self::META, true ) ) ) {
+				continue;
+			}
+			$t = html_entity_decode( get_the_title( $bid ), ENT_QUOTES );
+			$heroes[ mb_strtolower( trim( preg_replace( '/\s+Airport Transportation$/i', '', $t ) ) ) ] = $thumb;
+		}
+		$out = array( 'set' => 0, 'already' => 0, 'own' => 0, 'no_hero' => array() );
+		foreach ( get_posts( array( 'post_type' => 'atc_route', 'post_status' => array( 'publish', 'draft' ), 'posts_per_page' => -1, 'fields' => 'ids' ) ) as $id ) {
+			if ( self::has_own( $id ) ) {
+				++$out['own'];
+				continue;
+			}
+			$ap   = self::airport_label( html_entity_decode( get_the_title( $id ), ENT_QUOTES ) );
+			$hero = $heroes[ mb_strtolower( $ap ) ] ?? 0;
+			if ( ! $hero ) {
+				$out['no_hero'][ $ap ] = ( $out['no_hero'][ $ap ] ?? 0 ) + 1;
+				continue;
+			}
+			if ( (int) get_post_thumbnail_id( $id ) === $hero ) {
+				++$out['already'];
+				continue;
+			}
+			set_post_thumbnail( $id, $hero );
+			clean_post_cache( $id );
+			++$out['set'];
+		}
+		arsort( $out['no_hero'] );
+		return $out;
+	}
+
 	public static function make( int $post_id, string $prompt, string $alt = '', string $filename = '', bool $featured = true ) {
 		$key = self::key();
 		if ( '' === $key ) {
@@ -367,6 +407,9 @@ class ATC_Images {
 			)
 		);
 		ATC_Install::log( 'route', $post_id, 'image_made', array( 'media' => $att, 'previous' => $old ) );
+		if ( 'atc_booking' === get_post_type( $post_id ) ) {
+			self::fallback_heroes();
+		}
 		if ( function_exists( 'clean_post_cache' ) ) {
 			clean_post_cache( $post_id );
 		}
