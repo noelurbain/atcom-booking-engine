@@ -25,8 +25,13 @@ final class ATC_Airports {
 			$where = 'WHERE a.iata LIKE %s OR a.name LIKE %s OR a.city LIKE %s OR a.country = %s';
 			$args  = array( $like, $like, $like, strtoupper( $q ) );
 		}
-		$sql  = "SELECT a.*, (SELECT COUNT(*) FROM {$z} WHERE airport_id = a.id AND party_id IS NULL) zones, (SELECT COUNT(DISTINCT party_id) FROM {$s} WHERE airport_id = a.id) providers FROM {$t} a {$where} ORDER BY a.status = 'closed', (a.iata IS NULL) DESC, a.country, a.city LIMIT 300";
+		$cols = "SELECT a.*, (SELECT COUNT(*) FROM {$z} WHERE airport_id = a.id AND party_id IS NULL) zones, (SELECT COUNT(DISTINCT party_id) FROM {$s} WHERE airport_id = a.id) providers FROM {$t} a";
+		$wo   = str_replace( 'WHERE ', 'WHERE (', $where ) . ( $where ? ')' : '' );
+		$sql  = "{$cols} " . ( $where ? $wo . " AND a.status <> 'closed'" : "WHERE a.status <> 'closed'" ) . ' ORDER BY (a.iata IS NULL) DESC, a.country, a.city LIMIT 300';
 		$rows = $args ? $wpdb->get_results( $wpdb->prepare( $sql, ...$args ), ARRAY_A ) : $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore
+		// Closed airports always come back, whatever the 300-row cap, so the "No longer used" list is complete.
+		$sqlc = "{$cols} " . ( $where ? $wo . " AND a.status = 'closed'" : "WHERE a.status = 'closed'" ) . ' ORDER BY a.country, a.city';
+		$rows = array_merge( $rows, $args ? $wpdb->get_results( $wpdb->prepare( $sqlc, ...$args ), ARRAY_A ) : $wpdb->get_results( $sqlc, ARRAY_A ) ); // phpcs:ignore
 		foreach ( $rows as &$r ) {
 			$r['id']        = (int) $r['id'];
 			$r['zones']     = (int) $r['zones'];
