@@ -43,7 +43,7 @@ final class ATC_Content {
 		$p = self::t( 'parties' );
 		$x = self::t( 'prices' );
 		$out = array();
-		foreach ( $wpdb->get_results( 'SELECT id, iata, name, city, country FROM ' . self::t( 'airports' ), ARRAY_A ) as $a ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( 'SELECT id, iata, name, city, country FROM ' . self::t( 'airports' ) . " WHERE status <> 'closed'", ARRAY_A ) as $a ) { // phpcs:ignore
 			$out[ (int) $a['id'] ] = $a + array( 'providers' => 0, 'sellable' => 0, 'zones' => 0, 'priced' => 0, 'estimated' => 0, 'hotels' => 0, 'from' => null );
 		}
 		$set = static function ( string $sql, string $key ) use ( $wpdb, &$out ) {

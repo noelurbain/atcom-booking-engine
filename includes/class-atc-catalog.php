@@ -98,7 +98,11 @@ final class ATC_Catalog {
 		if ( ! $g ) {
 			return new WP_Error( 'atc_airport', 'We could not check that airport with Google. Search for it again.', array( 'status' => 400, 'detail' => $err ) );
 		}
-		$t        = self::t( 'airports' );
+		$t      = self::t( 'airports' );
+		$closed = $wpdb->get_row( $wpdb->prepare( "SELECT name FROM {$t} WHERE google_place_id = %s AND status = 'closed' LIMIT 1", $g['google_place_id'] ), ARRAY_A );
+		if ( $closed ) {
+			return new WP_Error( 'atc_airport_closed', $closed['name'] . ' no longer has passenger flights. Pick the airport travelers fly into.', array( 'status' => 400 ) );
+		}
 		$existing = self::airport_matching( $g['google_place_id'], $g['lat'], $g['lng'] );
 		if ( $existing ) {
 			if ( empty( $existing['google_place_id'] ) ) {

@@ -2543,14 +2543,19 @@
       api('GET', '/airports?q=' + encodeURIComponent(search.value.trim())).then(function (d) {
         tzs = d.timezones; clear(body);
         if (!d.airports.length) { add(body, h('p', { class: 'atc-muted', style: 'padding:18px', text: 'No airport matches.' })); return; }
-        add(body, h('div', { class: 'scroll' }, h('table', null,
-          h('thead', null, h('tr', null, ['Code', 'Airport', 'City', 'Country', 'Time zone', 'Zones', 'Providers', ''].map(function (x) { return h('th', { scope: 'col', text: x }); }))),
-          h('tbody', null, d.airports.map(row)))));
+        var open = d.airports.filter(function (a) { return a.status !== 'closed'; });
+        var closed = d.airports.filter(function (a) { return a.status === 'closed'; });
+        var head = function () { return h('thead', null, h('tr', null, ['Code', 'Airport', 'City', 'Country', 'Time zone', 'Zones', 'Providers', ''].map(function (x) { return h('th', { scope: 'col', text: x }); }))); };
+        add(body, open.length ? h('div', { class: 'scroll' }, h('table', null, head(), h('tbody', null, open.map(row)))) : h('p', { class: 'atc-muted', style: 'padding:18px', text: 'No open airport matches.' }));
+        if (closed.length) add(body, [
+          h('div', { style: 'padding:18px 18px 0' }, h('h2', { text: 'No longer used (' + closed.length + ')' }),
+            h('p', { class: 'small atc-muted', text: 'Closed to passenger flights or replaced by another airport. They stay out of Content, Coverage, the airport search and sign-up. Edit one to reopen it.' })),
+          h('div', { class: 'scroll' }, h('table', null, head(), h('tbody', null, closed.map(row))))]);
       }).catch(fail);
     }
     function row(a) {
       var tr = h('tr', null,
-        h('td', null, a.iata ? h('strong', { text: a.iata }) : h('span', { class: 'chip red', text: 'No code' })),
+        h('td', null, a.iata ? h('strong', { text: a.iata }) : (a.status === 'closed' ? h('span', { class: 'chip', text: '–' }) : h('span', { class: 'chip red', text: 'No code' }))),
         h('td', { text: a.name }), h('td', { text: a.city }), h('td', { text: a.country }), h('td', { text: a.timezone }),
         h('td', { text: String(a.zones) }), h('td', { text: String(a.providers) }),
         h('td', null, h('button', { type: 'button', class: 'btn', text: 'Edit', onclick: function () { tr.replaceWith(editor(a, tr)); } })));
@@ -2563,7 +2568,7 @@
         country: h('input', { type: 'text', value: a.country, maxlength: 2, style: 'max-width:60px;text-transform:uppercase' }),
         timezone: h('select', null, tzs.map(function (z) { return h('option', { value: z, selected: z === a.timezone, text: z }); })),
         lat: h('input', { type: 'number', step: 'any', value: a.lat === null ? '' : a.lat }), lng: h('input', { type: 'number', step: 'any', value: a.lng === null ? '' : a.lng }),
-        status: h('select', null, h('option', { value: 'active', selected: a.status !== 'hidden', text: 'Active' }), h('option', { value: 'hidden', selected: a.status === 'hidden', text: 'Hidden from travelers' }))
+        status: h('select', null, h('option', { value: 'active', selected: a.status !== 'hidden' && a.status !== 'closed', text: 'Active' }), h('option', { value: 'hidden', selected: a.status === 'hidden', text: 'Hidden from travelers' }), h('option', { value: 'closed', selected: a.status === 'closed', text: 'No longer used (closed)' }))
       };
       var tr = h('tr', null, h('td', { colspan: 8 }, h('div', { class: 'card pad', style: 'gap:10px' },
         h('div', { class: 'grid3' }, field('IATA code', f.iata), field('Name', f.name), field('City', f.city), field('Country (2 letters)', f.country), field('Time zone', f.timezone), field('Shown to travelers', f.status), field('Latitude', f.lat), field('Longitude', f.lng)),
@@ -2571,7 +2576,7 @@
           h('button', { type: 'button', class: 'btn dark', text: 'Save', onclick: function (e) {
             e.target.disabled = true;
             var body = {}; Object.keys(f).forEach(function (k) { body[k] = f[k].value; });
-            api('POST', '/airports/' + a.id, body).then(function (na) { toast('Airport saved.'); tr.replaceWith(row(na.id ? na : a)); }).catch(function (x) { e.target.disabled = false; fail(x); });
+            api('POST', '/airports/' + a.id, body).then(function (na) { toast('Airport saved.'); if ((na.status || a.status) !== a.status || body.status !== a.status) load(); else tr.replaceWith(row(na.id ? na : a)); }).catch(function (x) { e.target.disabled = false; fail(x); });
           } }),
           h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: function () { tr.replaceWith(old); } })))));
       return tr;

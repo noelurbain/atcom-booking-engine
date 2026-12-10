@@ -85,7 +85,7 @@ final class ATC_Coverage {
 		}
 
 		$rows = array();
-		foreach ( $wpdb->get_results( 'SELECT id, iata, name, city, country FROM ' . self::t( 'airports' ) . ' ORDER BY iata', ARRAY_A ) as $a ) { // phpcs:ignore
+		foreach ( $wpdb->get_results( 'SELECT id, iata, name, city, country FROM ' . self::t( 'airports' ) . " WHERE status <> 'closed' ORDER BY iata", ARRAY_A ) as $a ) { // phpcs:ignore
 			$id  = (int) $a['id'];
 			$c   = $content[ $id ] ?? array();
 			$ids = ATC_Companies::ids_for( $id );
