@@ -216,7 +216,8 @@ function Company({ signOut }) {
     try {
       await call('POST', '/rides/' + open.leg + '/assign', { driver_id: next.driver_id || 0, vehicle_id: next.vehicle_id || 0 });
       if (next.needs_ack) { next.needs_ack = false; next.status = 'Confirmed'; }
-      if (next.driver_id && next.vehicle_id) { setOpen(null); load(filter); Alert.alert('Driver and vehicle assigned', 'The traveler can see them in their booking.'); }
+      const completes = !(open.driver_id && open.vehicle_id) && next.driver_id && next.vehicle_id; // close only when this pick completes the pair
+      if (completes) { setOpen(null); load(filter); Alert.alert('Driver and vehicle assigned', 'The traveler can see them in their booking.'); }
       else { setOpen(next); load(filter); }
     } catch (e) { Alert.alert('Not done', e.message); }
   }
