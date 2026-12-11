@@ -8,6 +8,74 @@ defined( 'ABSPATH' ) || exit;
 
 final class ATC_Booking_Pages {
 
+	public static function init(): void {
+		add_action( 'atc_hourly', array( __CLASS__, 'maybe_sync' ) );
+	}
+
+	/** Once every 6 hours: keep every booking page in its country and give it a "from" price. */
+	public static function maybe_sync(): void {
+		if ( get_transient( 'atc_bp_sync' ) ) {
+			return;
+		}
+		set_transient( 'atc_bp_sync', 1, 6 * HOUR_IN_SECONDS );
+		self::sync();
+	}
+
+	/**
+	 * Booking pages made from Control had no country term (so they were missing from /airports-in-{country}/
+	 * and sat under "Other" on /destinations/) and no "from" price. This puts each page in its country
+	 * (from its meta, or the airport's country, only when that country page exists) and fills a missing "from" with today's lowest live one-way price.
+	 * Existing "from" prices are left as they are.
+	 */
+	public static function sync(): array {
+		global $wpdb;
+		$air   = array();
+		$codes = array();
+		foreach ( $wpdb->get_results( 'SELECT id, iata, country FROM ' . $wpdb->prefix . "atc_airports WHERE iata <> ''", ARRAY_A ) as $a ) { // phpcs:ignore
+			$air[ strtoupper( $a['iata'] ) ] = (int) $a['id'];
+			$codes[ strtoupper( $a['iata'] ) ] = strtoupper( (string) $a['country'] );
+		}
+		$est  = (int) ATC_Estimates::party_id();
+		$from = array();
+		foreach ( $wpdb->get_results( "SELECT s.airport_id a, MIN(x.retail_cents) n FROM {$wpdb->prefix}atc_services s JOIN {$wpdb->prefix}atc_parties p ON p.id = s.party_id AND p.status = 'live' JOIN {$wpdb->prefix}atc_prices x ON x.service_id = s.id AND x.valid_from IS NULL AND x.direction = 'one_way' WHERE s.status = 'live' AND s.party_id <> {$est} GROUP BY s.airport_id", ARRAY_A ) as $r ) { // phpcs:ignore
+			$from[ (int) $r['a'] ] = (int) $r['n'];
+		}
+		$termed = 0;
+		$priced = 0;
+		$left   = array();
+		foreach ( get_posts( array( 'post_type' => 'atc_booking', 'post_status' => array( 'publish', 'draft' ), 'posts_per_page' => -1 ) ) as $b ) {
+			$m    = get_post_meta( $b->ID, '_atc', true );
+			$m    = is_array( $m ) ? $m : array();
+			$iata = strtoupper( (string) ( $m['iata'] ?? '' ) );
+			$t    = get_the_terms( $b->ID, 'atc_country' );
+			if ( ! $t || is_wp_error( $t ) ) {
+				$cname = trim( (string) ( $m['country'] ?? '' ) );
+				if ( '' === $cname && $iata && ! empty( $codes[ $iata ] ) ) {
+					$cname = ATC_Directory::country_name( $codes[ $iata ] );
+				}
+				$term = '' !== $cname ? get_term_by( 'name', $cname, 'atc_country' ) : false;
+				if ( $term ) {
+					wp_set_object_terms( $b->ID, (int) $term->term_id, 'atc_country' );
+					++$termed;
+				} elseif ( '' !== $cname ) {
+					// No country page with that name yet: listed for our team, never created on its own (avoids duplicates).
+					$left[] = $b->post_name . ' (country "' . $cname . '" has no country page)';
+				} else {
+					$left[] = $b->post_name . ' (no country)';
+				}
+			}
+			if ( empty( $m['from'] ) && $iata && isset( $air[ $iata ], $from[ $air[ $iata ] ] ) ) {
+				$m['from'] = round( $from[ $air[ $iata ] ] / 100, 2 );
+				update_post_meta( $b->ID, '_atc', $m );
+				++$priced;
+			}
+		}
+		if ( $termed || $priced ) {
+			delete_transient( 'atc_coverage_v1' );
+		}
+		return array( 'country_added' => $termed, 'from_added' => $priced, 'left' => $left );
+	}
+
 	const STEPS = <<<'HTML'
 <h2>How {L} Airport pickup works</h2>
 <ol><li><p>1</p><h4>Clear arrivals</h4><p>Immigration, baggage claim, then customs. Representatives can't enter those areas.</p></li><li><p>2</p><h4>Meet your representative</h4><p>At the meeting point in your confirmation. Check the company name before getting in.</p></li><li><p>3</p><h4>Go straight there</h4><p>No other stops, no other passengers.</p></li></ol>
@@ -169,6 +237,10 @@ HTML;
 			)
 		);
 		update_post_meta( $id, '_atc', $meta );
+		$cterm = get_term_by( 'name', (string) $d['country'], 'atc_country' );
+		if ( $cterm ) {
+			wp_set_object_terms( $id, (int) $cterm->term_id, 'atc_country' );
+		}
 		delete_transient( 'atc_coverage_v1' );
 		ATC_Install::log( 'booking_page', (int) $id, $existing ? 'updated' : 'created', array( 'iata' => $d['iata'] ) );
 		return array( 'id' => (int) $id, 'url' => get_permalink( $id ), 'status' => get_post_status( $id ), 'updated' => (bool) $existing, 'faqs' => $n, 'title_len' => $tl, 'desc_len' => $dl );

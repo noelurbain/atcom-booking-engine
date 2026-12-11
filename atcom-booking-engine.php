@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ATCOM Booking Engine
  * Description:       Booking engine for AirportTransportation.com: providers, prices, bookings, payments and payouts.
- * Version:           0.96.21
+ * Version:           0.96.22
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            AirportTransportation.com
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ATC_VERSION', '0.96.21' );
+define( 'ATC_VERSION', '0.96.22' );
 define( 'ATC_DB_VERSION', '44' );
 define( 'ATC_FILE', __FILE__ );
 define( 'ATC_DIR', plugin_dir_path( __FILE__ ) );
@@ -156,6 +156,7 @@ ATC_Media_Report::init();
 ATC_I18n_Auto::init();
 ATC_API::init();
 ATC_Cash::init();
+ATC_Booking_Pages::init();
 ATC_Account::init();
 ATC_Noindex::init();
 ATC_Closure::init();
