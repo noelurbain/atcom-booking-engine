@@ -26,7 +26,10 @@
       return mem[key].replace(/\{(\d+)\}/g, function (_, i) { return nums[i - 1] !== undefined ? nums[i - 1] : _; });
     }
     var R = (I.rules || []);
-    for (var j = 0; j < R.length; j++) { var re = new RegExp(R[j][0], 'u'); if (re.test(n)) return n.replace(re, R[j][1]); }
+    for (var j = 0; j < R.length; j++) {
+      var re = new RegExp(R[j][0], 'u');
+      if (re.test(n)) { var out = n.replace(re, R[j][1]); outs[norm(out)] = 1; return out; } // a rule's result is never translated again
+    }
     if (/[€£]|CA\$/.test(n)) return null; // amounts already switched to the traveler's currency
     if (ready && n.length <= 300 && /\p{L}{2}/u.test(n) && !missing[key]) {
       missing[key] = 1;
@@ -57,10 +60,10 @@
   function el(e) {
     for (var i = 0; i < ATTR.length; i++) {
       var v = e.getAttribute && e.getAttribute(ATTR[i]);
-      if (v) { var r = tr(v); if (r !== null) e.setAttribute(ATTR[i], r); }
+      if (v) { var r = tr(v); if (r !== null && r !== v) e.setAttribute(ATTR[i], r); } // same value: no write (it would fire the observer again, forever)
     }
     if ((e.tagName === 'INPUT' && /^(submit|button)$/i.test(e.type)) && e.value) {
-      var r2 = tr(e.value); if (r2 !== null) e.value = r2;
+      var r2 = tr(e.value); if (r2 !== null && r2 !== e.value) e.value = r2;
     }
   }
   function inside(e) { for (; e && e.nodeType === 1; e = e.parentNode) { if (off(e)) return true; } return false; }
