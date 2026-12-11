@@ -505,6 +505,8 @@ final class ATC_REST_Control {
 		self::route( '/content', array( 'GET' => static fn() => rest_ensure_response( ATC_Content::overview() ) ) );
 		self::route( '/coverage', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Coverage::report( ! empty( $r['fresh'] ) ) ) ) );
 		self::route( '/coverage/add-airports', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Coverage::add_missing_airports( max( 1, min( 60, (int) ( self::body( $r )['limit'] ?? 30 ) ) ) ) ) ) );
+		self::route( '/airport-guides', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Airport_Guides::save( self::body( $r ) ) ) ) );
+		self::route( '/airport-guides/missing', array( 'GET' => static fn() => rest_ensure_response( ATC_Airport_Guides::missing() ) ) );
 		self::route( '/booking-pages/sync', array( 'POST' => static fn() => rest_ensure_response( ATC_Booking_Pages::sync() ) ) );
 		self::route( '/booking-pages', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Booking_Pages::save( self::body( $r ) ) ) ) );
 		self::route(
