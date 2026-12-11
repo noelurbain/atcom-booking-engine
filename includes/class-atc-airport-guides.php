@@ -37,6 +37,24 @@ final class ATC_Airport_Guides {
 		return null;
 	}
 
+	/** Write guides from data/guides/{IATA}.json (specs shipped with the plugin). in: {iatas:[…]} or {all:true} */
+	public static function import( array $in ): array {
+		$dir   = ATC_DIR . 'data/guides/';
+		$files = ! empty( $in['all'] ) ? glob( $dir . '*.json' ) : array_map( static fn( $c ) => $dir . strtoupper( preg_replace( '/[^A-Za-z]/', '', (string) $c ) ) . '.json', (array) ( $in['iatas'] ?? array() ) );
+		$out   = array();
+		foreach ( (array) $files as $f ) {
+			$code = basename( $f, '.json' );
+			if ( ! is_readable( $f ) ) {
+				$out[ $code ] = 'no spec file';
+				continue;
+			}
+			$d   = json_decode( (string) file_get_contents( $f ), true ); // phpcs:ignore
+			$res = is_array( $d ) ? self::save( $d ) : new WP_Error( 'atc_guide', 'Bad JSON.' );
+			$out[ $code ] = is_wp_error( $res ) ? $res->get_error_message() : $res;
+		}
+		return $out;
+	}
+
 	public static function missing(): array {
 		$out = array();
 		foreach ( get_posts( array( 'post_type' => 'atc_booking', 'post_status' => 'publish', 'posts_per_page' => -1, 'orderby' => 'title', 'order' => 'ASC' ) ) as $b ) {
