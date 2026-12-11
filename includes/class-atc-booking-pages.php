@@ -53,7 +53,9 @@ final class ATC_Booking_Pages {
 				if ( '' === $cname && $iata && ! empty( $codes[ $iata ] ) ) {
 					$cname = ATC_Directory::country_name( $codes[ $iata ] );
 				}
-				$term = '' !== $cname ? get_term_by( 'name', $cname, 'atc_country' ) : false;
+				$alias = array( 'United States' => 'United States of America', 'USA' => 'United States of America', 'United Kingdom' => 'England', 'UK' => 'England' );
+				$cname = $alias[ $cname ] ?? $cname;
+				$term  = '' !== $cname ? get_term_by( 'name', $cname, 'atc_country' ) : false;
 				if ( $term ) {
 					wp_set_object_terms( $b->ID, (int) $term->term_id, 'atc_country' );
 					++$termed;
