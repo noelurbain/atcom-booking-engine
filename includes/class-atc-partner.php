@@ -15,7 +15,7 @@ final class ATC_Partner {
 		return array(
 			'permit'       => array( 'Operating license or permit', 'The permit that lets you carry paying passengers (for example your SCT federal permit or a state concession).', true ),
 			'registration' => array( 'Transport registration', 'Your company’s registration with the transport ministry or authority.', false ),
-			'insurance'    => array( 'Liability insurance certificate', 'Company liability cover for passengers, not only cover on each vehicle.', true ),
+			'insurance'    => array( 'Liability insurance certificate', 'Insurance that covers your passengers: a company liability policy or, where your country insures each vehicle separately (for example NCC in Italy or VTC in Spain), the passenger insurance certificate of each vehicle.', true ),
 		);
 	}
 
