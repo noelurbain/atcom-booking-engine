@@ -848,7 +848,7 @@ final class ATC_Book {
 						<div class="ab-place"><span><strong><?php echo esc_html( ( (int) $q['adults'] + (int) $q['children'] ) . ' passengers · ' . self::pax_text( (int) $q['adults'], (int) $q['children'] ) ); ?></strong><small class="ab-muted"><?php echo $round ? 'Same for both rides. ' : ''; ?>Set in your search. Changing it takes you back to step 1, because another vehicle may be needed.</small></span><button type="button" class="ab-link" data-ab-edit>Change passengers</button></div>
 						<?php echo $step( 'suitcases', 'Suitcases', 'Checked bags · up to ' . (int) ( $offer['max_bags'] ?? 0 ) . ' in a ' . $offer['name'], $v( 'suitcases', (string) min( (int) $q['adults'] + (int) $q['children'], (int) ( $offer['max_bags'] ?? 0 ) ) ) ); // phpcs:ignore ?>
 						<?php echo $step( 'carry_ons', 'Carry-ons', 'Small bags and backpacks · up to ' . self::carry_max( $offer ) . ' in a ' . $offer['name'], $v( 'carry_ons', '0' ) ); // phpcs:ignore ?>
-						<p class="ab-muted" data-ab-bagwarn data-max-suitcases="<?php echo (int) ( $offer['max_bags'] ?? 0 ); ?>" data-max-carry_ons="<?php echo (int) self::carry_max( $offer ); ?>" hidden style="color:#B4531A">That is more luggage than this vehicle takes. You can still book, but go back to step 1 and pick a larger vehicle so everything fits.</p>
+						<p class="ab-muted" data-ab-bagwarn data-max-suitcases="<?php echo (int) ( $offer['max_bags'] ?? 0 ); ?>" data-max-carry_ons="<?php echo (int) self::carry_max( $offer ); ?>" hidden style="color:#B4531A">That is more luggage than this vehicle takes. Go back to step 1 and pick a larger vehicle so everything fits.</p>
 					</section>
 
 					<?php

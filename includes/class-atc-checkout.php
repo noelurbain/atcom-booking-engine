@@ -599,6 +599,12 @@ final class ATC_Checkout {
 			return $got;
 		}
 		$o = $got['offer'];
+		// Luggage over what the vehicle takes blocks the booking: the provider set these limits.
+		$max_bags  = (int) ( $o['max_bags'] ?? 0 );
+		$max_carry = isset( $o['max_carry_ons'] ) && null !== $o['max_carry_ons'] ? (int) $o['max_carry_ons'] : (int) ( $o['max_passengers'] ?? 0 );
+		if ( ( $max_bags > 0 && (int) $d['suitcases'] > $max_bags ) || ( $max_carry > 0 && (int) $d['carry_ons'] > $max_carry ) ) {
+			return new WP_Error( 'atc_luggage', sprintf( 'This vehicle takes up to %1$d suitcases and %2$d carry-ons. Go back to step 1 and pick a larger vehicle so all your luggage fits.', $max_bags, $max_carry ), array( 'status' => 400 ) );
+		}
 		self::write_legs( (int) $b['id'], $o, $got['search'], $q, $d );
 		$snap['search']   = $q;
 		$snap['details']  = $d;

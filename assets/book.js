@@ -435,15 +435,18 @@
     var ccSel = det.querySelector('select[name=phone_code]');
     if (ccSel) countryPicker(ccSel);
 
-    // Luggage over what the vehicle takes: a warning, not a block (we honor what was booked).
+    // Luggage over what the vehicle takes blocks the booking (the server refuses it too).
     var bagWarn = function () {
       var w = det.querySelector('[data-ab-bagwarn]');
       if (!w) return;
       var over = ['suitcases', 'carry_ons'].some(function (n) {
         var el = f(n), max = +w.getAttribute('data-max-' + n);
-        return el && max >= 0 && +el.value > max;
+        return el && max > 0 && +el.value > max;
       });
       w.hidden = !over;
+      var btns = [].slice.call(det.querySelectorAll('button[type=submit]'));
+      if (det.id) btns = btns.concat([].slice.call(document.querySelectorAll('button[form="' + det.id + '"]')));
+      btns.forEach(function (b) { b.disabled = over; b.style.opacity = over ? '.5' : ''; });
     };
     bagWarn();
 
