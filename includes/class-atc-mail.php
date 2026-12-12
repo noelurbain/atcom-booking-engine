@@ -974,7 +974,8 @@ final class ATC_Mail {
 		}
 
 		// How was it: a day after the last ride, then up to 2 reminders 3 days apart (3 emails in total), until they rate.
-		$rows = $wpdb->get_col( $wpdb->prepare( "SELECT b.id FROM {$t} b WHERE b.status IN ('confirmed','completed') AND b.snapshot NOT LIKE '%%\"legacy\":true%%' AND (SELECT MAX(pickup_at) FROM {$l} WHERE booking_id = b.id) BETWEEN %s AND %s LIMIT 100", gmdate( 'Y-m-d H:i:s', $now - 12 * DAY_IN_SECONDS ), gmdate( 'Y-m-d H:i:s', $now - DAY_IN_SECONDS ) ) ); // phpcs:ignore
+		// Old-site (legacy) bookings too, but only once marked completed: their status isn't updated by providers, so "confirmed" doesn't prove the ride happened.
+		$rows = $wpdb->get_col( $wpdb->prepare( "SELECT b.id FROM {$t} b WHERE ( b.status = 'completed' OR ( b.status = 'confirmed' AND b.snapshot NOT LIKE '%%\"legacy\":true%%' ) ) AND b.snapshot NOT LIKE '%%\"no_review\":true%%' AND (SELECT MAX(pickup_at) FROM {$l} WHERE booking_id = b.id) BETWEEN %s AND %s LIMIT 100", gmdate( 'Y-m-d H:i:s', $now - 12 * DAY_IN_SECONDS ), gmdate( 'Y-m-d H:i:s', $now - DAY_IN_SECONDS ) ) ); // phpcs:ignore
 		foreach ( $rows as $id ) {
 			$b = ATC_Checkout::find( '', (int) $id );
 			if ( ! $b || ATC_Manage::reviewed( (int) $id ) ) {
