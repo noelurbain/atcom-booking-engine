@@ -131,31 +131,25 @@ final class ATC_Media_Report {
 				}
 			}
 		};
-		$skip = array( 'events', 'searches', 'clicks', 'demand', 'i18n', 'ledger', 'legacy' );
-		$icol = $wpdb->get_results( $wpdb->prepare( "SELECT TABLE_NAME t, COLUMN_NAME c, DATA_TYPE d FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s AND ( DATA_TYPE IN ('text','mediumtext','longtext','json') OR COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s )", $like, '%photo%', '%logo%', '%image%' ), ARRAY_A ); // phpcs:ignore
+		// Only where image ids are really kept: columns, settings and meta named after photos, images, logos or galleries
+		// (vehicle photos "[7441,7442]", driver photo_id, atc_home_customer_photos, _atc_logo_id…). Not booking data,
+		// whose prices and flight numbers often look like image ids. _atc_img keeps the replaced image only as history.
+		$icol = $wpdb->get_results( $wpdb->prepare( "SELECT TABLE_NAME t, COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s AND ( COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s )", $like, '%photo%', '%logo%', '%image%', '%gallery%' ), ARRAY_A ); // phpcs:ignore
 		foreach ( $icol as $c ) {
-			if ( in_array( substr( (string) $c['t'], strlen( $wpdb->prefix . 'atc_' ) ), $skip, true ) ) {
-				continue;
-			}
 			$t = '`' . str_replace( '`', '', $c['t'] ) . '`';
 			$k = '`' . str_replace( '`', '', $c['c'] ) . '`';
 			foreach ( (array) $wpdb->get_col( "SELECT {$k} FROM {$t} WHERE {$k} IS NOT NULL LIMIT 50000" ) as $v ) { // phpcs:ignore
 				$num( (string) $v );
 			}
 		}
-		foreach ( $wpdb->get_col( "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE 'atc\\_%' OR option_name LIKE 'theme\\_mods\\_%' OR option_name LIKE '%photo%' OR option_name LIKE '%image%' OR option_name LIKE '%logo%'" ) as $v ) { // phpcs:ignore
+		$named = "( %K LIKE '%%photo%%' OR %K LIKE '%%image%%' OR %K LIKE '%%logo%%' OR %K LIKE '%%gallery%%' OR %K LIKE '%%thumbnail%%' )";
+		foreach ( $wpdb->get_col( "SELECT option_value FROM {$wpdb->options} WHERE option_name NOT LIKE '\\_transient%' AND ( option_name LIKE 'theme\\_mods\\_%' OR " . str_replace( '%K', 'option_name', str_replace( '%%', '%', $named ) ) . ' )' ) as $v ) { // phpcs:ignore
 			$num( (string) $v );
 		}
-		$last = 0;
-		do {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT meta_id, meta_value FROM {$wpdb->postmeta} WHERE meta_id > %d AND ( meta_key LIKE %s OR meta_key LIKE %s OR meta_key LIKE %s ) ORDER BY meta_id LIMIT 2000", $last, '\\_atc%', '%photo%', '%image%' ), ARRAY_A ); // phpcs:ignore
-			foreach ( $rows as $r ) {
-				$last = (int) $r['meta_id'];
-				$num( (string) $r['meta_value'] );
+		foreach ( array( $wpdb->postmeta, $wpdb->termmeta, $wpdb->usermeta ) as $mt ) {
+			foreach ( $wpdb->get_col( "SELECT meta_value FROM {$mt} WHERE meta_key NOT IN ('_atc_img','_wp_attachment_image_alt','_wp_attachment_metadata','_wp_attached_file','_wp_attachment_backup_sizes') AND " . str_replace( '%K', 'meta_key', str_replace( '%%', '%', $named ) ) ) as $v ) { // phpcs:ignore
+				$num( (string) $v );
 			}
-		} while ( count( $rows ) === 2000 );
-		foreach ( $wpdb->get_col( "SELECT meta_value FROM {$wpdb->termmeta} WHERE meta_value REGEXP '[0-9]{2}'" ) as $v ) { // phpcs:ignore
-			$num( (string) $v );
 		}
 
 		// Theme files (hard-coded image addresses in templates, CSS or JSON).
