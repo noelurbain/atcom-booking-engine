@@ -79,6 +79,13 @@ final class ATC_REST_Control {
 			)
 		);
 		$bk( 'review-ask', static fn( $n, $b ) => ATC_Mail::review_now( $n ) );
+		self::route(
+			'/media/unused',
+			array(
+				'GET'  => static fn() => rest_ensure_response( ATC_Media_Report::list_unused() ),
+				'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? rest_ensure_response( ATC_Media_Report::delete( (array) ( self::body( $r )['ids'] ?? array() ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can delete images.', array( 'status' => 403 ) ),
+			)
+		);
 		$bk( 'followup', static fn( $n, $b ) => ATC_Mail::followup_unpaid( $n, (string) ( $b['text'] ?? '' ), ! empty( $b['force'] ) ) );
 		$bk(
 			'reassign',

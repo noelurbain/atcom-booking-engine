@@ -120,6 +120,44 @@ final class ATC_Media_Report {
 			}
 		}
 
+		// Image ids stored as plain numbers (vehicle photo lists "[7441,7442]", driver photos, ids in our settings and page data).
+		// Any number that matches an image id counts as a use: it may protect a few unused images, never delete a used one.
+		$num = static function ( string $text ) use ( &$ids, $all ): void {
+			if ( '' !== $text && preg_match_all( '/(?<![\d.])(\d{2,7})(?![\d.])/', $text, $m ) ) {
+				foreach ( $m[1] as $n ) {
+					if ( isset( $all[ (int) $n ] ) ) {
+						$ids[ (int) $n ] = true;
+					}
+				}
+			}
+		};
+		$skip = array( 'events', 'searches', 'clicks', 'demand', 'i18n', 'ledger', 'legacy' );
+		$icol = $wpdb->get_results( $wpdb->prepare( "SELECT TABLE_NAME t, COLUMN_NAME c, DATA_TYPE d FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE %s AND ( DATA_TYPE IN ('text','mediumtext','longtext','json') OR COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s OR COLUMN_NAME LIKE %s )", $like, '%photo%', '%logo%', '%image%' ), ARRAY_A ); // phpcs:ignore
+		foreach ( $icol as $c ) {
+			if ( in_array( substr( (string) $c['t'], strlen( $wpdb->prefix . 'atc_' ) ), $skip, true ) ) {
+				continue;
+			}
+			$t = '`' . str_replace( '`', '', $c['t'] ) . '`';
+			$k = '`' . str_replace( '`', '', $c['c'] ) . '`';
+			foreach ( (array) $wpdb->get_col( "SELECT {$k} FROM {$t} WHERE {$k} IS NOT NULL LIMIT 50000" ) as $v ) { // phpcs:ignore
+				$num( (string) $v );
+			}
+		}
+		foreach ( $wpdb->get_col( "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE 'atc\\_%' OR option_name LIKE 'theme\\_mods\\_%' OR option_name LIKE '%photo%' OR option_name LIKE '%image%' OR option_name LIKE '%logo%'" ) as $v ) { // phpcs:ignore
+			$num( (string) $v );
+		}
+		$last = 0;
+		do {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT meta_id, meta_value FROM {$wpdb->postmeta} WHERE meta_id > %d AND ( meta_key LIKE %s OR meta_key LIKE %s OR meta_key LIKE %s ) ORDER BY meta_id LIMIT 2000", $last, '\\_atc%', '%photo%', '%image%' ), ARRAY_A ); // phpcs:ignore
+			foreach ( $rows as $r ) {
+				$last = (int) $r['meta_id'];
+				$num( (string) $r['meta_value'] );
+			}
+		} while ( count( $rows ) === 2000 );
+		foreach ( $wpdb->get_col( "SELECT meta_value FROM {$wpdb->termmeta} WHERE meta_value REGEXP '[0-9]{2}'" ) as $v ) { // phpcs:ignore
+			$num( (string) $v );
+		}
+
 		// Theme files (hard-coded image addresses in templates, CSS or JSON).
 		foreach ( array_unique( array( get_stylesheet_directory(), get_template_directory() ) ) as $dir ) {
 			$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
@@ -166,6 +204,53 @@ final class ATC_Media_Report {
 		$res = array( 'rows' => $out, 'total' => (int) round( $total / 1024 ), 'scanned' => count( $att ), 'at' => current_time( 'Y-m-d H:i' ) );
 		set_transient( 'atc_media_report', $res, 6 * HOUR_IN_SECONDS );
 		return $res;
+	}
+
+	/**
+	 * Control: delete images for good, but only those a fresh scan still finds unused and older than 7 days.
+	 * Anything that is used, recent or not an image is skipped and reported back.
+	 */
+	public static function delete( array $want ): array {
+		$want = array_slice( array_values( array_unique( array_filter( array_map( 'intval', $want ) ) ) ), 0, 200 );
+		$res  = self::build();
+		$ok   = array();
+		foreach ( $res['rows'] as $r ) {
+			if ( ! $r['recent'] ) {
+				$ok[ (int) $r['id'] ] = $r;
+			}
+		}
+		$done = array();
+		$skip = array();
+		$kb   = 0;
+		foreach ( $want as $id ) {
+			if ( ! isset( $ok[ $id ] ) ) {
+				$skip[] = $id;
+				continue;
+			}
+			if ( wp_delete_attachment( $id, true ) ) {
+				$done[] = $id;
+				$kb    += (int) $ok[ $id ]['kb'];
+			} else {
+				$skip[] = $id;
+			}
+		}
+		if ( $done ) {
+			ATC_Install::log( 'media', 0, 'unused_deleted', array( 'ids' => $done, 'kb' => $kb ) );
+		}
+		delete_transient( 'atc_media_report' );
+		return array( 'deleted' => $done, 'skipped' => $skip, 'freed_mb' => round( $kb / 1024, 1 ) );
+	}
+
+	/** Control: ids of the unused images older than 7 days, with sizes. */
+	public static function list_unused(): array {
+		$res  = self::build();
+		$rows = array_values( array_filter( $res['rows'], static fn( $r ) => ! $r['recent'] ) );
+		return array(
+			'count'   => count( $rows ),
+			'mb'      => round( array_sum( array_column( $rows, 'kb' ) ) / 1024, 1 ),
+			'scanned' => $res['scanned'],
+			'rows'    => array_map( static fn( $r ) => array( $r['id'], $r['file'], $r['kb'], $r['parent'] ), $rows ),
+		);
 	}
 
 	public static function maybe_render(): void {
