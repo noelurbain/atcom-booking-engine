@@ -306,6 +306,37 @@ final class ATC_Demo {
 		return array( 'cancelled' => array_column( $rows, 'number' ) );
 	}
 
+	/**
+	 * Put the review demo back as Apple/Google expect to find it: ATAPPRV1 and ATAPPRV5 waiting to be confirmed
+	 * (no driver, no vehicle), the others accepted with a driver; ATAPPRV3/4 moved to tomorrow so "Next 24 h" isn't empty.
+	 * No emails are sent.
+	 */
+	public static function review_reset() {
+		global $wpdb;
+		$pid = self::review_party();
+		if ( ! $pid ) {
+			return new WP_Error( 'atc_demo', 'Load the review demo first.', array( 'status' => 400 ) );
+		}
+		$b   = self::t( 'bookings' );
+		$l   = self::t( 'booking_legs' );
+		$did = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'drivers' ) . ' WHERE party_id = %d ORDER BY id LIMIT 1', $pid ) ); // phpcs:ignore
+		$vid = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'vehicles' ) . ' WHERE party_id = %d ORDER BY id LIMIT 1', $pid ) ); // phpcs:ignore
+		$wpdb->query( "UPDATE {$l} l JOIN {$b} b ON b.id = l.booking_id SET l.status = 'new', l.driver_id = NULL, l.vehicle_id = NULL, l.acknowledged_at = NULL, l.completed_at = NULL WHERE b.number IN ('ATAPPRV1','ATAPPRV5')" ); // phpcs:ignore
+		$wpdb->query( $wpdb->prepare( "UPDATE {$l} l JOIN {$b} b ON b.id = l.booking_id SET l.status = 'accepted', l.driver_id = COALESCE(l.driver_id, %d), l.vehicle_id = COALESCE(l.vehicle_id, %d), l.completed_at = NULL WHERE b.number IN ('ATAPPRV2','ATAPPRV3','ATAPPRV4','ATAPPRV6')", $did, $vid ) ); // phpcs:ignore
+		$tz  = new DateTimeZone( 'America/Cancun' );
+		$tom = ( new DateTime( 'tomorrow', $tz ) )->format( 'Y-m-d' );
+		foreach ( array( 'ATAPPRV3' => '10:40', 'ATAPPRV4' => '16:05' ) as $num => $hm ) {
+			$d = new DateTime( $tom . ' ' . $hm, $tz );
+			$d->setTimezone( new DateTimeZone( 'UTC' ) );
+			$u = $d->format( 'Y-m-d H:i:s' );
+			$wpdb->query( $wpdb->prepare( "UPDATE {$l} l JOIN {$b} b ON b.id = l.booking_id SET l.pickup_at = %s, l.flight_time = IF(l.direction = 'arrival', %s, l.flight_time) WHERE b.number = %s", $u, $u, $num ) ); // phpcs:ignore
+		}
+		$wpdb->query( "UPDATE {$b} SET status = 'confirmed' WHERE number LIKE 'ATAPPRV%'" ); // phpcs:ignore
+		return array(
+			'rides' => $wpdb->get_results( "SELECT b.number, l.status, l.pickup_at, l.driver_id FROM {$b} b JOIN {$l} l ON l.booking_id = b.id WHERE b.number LIKE 'ATAPPRV%' ORDER BY b.number", ARRAY_A ), // phpcs:ignore
+		);
+	}
+
 	/** More demo rides for store screenshots (ATAPPRV3–6). Near-term ones are already accepted, so no alerts. */
 	public static function review_more() {
 		global $wpdb;
