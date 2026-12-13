@@ -79,6 +79,28 @@ final class ATC_Geo {
 	 *
 	 * @return array{0:?array,1:?string} [place or null, error or null]
 	 */
+	/**
+	 * Google calls made today by public searches (find_place = 2 calls), for a site-wide daily cap. Keeps a bot wave from
+	 * running up the Maps bill: over the cap, lookups stop until tomorrow (UTC) and travelers pick from the list.
+	 */
+	public static function lookup_budget_ok( int $calls = 2 ): bool {
+		$k   = 'atc_places_lookups_' . gmdate( 'Ymd' );
+		$n   = (int) get_option( $k, 0 );
+		$cap = (int) apply_filters( 'atc_places_daily_cap', 600 );
+		if ( $n + $calls > $cap ) {
+			return false;
+		}
+		update_option( $k, $n + $calls, false );
+		delete_option( 'atc_places_lookups_' . gmdate( 'Ymd', time() - 2 * DAY_IN_SECONDS ) );
+		return true;
+	}
+
+	/**
+	 * Typed text → one place near the airport. Two cheap calls instead of one expensive one:
+	 * Text Search "IDs only" (no charge) then Place Details Essentials for location + address
+	 * ($5 per 1,000 after 10,000 free a month), instead of Text Search Pro ($32 per 1,000 after 5,000).
+	 * The name returned is Google's short address line or, failing that, the text typed.
+	 */
 	public static function find_place( string $query, float $near_lat, float $near_lng ): array {
 		$key = ATC_Settings::maps_server_key();
 		if ( '' === $key ) {
@@ -91,7 +113,7 @@ final class ATC_Geo {
 				'headers' => array(
 					'Content-Type'     => 'application/json',
 					'X-Goog-Api-Key'   => $key,
-					'X-Goog-FieldMask' => 'places.id,places.displayName,places.formattedAddress,places.location',
+					'X-Goog-FieldMask' => 'places.id',
 				),
 				'body'    => wp_json_encode(
 					array(
@@ -116,15 +138,34 @@ final class ATC_Geo {
 		if ( 200 !== $code ) {
 			return array( null, $body['error']['message'] ?? ( 'Google returned HTTP ' . $code ) );
 		}
-		$p = $body['places'][0] ?? null;
-		if ( ! $p || empty( $p['location'] ) ) {
+		$id = (string) ( $body['places'][0]['id'] ?? '' );
+		if ( '' === $id ) {
 			return array( null, 'Not found' );
 		}
+		$det = wp_remote_get(
+			'https://places.googleapis.com/v1/places/' . rawurlencode( $id ) . '?languageCode=en',
+			array(
+				'timeout' => 12,
+				'headers' => array(
+					'X-Goog-Api-Key'   => $key,
+					'X-Goog-FieldMask' => 'id,location,formattedAddress,shortFormattedAddress',
+				),
+			)
+		);
+		if ( is_wp_error( $det ) ) {
+			return array( null, $det->get_error_message() );
+		}
+		$p = json_decode( wp_remote_retrieve_body( $det ), true );
+		if ( 200 !== wp_remote_retrieve_response_code( $det ) || empty( $p['location'] ) ) {
+			return array( null, $p['error']['message'] ?? 'Not found' );
+		}
+		// The typed words before the city we appended ("Hotel X, Cancún" → "Hotel X").
+		$typed = trim( (string) preg_replace( '/,[^,]*$/', '', $query ) ) ?: $query;
 		return array(
 			array(
-				'google_place_id' => (string) $p['id'],
-				'name'            => (string) ( $p['displayName']['text'] ?? $query ),
-				'address'         => (string) ( $p['formattedAddress'] ?? '' ),
+				'google_place_id' => $id,
+				'name'            => $typed,
+				'address'         => (string) ( $p['formattedAddress'] ?? ( $p['shortFormattedAddress'] ?? '' ) ),
 				'lat'             => (float) $p['location']['latitude'],
 				'lng'             => (float) $p['location']['longitude'],
 			),

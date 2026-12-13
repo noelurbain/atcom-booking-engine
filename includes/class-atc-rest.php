@@ -234,7 +234,7 @@ final class ATC_REST {
 		$traveler = ! empty( $r['local'] );
 		if ( ( ! $out && mb_strlen( $q ) >= 3 ) || ( ! $traveler && ! empty( $r['more'] ) ) ) {
 			$resp['google'] = 'failed';
-			if ( ATC_Partner::rate_ok( 'airports', 40 ) ) {
+			if ( ATC_Partner::rate_ok( 'airports', 40 ) && ( ! $traveler || ATC_Geo::lookup_budget_ok( 1 ) ) ) {
 				[ $list, $err ] = ATC_Geo::search_airports( $q );
 				if ( null === $err ) {
 					$resp['google'] = 'yes';

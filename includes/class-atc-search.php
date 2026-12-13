@@ -414,7 +414,7 @@ final class ATC_Search {
 				$found = self::our_place( (int) $airport['id'], $to );
 			}
 			if ( false === $found ) {
-				[ $found ] = ATC_Partner::rate_ok( 'search_place', 60 ) ? ATC_Geo::find_place( $to . ', ' . $airport['city'], (float) $airport['lat'], (float) $airport['lng'] ) : array( null );
+				[ $found ] = ( ATC_Partner::rate_ok( 'search_place', 20 ) && ATC_Geo::lookup_budget_ok() ) ? ATC_Geo::find_place( $to . ', ' . $airport['city'], (float) $airport['lat'], (float) $airport['lng'] ) : array( null );
 				set_transient( $key, $found ?: array(), DAY_IN_SECONDS );
 			}
 			if ( $found ) {
