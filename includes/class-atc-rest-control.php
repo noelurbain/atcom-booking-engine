@@ -80,6 +80,50 @@ final class ATC_REST_Control {
 		);
 		$bk( 'review-ask', static fn( $n, $b ) => ATC_Mail::review_now( $n ) );
 		self::route(
+			'/services/(?P<id>\d+)',
+			array(
+				'GET' => static function ( WP_REST_Request $r ) {
+					global $wpdb;
+					$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, party_id, airport_id, vehicle_type_id, max_passengers, max_bags, max_carry_ons, status FROM ' . ATC_Schema::table( 'services' ) . ' WHERE id = %d', (int) $r['id'] ), ARRAY_A ); // phpcs:ignore
+					return $row ? rest_ensure_response( $row ) : new WP_Error( 'atc_not_found', 'Service not found.', array( 'status' => 404 ) );
+				},
+				// Limits only: max_passengers, max_bags, max_carry_ons (null = no carry-on limit of its own).
+				'PUT' => static function ( WP_REST_Request $r ) {
+					global $wpdb;
+					$t   = ATC_Schema::table( 'services' );
+					$id  = (int) $r['id'];
+					$old = $wpdb->get_row( $wpdb->prepare( "SELECT id, party_id, max_passengers, max_bags, max_carry_ons FROM {$t} WHERE id = %d", $id ), ARRAY_A ); // phpcs:ignore
+					if ( ! $old ) {
+						return new WP_Error( 'atc_not_found', 'Service not found.', array( 'status' => 404 ) );
+					}
+					$b   = self::body( $r );
+					$set = array();
+					foreach ( array( 'max_passengers' => array( 1, 80 ), 'max_bags' => array( 0, 80 ), 'max_carry_ons' => array( 0, 80 ) ) as $k => $lim ) {
+						if ( ! array_key_exists( $k, $b ) ) {
+							continue;
+						}
+						if ( 'max_carry_ons' === $k && ( null === $b[ $k ] || '' === $b[ $k ] ) ) {
+							$set[ $k ] = null;
+							continue;
+						}
+						$v = (int) $b[ $k ];
+						if ( $v < $lim[0] || $v > $lim[1] ) {
+							return new WP_Error( 'atc_bad', $k . ' must be between ' . $lim[0] . ' and ' . $lim[1] . '.', array( 'status' => 400 ) );
+						}
+						$set[ $k ] = $v;
+					}
+					if ( ! $set ) {
+						return new WP_Error( 'atc_bad', 'Send max_passengers, max_bags and/or max_carry_ons.', array( 'status' => 400 ) );
+					}
+					$set['updated_at'] = current_time( 'mysql', true );
+					$wpdb->update( $t, $set, array( 'id' => $id ) );
+					ATC_Install::log( 'service', $id, 'limits_changed', array( 'before' => $old, 'after' => $set ) );
+					return rest_ensure_response( $wpdb->get_row( $wpdb->prepare( "SELECT id, party_id, max_passengers, max_bags, max_carry_ons, status FROM {$t} WHERE id = %d", $id ), ARRAY_A ) ); // phpcs:ignore
+				},
+			)
+		);
+		$bk( 'cancel', static fn( $n, $b ) => ATC_Ops::cancel_unpaid( $n, mb_substr( sanitize_text_field( (string) ( $b['reason'] ?? '' ) ), 0, 200 ), ! empty( $b['notify'] ) ) );
+		self::route(
 			'/media/unused',
 			array(
 				'GET'  => static fn() => rest_ensure_response( ATC_Media_Report::list_unused() ),

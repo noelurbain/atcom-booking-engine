@@ -631,17 +631,33 @@ class ATC_Quotes {
 		$pax     = (int) $q['adults'] + (int) $q['children'];
 
 		// Vehicle type: by name, else the smallest that seats everyone.
-		$types = ATC_Catalog::vehicle_types();
-		$vt    = 0;
+		$types   = ATC_Catalog::vehicle_types();
+		$vt      = 0;
+		$special = static fn( $n ) => (bool) preg_match( '/motor|water|boat|sea\s*plane|helicopter|air\s*taxi|jet|plane/i', (string) $n );
 		foreach ( $types as $t ) {
+			if ( $special( $t['name'] ) && ! $special( $vehicle ) ) {
+				continue; // "Taxi" must not match "Motorcycle Taxi" or "Water Taxi".
+			}
 			if ( '' !== $vehicle && (int) $t['max_passengers'] >= $pax && ( false !== stripos( $vehicle, (string) $t['name'] ) || false !== stripos( (string) $t['name'], $vehicle ) ) ) {
 				$vt = (int) $t['id'];
 				break;
 			}
 		}
+		// Generic words ("car", "private car", "taxi", "sedan") → Standard Sedan when it seats everyone.
+		if ( ! $vt && ( '' === $vehicle || preg_match( '/\b(car|private|taxi|sedan|auto|coche|voiture)\b/i', $vehicle ) ) && ! $special( $vehicle ) ) {
+			foreach ( $types as $t ) {
+				if ( 0 === strcasecmp( (string) $t['name'], 'Standard Sedan' ) && (int) $t['max_passengers'] >= $pax ) {
+					$vt = (int) $t['id'];
+				}
+			}
+		}
 		if ( ! $vt ) {
 			usort( $types, static fn( $a, $b ) => (int) $a['max_passengers'] <=> (int) $b['max_passengers'] );
 			foreach ( $types as $t ) {
+				// Smallest plain vehicle: no motorbike/boat/aircraft, and no limousine or luxury class unless the offer says so.
+				if ( ( $special( $t['name'] ) && ! $special( $vehicle ) ) || ( preg_match( '/limousine|luxury|executive|premium/i', (string) $t['name'] ) && ! preg_match( '/limo|luxury|executive|premium|vip/i', $vehicle ) ) ) {
+					continue;
+				}
 				if ( (int) $t['max_passengers'] >= $pax ) {
 					$vt = (int) $t['id'];
 					break;

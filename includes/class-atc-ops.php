@@ -243,6 +243,41 @@ final class ATC_Ops {
 	 * Refund some or all of what the traveler paid. All of it (or $cancel) also cancels the booking:
 	 * rides cancelled, provider money cancelled, emails to traveler and provider.
 	 */
+	/**
+	 * Control: cancel a booking that was never paid (status "held", no payment). Nobody is emailed unless notify is set;
+	 * a quote it came from is closed. Paid bookings must use refund instead.
+	 */
+	public static function cancel_unpaid( string $number, string $reason, bool $notify ) {
+		global $wpdb;
+		$b = self::booking( $number );
+		if ( is_wp_error( $b ) ) {
+			return $b;
+		}
+		if ( 'held' !== $b['status'] || ! empty( $b['stripe_payment_intent'] ) || ATC_Estimates::on_hold( $b ) ) {
+			return new WP_Error( 'atc_cancel', 'Only unpaid bookings (status held, no payment or card hold) can be cancelled here. For paid bookings use refund with cancel.', array( 'status' => 409 ) );
+		}
+		$t = ATC_Schema::table( 'bookings' );
+		$wpdb->update( $t, array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => (int) $b['id'], 'status' => 'held' ) );
+		$wpdb->update( ATC_Schema::table( 'booking_legs' ), array( 'status' => 'cancelled' ), array( 'booking_id' => (int) $b['id'] ) );
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . ATC_Schema::table( 'ledger' ) . " SET status = 'cancelled' WHERE booking_id = %d AND status = 'pending'", (int) $b['id'] ) ); // phpcs:ignore
+		$snap                  = (array) ( $b['snap'] ?? array() );
+		$snap['cancel_reason'] = $reason ?: 'Never paid';
+		$snap['cancel_note']   = 'Cancelled unpaid by our team';
+		ATC_Checkout::snapshot( (int) $b['id'], $snap );
+		// The request it was made from (quotes keep "booking":"{number}" in their snapshot).
+		$qt    = ATC_Schema::table( 'quotes' );
+		$quote = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$qt} WHERE snapshot LIKE %s ORDER BY id DESC LIMIT 1", '%"booking":"' . $wpdb->esc_like( $number ) . '"%' ) ); // phpcs:ignore
+		if ( $quote ) {
+			$wpdb->update( $qt, array( 'status' => 'closed', 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $quote ) );
+		}
+		ATC_Bookings::add_note( $number, 'Cancelled unpaid by our team' . ( $reason ? ': ' . $reason : '' ) . '. ' . ( $notify ? 'Traveler emailed.' : 'No email sent.' ) );
+		ATC_Install::log( 'booking', (int) $b['id'], 'cancelled_unpaid', array( 'why' => $reason, 'notify' => $notify, 'quote' => $quote ) );
+		if ( $notify ) {
+			ATC_Mail::booking_cancelled( ATC_Checkout::find( '', (int) $b['id'] ), 0 );
+		}
+		return array( 'cancelled' => true, 'booking' => $number, 'quote_closed' => $quote ?: null, 'emailed' => $notify );
+	}
+
 	public static function refund( string $number, int $amount_cents, bool $cancel, string $reason ) {
 		global $wpdb;
 		$b = self::booking( $number );
