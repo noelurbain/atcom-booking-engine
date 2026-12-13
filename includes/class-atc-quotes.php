@@ -43,7 +43,81 @@ class ATC_Quotes {
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/price', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_price' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/book', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_book' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/retime', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_retime' ), 'permission_callback' => $team ) );
+		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)', array( 'methods' => 'PUT', 'callback' => array( __CLASS__, 'rest_update' ), 'permission_callback' => $team ) );
 		register_rest_route( self::NS, '/control/quotes/(?P<id>\d+)/status', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'rest_status' ), 'permission_callback' => $team ) );
+	}
+
+	/**
+	 * Control: correct a request's trip details (PUT /control/quotes/{id}). Only the fields sent change.
+	 * place, dir (from_airport|to_airport|round_trip), pickup_date, pickup_time, return_date, adults, children,
+	 * bags, flight, name, email, phone, notes. A booking already made from it is not changed (use book with redo).
+	 */
+	public static function rest_update( WP_REST_Request $r ) {
+		global $wpdb;
+		$id = (int) $r['id'];
+		$q  = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE id = %d', $id ), ARRAY_A ); // phpcs:ignore
+		if ( ! $q ) {
+			return self::err( 'Request not found.', 404 );
+		}
+		$in  = self::body( $r );
+		$set = array();
+		$txt = array( 'place' => 255, 'flight' => 60, 'name' => 120, 'phone' => 40 );
+		foreach ( $txt as $k => $max ) {
+			if ( array_key_exists( $k, $in ) ) {
+				$set[ $k ] = mb_substr( sanitize_text_field( (string) $in[ $k ] ), 0, $max );
+			}
+		}
+		if ( array_key_exists( 'notes', $in ) ) {
+			$set['notes'] = sanitize_textarea_field( (string) $in['notes'] );
+		}
+		if ( array_key_exists( 'email', $in ) ) {
+			$e = sanitize_email( (string) $in['email'] );
+			if ( ! is_email( $e ) ) {
+				return self::err( 'That email is not valid.' );
+			}
+			$set['email'] = $e;
+		}
+		if ( array_key_exists( 'dir', $in ) ) {
+			if ( ! in_array( (string) $in['dir'], array( 'from_airport', 'to_airport', 'round_trip' ), true ) ) {
+				return self::err( 'dir must be from_airport, to_airport or round_trip.' );
+			}
+			$set['dir'] = (string) $in['dir'];
+		}
+		foreach ( array( 'pickup_date', 'return_date' ) as $k ) {
+			if ( array_key_exists( $k, $in ) ) {
+				$v = (string) $in[ $k ];
+				if ( '' === $v && 'return_date' === $k ) {
+					$set[ $k ] = null;
+				} elseif ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $v ) ) {
+					$set[ $k ] = $v;
+				} else {
+					return self::err( $k . ' must be YYYY-MM-DD.' );
+				}
+			}
+		}
+		if ( array_key_exists( 'pickup_time', $in ) ) {
+			if ( ! preg_match( '/^\d{2}:\d{2}$/', (string) $in['pickup_time'] ) ) {
+				return self::err( 'pickup_time must be HH:MM.' );
+			}
+			$set['pickup_time'] = (string) $in['pickup_time'];
+		}
+		foreach ( array( 'adults' => array( 1, 99 ), 'children' => array( 0, 99 ), 'bags' => array( 0, 99 ) ) as $k => $lim ) {
+			if ( array_key_exists( $k, $in ) ) {
+				$v = (int) $in[ $k ];
+				if ( $v < $lim[0] || $v > $lim[1] ) {
+					return self::err( $k . ' must be between ' . $lim[0] . ' and ' . $lim[1] . '.' );
+				}
+				$set[ $k ] = $v;
+			}
+		}
+		if ( ! $set ) {
+			return self::err( 'Nothing to change. Send one or more of: place, dir, pickup_date, pickup_time, return_date, adults, children, bags, flight, name, email, phone, notes.' );
+		}
+		$before = array_intersect_key( $q, $set );
+		$set['updated_at'] = self::now();
+		$wpdb->update( self::t(), $set, array( 'id' => $id ) );
+		ATC_Install::log( 'quote', $id, 'edited', array( 'before' => $before, 'after' => $set ) );
+		return rest_ensure_response( self::get( $id ) );
 	}
 
 	private static function body( WP_REST_Request $r ): array {

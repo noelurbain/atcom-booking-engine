@@ -238,6 +238,74 @@ final class ATC_Demo {
 		}
 		return array( 'party' => $pid, 'user' => (int) $uid, 'login' => self::REVIEW_EMAIL, 'bookings' => $made, 'traveler' => self::REVIEW_TRAVELER );
 	}
+	/**
+	 * Test bookings for a provider testing our API (ticket T00005, Ride Montenegro): 3 rides on its own services,
+	 * marked TEST everywhere, status "new" so the company can accept/decline/assign through the API.
+	 * snap demo = no reminders, no hand-over; no emails, no money lines, no payout. Re-runnable (no duplicates).
+	 */
+	public static function api_test( int $pid ) {
+		global $wpdb;
+		$p = $wpdb->get_row( $wpdb->prepare( 'SELECT id, name FROM ' . self::t( 'parties' ) . " WHERE id = %d AND type = 'provider'", $pid ), ARRAY_A ); // phpcs:ignore
+		if ( ! $p ) {
+			return new WP_Error( 'atc_not_found', 'Provider not found.', array( 'status' => 404 ) );
+		}
+		$svcs = $wpdb->get_results( $wpdb->prepare( 'SELECT s.id, s.max_passengers, s.airport_id, a.iata, a.name airport, a.timezone, vt.name vt FROM ' . self::t( 'services' ) . ' s JOIN ' . self::t( 'airports' ) . ' a ON a.id = s.airport_id JOIN ' . self::t( 'vehicle_types' ) . " vt ON vt.id = s.vehicle_type_id WHERE s.party_id = %d AND s.status = 'live' ORDER BY s.max_passengers", $pid ), ARRAY_A ); // phpcs:ignore
+		if ( ! $svcs ) {
+			return new WP_Error( 'atc_demo', 'This provider has no live service to test with.', array( 'status' => 400 ) );
+		}
+		$now   = current_time( 'mysql', true );
+		$big   = end( $svcs );
+		$small = $svcs[0];
+		$mid   = $svcs[ (int) floor( count( $svcs ) / 2 ) ];
+		$day   = static fn( int $d ) => gmdate( 'Y-m-d', time() + $d * DAY_IN_SECONDS );
+		// number suffix, service, direction, local time, airline, flight, place, adults, bags, provider cents
+		$rides = array(
+			array( 'A', $small, 'arrival', $day( 30 ) . ' 14:30', 'TEST Air', 'TS101', 'Hotel TEST, city centre', 2, 2, 4000 ),
+			array( 'B', $big, 'departure', $day( 33 ) . ' 09:15', 'TEST Air', 'TS202', 'Villa TEST, old town', min( 6, (int) $big['max_passengers'] ), 5, 7000 ),
+			array( 'C', $mid, 'arrival', $day( 37 ) . ' 21:40', 'TEST Air', 'TS303', 'Apartment TEST, seafront', min( 4, (int) $mid['max_passengers'] ), 4, 5500 ),
+		);
+		$made = array();
+		foreach ( $rides as $r ) {
+			$num = 'ATTEST' . $pid . $r[0];
+			if ( $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . self::t( 'bookings' ) . ' WHERE number = %s', $num ) ) ) { // phpcs:ignore
+				$made[] = $num . ' (already there)';
+				continue;
+			}
+			$s   = $r[1];
+			$tz  = new DateTimeZone( (string) ( $s['timezone'] ?: 'UTC' ) );
+			$loc = new DateTime( $r[3], $tz );
+			$loc->setTimezone( new DateTimeZone( 'UTC' ) );
+			$utc  = $loc->format( 'Y-m-d H:i:s' );
+			$arr  = 'arrival' === $r[2];
+			$ret  = (int) ( ceil( $r[9] * 1.34 / 100 ) * 100 );
+			$ap   = (string) $s['airport'];
+			$snap = array( 'demo' => true, 'api_test' => true, 'iata' => $s['iata'], 'timezone' => $tz->getName(), 'vehicle' => $s['vt'], 'details' => array( 'notes' => 'TEST BOOKING for your API integration. Do not send a driver.' ) );
+			$wpdb->insert( self::t( 'bookings' ), array( 'number' => $num, 'status' => 'confirmed', 'channel' => 'web', 'trip_type' => 'one_way', 'first_name' => 'TEST', 'last_name' => 'Traveler ' . $r[0], 'email' => 'hello+apitest@airporttransportation.com', 'phone' => '+1 786 943 8732', 'adults' => $r[7], 'children' => 0, 'retail_cents' => $ret, 'total_cents' => $ret, 'snapshot' => wp_json_encode( $snap ), 'service_code' => 'TEST', 'created_at' => $now, 'updated_at' => $now ) );
+			$bid = (int) $wpdb->insert_id;
+			$wpdb->insert( self::t( 'booking_legs' ), array( 'booking_id' => $bid, 'direction' => $arr ? 'arrival' : 'departure', 'service_id' => (int) $s['id'], 'party_id' => $pid, 'pickup_at' => $utc, 'flight_airline' => $r[4], 'flight_number' => $r[5], 'flight_time' => $utc, 'from_place' => $arr ? $ap : $r[6], 'to_place' => $arr ? $r[6] : $ap, 'suitcases' => $r[8], 'notes' => 'TEST BOOKING for your API integration. Do not send a driver. You can accept, decline or assign a driver to test.', 'retail_cents' => $ret, 'provider_cents' => $r[9], 'status' => 'new' ) );
+			ATC_Install::log( 'booking', $bid, 'api_test_made', array( 'party' => $pid ) );
+			if ( class_exists( 'ATC_API' ) ) {
+				ATC_API::webhook( $pid, 'booking.new', $num );
+			}
+			$made[] = $num;
+		}
+		return array( 'provider' => $p['name'], 'bookings' => $made );
+	}
+
+	/** Remove a provider's API test bookings: cancelled (a booking.cancelled webhook goes out if they set one). */
+	public static function api_test_cancel( int $pid ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, number FROM ' . self::t( 'bookings' ) . " WHERE number LIKE %s AND status <> 'cancelled'", 'ATTEST' . $pid . '%' ), ARRAY_A ); // phpcs:ignore
+		foreach ( $rows as $r ) {
+			$wpdb->update( self::t( 'bookings' ), array( 'status' => 'cancelled', 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => (int) $r['id'] ) );
+			$wpdb->update( self::t( 'booking_legs' ), array( 'status' => 'cancelled' ), array( 'booking_id' => (int) $r['id'] ) );
+			if ( class_exists( 'ATC_API' ) ) {
+				ATC_API::webhook( $pid, 'booking.cancelled', (string) $r['number'] );
+			}
+		}
+		return array( 'cancelled' => array_column( $rows, 'number' ) );
+	}
+
 	/** More demo rides for store screenshots (ATAPPRV3–6). Near-term ones are already accepted, so no alerts. */
 	public static function review_more() {
 		global $wpdb;
