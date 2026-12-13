@@ -95,6 +95,7 @@ function Traveler({ back, initialToken }) {
         refreshControl={<RefreshControl refreshing={busy} onRefresh={() => load(token)} />}
         ListHeaderComponent={
           <View>
+            <Pressable onPress={back}><Text style={[s.link, { color: c.muted }]}>‹ Start</Text></Pressable>
             <Text style={[s.h1, { color: c.ink }]}>My bookings</Text>
             <Text style={[s.p, { color: c.muted }]}>{data.email}</Text>
           </View>
@@ -331,7 +332,7 @@ export default function App() {
         <StatusBar style="auto" />
         {screen === 'loading' ? <ActivityIndicator style={{ marginTop: 80 }} /> : null}
         {screen === 'start' ? <Start go={setScreen} /> : null}
-        {screen === 'traveler' ? <Traveler back={() => setScreen('start')} initialToken={linkToken} /> : null}
+        {screen === 'traveler' ? <Traveler back={() => { setLinkToken(null); setScreen('start'); }} initialToken={linkToken} /> : null}
         {screen === 'login' ? <Login back={() => setScreen('start')} done={() => setScreen('company')} /> : null}
         {screen === 'company' ? <Company signOut={() => setScreen('start')} /> : null}
       </SafeAreaView>
