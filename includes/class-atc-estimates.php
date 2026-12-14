@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
 final class ATC_Estimates {
 
 	const OPT     = 'atc_estimate_party';
-	const MARKUP  = 1.25;            // what travelers see: market price + 25%
+	const MARKUP  = 1.50;            // what travelers see: market price + 50% (Noel, 14 Dec 2026: real prices came in ~20% above +25%)
 	const SHARE   = 0.75;            // what the provider would get: our usual 75% of the price
 	const NOTICE  = 2880;            // minutes: two days to find the provider before the trip
 	const RELEASE = 12 * HOUR_IN_SECONDS; // release this long before Stripe's hold runs out
