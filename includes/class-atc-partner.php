@@ -1313,6 +1313,16 @@ final class ATC_Partner {
 
 	const AIRPORTS_MAX = 12;
 
+	/** Airport limit for one provider: 12, unless our team raised it (option atc_airport_limits, {provider id: limit}). */
+	public static function airports_max( int $party_id ): int {
+		$limits = get_option( 'atc_airport_limits', array() );
+		if ( is_string( $limits ) ) {
+			$limits = json_decode( $limits, true );
+		}
+		$own = is_array( $limits ) ? (int) ( $limits[ $party_id ] ?? $limits[ (string) $party_id ] ?? 0 ) : 0;
+		return max( self::AIRPORTS_MAX, min( 100, $own ) );
+	}
+
 	/** Airport ids the provider works at: its main airport, the ones it added, and any with a vehicle category. */
 	public static function airport_ids( int $party_id ): array {
 		global $wpdb;
@@ -1394,8 +1404,9 @@ final class ATC_Partner {
 		if ( in_array( $id, $ids, true ) ) {
 			return array( 'airport_id' => $id, 'added' => false );
 		}
-		if ( count( $ids ) >= self::AIRPORTS_MAX ) {
-			return new WP_Error( 'atc_airport', 'You serve ' . self::AIRPORTS_MAX . ' airports already. Write to us to add more.', array( 'status' => 400 ) );
+		$max = self::airports_max( $party_id );
+		if ( count( $ids ) >= $max ) {
+			return new WP_Error( 'atc_airport', 'You serve ' . $max . ' airports already. Write to us to add more.', array( 'status' => 400 ) );
 		}
 		$extra   = self::extra_airports( $p );
 		$extra[] = $id;
