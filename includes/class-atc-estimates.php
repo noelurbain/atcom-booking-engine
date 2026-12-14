@@ -1,6 +1,6 @@
 <?php
 /**
- * Estimated prices: where no provider sells yet, we sell at the market price we found online + 25%.
+ * Estimated prices: where no provider sells yet, we sell at the market price we found online + 50%.
  *
  * The prices belong to a house provider, "Local partner", so search, the price tables on our pages and
  * checkout work as for any provider. Its bookings only put a hold on the card (Stripe manual capture,
@@ -180,6 +180,17 @@ final class ATC_Estimates {
 		self::sync( (int) $zone['id'], $vt );
 		ATC_Install::log( 'zone', (int) $zone['id'], 'estimate_saved', array( 'vehicle' => $vt, 'market' => $market ) );
 		return self::list( (int) $zone['airport_id'] );
+	}
+
+	/** Rebuild every estimated price from its saved market price (after MARKUP changes). Returns how many. */
+	public static function reprice_all(): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( 'SELECT zone_id, vehicle_type_id FROM ' . self::t( 'estimates' ), ARRAY_A ); // phpcs:ignore
+		foreach ( $rows as $r ) {
+			self::sync( (int) $r['zone_id'], (int) $r['vehicle_type_id'] );
+		}
+		ATC_Install::log( 'estimates', 0, 'repriced', array( 'pairs' => count( $rows ), 'markup' => self::MARKUP ) );
+		return array( 'repriced' => count( $rows ), 'markup' => self::MARKUP );
 	}
 
 	/** The Local partner's service and prices for one destination and vehicle, from the saved market price. */

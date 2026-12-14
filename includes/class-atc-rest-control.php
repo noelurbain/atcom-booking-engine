@@ -283,6 +283,7 @@ final class ATC_REST_Control {
 		self::route( '/companies/reference', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Companies::set_reference( (array) ( self::body( $r )['ids'] ?? array() ), ! isset( self::body( $r )['on'] ) || ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/companies/setup', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Companies::setup( self::body( $r ) ) ) ) );
 		self::route( '/companies/apply', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Companies::apply( (int) ( self::body( $r )['airport_id'] ?? 0 ) ) ) ) );
+		self::route( '/estimates/reprice', array( 'POST' => static fn() => rest_ensure_response( ATC_Estimates::reprice_all() ) ) );
 		self::route(
 			'/estimates',
 			array(
