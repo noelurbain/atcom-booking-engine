@@ -718,7 +718,7 @@
           h('div', { class: 'atc-actions', style: 'justify-content:space-between' },
             h('h2', { text: r.direction + ' · ' + r.when }),
             h('span', { class: 'chip ' + r.tone, text: r.status })),
-          h('p', { class: 'atc-muted', style: 'margin:0', text: r.vehicle + ', private · You get paid ' + money(r.amount) + (r.retail ? ' (traveler paid ' + money(r.retail) + ')' : '') })
+          h('p', { class: 'atc-muted', style: 'margin:0', text: r.vehicle + ', private · You get paid ' + money(r.amount) })
         ]);
         // 1. Confirm.
         if (r.leg_status === 'new' && b.status === 'confirmed') {

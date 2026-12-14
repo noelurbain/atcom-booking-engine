@@ -176,18 +176,15 @@ final class ATC_Mail {
 		if ( ! $rows ) {
 			return '';
 		}
-		$bp = ATC_Prices::commission_bp( $party_id );
 		$by = array();
 		foreach ( $rows as $r ) {
 			$k                                   = $r['iata'] . '|' . $r['vehicle'] . '|' . $r['zone'];
 			$by[ $r['iata'] ]['name']            = $r['airport'];
 			$by[ $r['iata'] ]['rows'][ $k ]      = ( $by[ $r['iata'] ]['rows'][ $k ] ?? array() ) + array( 'vehicle' => $r['vehicle'], 'pax' => (int) $r['pax'], 'bags' => (int) $r['bags'], 'wait' => (int) $r['wait'], 'zone' => $r['zone'] );
 			$by[ $r['iata'] ]['rows'][ $k ][ $r['direction'] ] = array( (int) $r['retail_cents'], (int) $r['provider_cents'] );
-			// Where we raised our margin, the sheet for that airport shows only what the provider gets (Noel, 4 Dec 2026).
-			if ( ATC_Prices::is_raised( (int) $r['retail_cents'], (int) $r['provider_cents'], $bp ) ) {
-				$by[ $r['iata'] ]['hide'] = true;
-				$hid                      = true;
-			}
+			// Emails show providers only what they get; the traveler price is in the portal's Prices page (Noel, 14 Dec 2026).
+			$by[ $r['iata'] ]['hide'] = true;
+			$hid                      = true;
 		}
 		$usd = static fn( $c ) => 'USD ' . number_format( $c / 100, 2 );
 		$th  = 'padding:8px 6px;border-bottom:2px solid #15171C;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;text-align:left;color:#6D6D71';
