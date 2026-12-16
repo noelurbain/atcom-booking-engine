@@ -489,8 +489,14 @@ class ATC_Quotes {
 			'notes'   => mb_substr( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ), 0, 800 ),
 			'at'      => self::now(),
 		);
+		// Same price sent again (double clicks, Noel 16 Dec 2026): keep it, but don't email the team twice.
+		$prev   = $q['snap']['offers'][ strtolower( $email ) ] ?? null;
+		$repeat = is_array( $prev ) && abs( (float) ( $prev['amount'] ?? 0 ) - $amount ) < 0.01 && (string) ( $prev['vehicle'] ?? '' ) === $offer['vehicle'] && (string) ( $prev['notes'] ?? '' ) === $offer['notes'];
 		$q['snap']['offers'][ strtolower( $email ) ] = $offer;
 		self::save_snap( $q );
+		if ( $repeat ) {
+			return rest_ensure_response( array( 'ok' => true, 'repeat' => true ) );
+		}
 		global $wpdb;
 		$wpdb->update( self::t(), array( 'status' => 'priced' ), array( 'id' => (int) $q['id'], 'status' => 'asked' ) );
 		$wpdb->update( self::t(), array( 'status' => 'priced' ), array( 'id' => (int) $q['id'], 'status' => 'new' ) );
@@ -1061,11 +1067,12 @@ class ATC_Quotes {
 				var f = document.querySelector('[data-atc-offer]'), m = f.querySelector('[data-msg]');
 				f.addEventListener('submit', function (ev) {
 					ev.preventDefault(); var d = {}; new FormData(f).forEach(function (v, k) { d[k] = v; });
+					var b = f.querySelector('button[type=submit]'); if (b.disabled) return; b.disabled = true;
 					m.textContent = 'Sending…';
 					fetch(<?php echo wp_json_encode( esc_url_raw( rest_url( self::NS . '/quote/' . $q['number'] . '/offer' ) ) ); ?>, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) })
 						.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-						.then(function (x) { m.textContent = x.ok ? 'Thank you! We received your price and will tell you if the traveler books.' : ((x.j && x.j.message) || 'Something went wrong.'); })
-						.catch(function () { m.textContent = 'Something went wrong. Please reply to our email instead.'; });
+						.then(function (x) { if (x.ok) { m.textContent = 'Thank you! We received your price and will tell you if the traveler books. No need to send it again.'; b.textContent = 'Price sent ✓'; setTimeout(function () { b.disabled = false; b.textContent = 'Send my price'; }, 15000); } else { b.disabled = false; m.textContent = (x.j && x.j.message) || 'Something went wrong.'; } })
+						.catch(function () { b.disabled = false; m.textContent = 'Something went wrong. Please reply to our email instead.'; });
 				});
 			})();
 			</script>
