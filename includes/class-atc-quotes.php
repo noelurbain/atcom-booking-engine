@@ -178,6 +178,12 @@ class ATC_Quotes {
 		}
 		$ret = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $s( 'return_date' ) ) ? $s( 'return_date' ) : null;
 		global $wpdb;
+		// The same traveler sending the same trip again within 2 hours (double click, or the form sent twice):
+		// keep the first request, so companies don't get two price requests for one ride (Noel, 16 Dec 2026).
+		$dupe = $wpdb->get_var( $wpdb->prepare( 'SELECT number FROM ' . self::t() . ' WHERE email = %s AND pickup_date = %s AND place = %s AND airport_label = %s AND created_at >= %s ORDER BY id DESC LIMIT 1', $email, $date, $place, mb_substr( $label, 0, 190 ), gmdate( 'Y-m-d H:i:s', time() - 2 * HOUR_IN_SECONDS ) ) ); // phpcs:ignore
+		if ( $dupe ) {
+			return rest_ensure_response( array( 'ok' => true, 'number' => (string) $dupe, 'repeat' => true ) );
+		}
 		$number = self::new_number();
 		$row    = array(
 			'number'        => $number,
