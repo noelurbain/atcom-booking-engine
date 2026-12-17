@@ -548,7 +548,7 @@ class ATC_Quotes {
 				'created'  => get_date_from_gmt( $q['created_at'], 'j M, H:i' ),
 				'airport'  => $q['airport_label'],
 				'new_airport' => $q['airport_id'] && ! ( ATC_Catalog::airport( (int) $q['airport_id'] )['iata'] ?? '' ),
-				'trip'     => array_values( array_filter( array_map( static fn( $x ) => $x && '' !== (string) $x[1] ? $x[0] . ': ' . $x[1] : null, self::trip_rows( $q, true ) ) ) ),
+				'trip'     => array_values( array_filter( array_map( static fn( $x ) => $x && '' !== (string) $x[1] ? $x[0] . ': ' . html_entity_decode( wp_strip_all_tags( (string) $x[1] ), ENT_QUOTES, 'UTF-8' ) : null, self::trip_rows( $q, true ) ) ) ),
 				'traveler' => $q['name'] . ' · ' . $q['email'] . ( $q['phone'] ? ' · ' . $q['phone'] : '' ),
 				'reason'   => $q['reason'],
 				'asked'    => array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', (array) $q['snap']['asked'] ),
