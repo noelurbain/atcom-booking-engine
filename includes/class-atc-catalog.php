@@ -780,7 +780,7 @@ final class ATC_Catalog {
 			$data['min_notice_minutes'] = ( '' === $in['min_notice_minutes'] || null === $in['min_notice_minutes'] ) ? null : max( 0, min( 10080, (int) $in['min_notice_minutes'] ) );
 		}
 		if ( isset( $in['payout_method'] ) ) {
-			$data['payout_method'] = in_array( $in['payout_method'], array( 'manual', 'wise', 'bank', 'stripe' ), true ) ? $in['payout_method'] : 'manual';
+			$data['payout_method'] = in_array( $in['payout_method'], array( 'manual', 'wise', 'bank', 'paypal', 'stripe' ), true ) ? $in['payout_method'] : 'manual';
 		}
 		if ( isset( $in['payout_currency'] ) ) {
 			$data['payout_currency'] = in_array( $in['payout_currency'], array( 'USD', 'MXN', 'EUR' ), true ) ? $in['payout_currency'] : 'USD';

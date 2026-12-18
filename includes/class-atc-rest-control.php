@@ -152,7 +152,10 @@ final class ATC_REST_Control {
 		$bk( 'charge-cancel', static fn( $n, $b ) => ATC_Charges::cancel( $n, sanitize_key( (string) ( $b['id'] ?? '' ) ) ) );
 		$bk( 'noshow', static fn( $n, $b ) => ATC_Ops::no_show_decision( $n, (int) ( $b['leg'] ?? 0 ), ! empty( $b['pay'] ), (string) ( $b['note'] ?? '' ) ) );
 		$bk( 'unlock', static fn( $n, $b ) => ATC_Ops::unlock_code( $n ) );
-		$bk( 'refund', static fn( $n, $b ) => ATC_Ops::refund( $n, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ), ! empty( $b['cancel'] ), mb_substr( sanitize_text_field( (string) ( $b['reason'] ?? '' ) ), 0, 200 ) ) );
+		$bk( 'refund', static fn( $n, $b ) => ATC_Ops::refund( $n, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ), ! empty( $b['cancel'] ), mb_substr( sanitize_text_field( (string) ( $b['reason'] ?? '' ) ), 0, 200 ), array_map( 'intval', (array) ( $b['provider_no_show'] ?? array() ) ) ) );
+		// Stop a provider's payout line for a ride (provider no-show, ride not done): {"leg":640,"reason":"…"}.
+		$bk( 'release-payout', static fn( $n, $b ) => current_user_can( 'atc_payouts' ) ? ATC_Ops::release_provider_line( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['reason'] ?? '' ) ) : new WP_Error( 'atc_forbidden', 'Only finance can change payouts.', array( 'status' => 403 ) ) );
+		$bk( 'void-payout', static fn( $n, $b ) => current_user_can( 'atc_payouts' ) ? ATC_Ops::void_provider_line( $n, (int) ( $b['leg'] ?? 0 ), (string) ( $b['reason'] ?? '' ) ) : new WP_Error( 'atc_forbidden', 'Only finance can change payouts.', array( 'status' => 403 ) ) );
 		$bk( 'resend', static fn( $n, $b ) => ATC_Ops::resend( $n ) );
 		$bk( 'cash-release', static fn( $n, $b ) => ( $bb = ATC_Checkout::find( $n ) ) ? ATC_Cash::release( $bb, 'Released by our team' ) : new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) ) );
 		$bk( 'cash-charge', static fn( $n, $b ) => ( $bb = ATC_Checkout::find( $n ) ) ? ATC_Cash::charge( $bb, (int) round( 100 * (float) ( $b['amount'] ?? 0 ) ) ) : new WP_Error( 'atc_not_found', 'Booking not found.', array( 'status' => 404 ) ) );
@@ -239,6 +242,8 @@ final class ATC_REST_Control {
 		// Permanently delete a closed provider's data, on their request.
 		self::route( '/providers/(?P<id>\\d+)/erase', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Closure::erase( (int) $r['id'] ) ) ) );
 		self::route( '/bounces', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Today::record_bounces( (array) ( self::body( $r )['emails'] ?? array() ) ) ) ) );
+		// Test alert for a provider from Control: push to its devices + test email to its booking address (18 Dec 2026).
+		self::route( '/providers/(?P<id>\\d+)/push-test', array( 'POST' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Push::test( 0, (int) $r['id'] ) ) ) );
 		self::route( '/providers/(?P<id>\\d+)/bounced', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Today::mark_bounced( (int) $r['id'], ! empty( self::body( $r )['on'] ) ) ) ) );
 		self::route( '/insights', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Insights::report( $r->get_query_params() ) ) ) );
 		self::route( '/insights/base', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_settings' ) ? self::out( ATC_Insights::save_base( (int) ( self::body( $r )['base'] ?? 0 ) ) ) : new WP_Error( 'atc_forbidden', 'Only admins can change it.', array( 'status' => 403 ) ) ) );
@@ -346,6 +351,7 @@ final class ATC_REST_Control {
 		self::route( '/payouts', array( 'GET' => static fn( WP_REST_Request $r ) => rest_ensure_response( ATC_Payouts::run( (string) $r['period'] ) ), 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::approve( (string) ( self::body( $r )['period'] ?? '' ) ) ) ) );
 		self::route( '/payouts/(?P<id>\\d+)/paid', array( 'POST' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::mark_paid( (int) $r['id'], (string) ( self::body( $r )['reference'] ?? '' ) ) ) ) );
 		self::route( '/payouts/(?P<id>\\d+)/stripe', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_payouts' ) ? self::out( ATC_Connect::send( (int) $r['id'] ) ) : new WP_Error( 'atc_forbidden', 'Only finance can send payouts.', array( 'status' => 403 ) ) ) );
+		self::route( '/payouts/paid-batch', array( 'POST' => static fn( WP_REST_Request $r ) => current_user_can( 'atc_payouts' ) ? self::out( ATC_Payouts::mark_paid_batch( (string) ( self::body( $r )['period'] ?? '' ), (string) ( self::body( $r )['method'] ?? '' ), (string) ( self::body( $r )['reference'] ?? '' ) ) ) : new WP_Error( 'atc_forbidden', 'Only finance can mark payouts paid.', array( 'status' => 403 ) ) ) );
 		self::route( '/payouts/(?P<id>\\d+)/lines', array( 'GET' => static fn( WP_REST_Request $r ) => self::out( ATC_Payouts::lines( (int) $r['id'] ) ) ) );
 		self::route(
 			'/payouts/list',
@@ -354,7 +360,7 @@ final class ATC_REST_Control {
 					if ( ! current_user_can( 'atc_settings' ) ) {
 						return new WP_Error( 'atc_forbidden', 'Only admins can download bank details.', array( 'status' => 403 ) );
 					}
-					return rest_ensure_response( ATC_Payouts::payment_list( (string) $r['period'] ) );
+					return rest_ensure_response( ATC_Payouts::payment_list( (string) $r['period'], sanitize_key( (string) $r['method'] ) ) );
 				},
 			)
 		);

@@ -495,9 +495,21 @@ final class ATC_Trips {
 	/** Close a ride, move its money, and close the booking when all its rides are done. */
 	private static function close( array $l, string $status, string $how, string $note = '' ): void {
 		global $wpdb;
-		$wpdb->update( self::t( 'booking_legs' ), array( 'status' => $status, 'completed_at' => self::now(), 'completed_how' => $how, 'acknowledged_at' => $l['acknowledged_at'] ?: self::now() ), array( 'id' => (int) $l['id'] ) );
-		if ( 'completed' === $status ) {
-			$wpdb->update( self::t( 'ledger' ), array( 'status' => 'earned', 'updated_at' => self::now() ), array( 'leg_id' => (int) $l['id'], 'role' => 'provider', 'status' => 'pending' ) );
+		// A ride our team marked as a provider no-show stays unpaid, whatever completes it later (Noel, 18 Dec 2026).
+		$no_show = 'provider_no_show' === (string) ( $l['completed_how'] ?? '' );
+		$wpdb->update( self::t( 'booking_legs' ), array( 'status' => $status, 'completed_at' => self::now(), 'completed_how' => $no_show ? 'provider_no_show' : $how, 'acknowledged_at' => $l['acknowledged_at'] ?: self::now() ), array( 'id' => (int) $l['id'] ) );
+		if ( 'completed' === $status && ! $no_show ) {
+			$b = ATC_Checkout::find( '', (int) $l['booking_id'] );
+			$refunded = $b && (int) ( $b['snap']['refunded'] ?? 0 ) >= (int) $b['total_cents'] && (int) $b['total_cents'] > 0;
+			if ( 'auto' === $how && $refunded ) {
+				// Fully refunded before the ride closed on its own: nobody confirmed it happened, so the money waits for our team.
+				$wpdb->update( self::t( 'ledger' ), array( 'status' => 'on_hold', 'note' => 'Booking refunded: team to decide', 'updated_at' => self::now() ), array( 'leg_id' => (int) $l['id'], 'role' => 'provider', 'status' => 'pending' ) );
+				ATC_Install::log( 'leg', (int) $l['id'], 'payout_held_refunded', array() );
+			} else {
+				$wpdb->update( self::t( 'ledger' ), array( 'status' => 'earned', 'updated_at' => self::now() ), array( 'leg_id' => (int) $l['id'], 'role' => 'provider', 'status' => 'pending' ) );
+			}
+		} elseif ( $no_show ) {
+			$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'ledger' ) . " SET status = 'cancelled', updated_at = %s WHERE leg_id = %d AND role = 'provider' AND payout_id IS NULL AND status IN ('pending','earned')", self::now(), (int) $l['id'] ) ); // phpcs:ignore
 		}
 		ATC_Install::log( 'leg', (int) $l['id'], $status, array( 'how' => $how, 'note' => $note ) );
 		$open = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::t( 'booking_legs' ) . " WHERE booking_id = %d AND status IN ('new','accepted','released')", (int) $l['booking_id'] ) );

@@ -234,6 +234,31 @@ JS;
 		return count( $rows );
 	}
 
+	/**
+	 * The "Send a test alert" button: sends now (not queued), to every device of this user and, for a provider,
+	 * of the company, and reports what each push service answered. Providers also get a test email at their
+	 * booking address, so both channels are checked in one press (18 Dec 2026, Maps Limousine).
+	 */
+	public static function test( int $user_id, int $party_id = 0 ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . ' WHERE user_id = %d' . ( $party_id ? " OR ( role = 'provider' AND party_id = %d )" : '' ), ...( $party_id ? array( $user_id, $party_id ) : array( $user_id ) ) ), ARRAY_A ); // phpcs:ignore
+		$msg  = array( 'title' => '✅ Booking alerts are on', 'body' => 'This is how new bookings will reach you on this device.', 'url' => $party_id ? '/portal/bookings/' : '/control/', 'tag' => 'atc-test-' . time() );
+		$out  = array();
+		$ok   = 0;
+		foreach ( $rows as $r ) {
+			$code  = self::send_now( $r, $msg );
+			$good  = $code >= 200 && $code < 300;
+			$ok   += $good ? 1 : 0;
+			$out[] = array( 'device' => (string) $r['device'], 'ok' => $good, 'code' => $code, 'removed' => 404 === $code || 410 === $code );
+		}
+		$email = '';
+		if ( $party_id && class_exists( 'ATC_Mail' ) ) {
+			$email = ATC_Mail::test_alert( $party_id );
+		}
+		ATC_Install::log( 'push', 0, 'test', array( 'user' => $user_id, 'party' => $party_id, 'devices' => $out, 'email' => $email ) );
+		return array( 'sent' => $ok, 'devices' => $out, 'email' => $email );
+	}
+
 	/** Sends what was queued, once the page has gone to the visitor. */
 	public static function flush(): void {
 		if ( ! self::$queue ) {

@@ -341,7 +341,7 @@ class ATC_Quotes {
 
 	/**
 	 * Providers with services at that airport, then unclaimed directory companies in that city
-	 * (with an email we found). At most MAX_ASKED.
+	 * (with an email we found). All of them; ask_providers() caps each batch.
 	 */
 	private static function candidates( array $q ): array {
 		global $wpdb;
@@ -376,10 +376,12 @@ class ATC_Quotes {
 				}
 			}
 		}
-		return array_slice( array_values( $out ), 0, self::MAX_ASKED );
+		return array_values( $out ); // the cap is applied after removing companies already asked (18 Dec 2026)
 	}
 
-	private static function ask_providers( array $q ): array {
+	/** Email the companies not asked yet, at most $limit per batch (MAX_ASKED by default; Control can ask up to 20). */
+	private static function ask_providers( array $q, int $limit = 0 ): array {
+		$limit  = $limit > 0 ? min( 20, $limit ) : self::MAX_ASKED;
 		$before = (array) ( $q['snap']['asked'] ?? array() );
 		$done   = array();
 		foreach ( $before as $a ) {
@@ -389,6 +391,9 @@ class ATC_Quotes {
 		foreach ( self::candidates( $q ) as $c ) {
 			if ( isset( $done[ strtolower( $c['email'] ) ] ) ) {
 				continue; // asked already: never email the same company twice
+			}
+			if ( count( $asked ) >= $limit ) {
+				break;
 			}
 			if ( self::mail_provider_request( $q, $c ) ) {
 				$asked[] = $c + array( 'at' => self::now() );
@@ -568,9 +573,16 @@ class ATC_Quotes {
 		if ( ! $q ) {
 			return self::err( 'Request not found.', 404 );
 		}
-		$new = self::ask_providers( $q );
+		$in  = self::body( $r );
+		$new = self::ask_providers( $q, (int) ( $in['limit'] ?? 0 ) );
 		ATC_Install::log( 'quote', (int) $q['id'], 'asked', array( 'count' => count( $new ) ) );
-		return rest_ensure_response( array( 'number' => $q['number'], 'asked_now' => array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', $new ) ) );
+		$q    = self::get( (int) $q['id'] );
+		$done = array();
+		foreach ( (array) ( $q['snap']['asked'] ?? array() ) as $a ) {
+			$done[ strtolower( (string) ( $a['email'] ?? '' ) ) ] = true;
+		}
+		$left = count( array_filter( self::candidates( $q ), static fn( $c ) => ! isset( $done[ strtolower( $c['email'] ) ] ) ) );
+		return rest_ensure_response( array( 'number' => $q['number'], 'asked_now' => array_map( static fn( $a ) => $a['name'] . ' <' . $a['email'] . '>', $new ), 'asked_total' => count( $done ), 'not_asked_yet' => $left ) );
 	}
 
 	public static function rest_send( WP_REST_Request $r ) {

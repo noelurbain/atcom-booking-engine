@@ -278,7 +278,57 @@ final class ATC_Ops {
 		return array( 'cancelled' => true, 'booking' => $number, 'quote_closed' => $quote ?: null, 'emailed' => $notify );
 	}
 
-	public static function refund( string $number, int $amount_cents, bool $cancel, string $reason ) {
+	/**
+	 * The provider did not do the ride (provider no-show, nobody came): its payout line for that ride is cancelled,
+	 * whether still pending, earned or on hold, as long as it is not in a payout yet. The ride is stamped
+	 * provider_no_show so completing it later (auto-complete, code, team) never makes a new line earn.
+	 * Noel, 18 Dec 2026: "We don't pay providers no-shows."
+	 */
+	public static function void_provider_line( string $number, int $leg_id, string $reason ) {
+		global $wpdb;
+		$b = self::booking( $number );
+		if ( is_wp_error( $b ) ) {
+			return $b;
+		}
+		$leg = self::leg_of( $b, $leg_id );
+		if ( ! $leg ) {
+			return new WP_Error( 'atc_not_found', 'Ride not found on this booking.', array( 'status' => 404 ) );
+		}
+		$l      = self::t( 'ledger' );
+		$in_pay = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$l} WHERE leg_id = %d AND role = 'provider' AND payout_id IS NOT NULL AND status <> 'cancelled'", $leg_id ) ); // phpcs:ignore
+		if ( $in_pay ) {
+			return new WP_Error( 'atc_payout', 'This ride is already in an approved or paid payout. Take it off the provider\'s next payout by hand.', array( 'status' => 409 ) );
+		}
+		$reason = mb_substr( trim( sanitize_text_field( $reason ) ), 0, 180 ) ?: 'Provider no-show: not paid';
+		$n      = (int) $wpdb->query( $wpdb->prepare( "UPDATE {$l} SET status = 'cancelled', note = %s, updated_at = %s WHERE leg_id = %d AND role = 'provider' AND payout_id IS NULL AND status IN ('pending','earned','on_hold')", $reason, self::now(), $leg_id ) ); // phpcs:ignore
+		$wpdb->update( self::t( 'booking_legs' ), array( 'completed_how' => 'provider_no_show' ), array( 'id' => $leg_id ) );
+		self::rebalance_platform( (int) $b['id'] );
+		ATC_Install::log( 'booking', (int) $b['id'], 'provider_line_voided', array( 'leg' => $leg_id, 'lines' => $n, 'reason' => $reason, 'by' => get_current_user_id() ) );
+		ATC_Bookings::add_note( $number, 'Provider payout cancelled for ride ' . $leg_id . ' (' . $n . ' line' . ( 1 === $n ? '' : 's' ) . '): ' . $reason );
+		return array( 'ok' => true, 'leg' => $leg_id, 'lines_cancelled' => $n );
+	}
+
+	/** A provider line on hold (refunded booking, ticket) goes back to earned: it joins the next payout. */
+	public static function release_provider_line( string $number, int $leg_id, string $reason ) {
+		global $wpdb;
+		$b = self::booking( $number );
+		if ( is_wp_error( $b ) ) {
+			return $b;
+		}
+		if ( ! self::leg_of( $b, $leg_id ) ) {
+			return new WP_Error( 'atc_not_found', 'Ride not found on this booking.', array( 'status' => 404 ) );
+		}
+		$n = (int) $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'ledger' ) . " SET status = 'earned', note = %s, updated_at = %s WHERE leg_id = %d AND role = 'provider' AND status = 'on_hold' AND payout_id IS NULL", mb_substr( sanitize_text_field( $reason ), 0, 180 ) ?: 'Released by our team', self::now(), $leg_id ) ); // phpcs:ignore
+		if ( ! $n ) {
+			return new WP_Error( 'atc_payout', 'Nothing on hold for this ride.', array( 'status' => 409 ) );
+		}
+		self::rebalance_platform( (int) $b['id'] );
+		ATC_Install::log( 'booking', (int) $b['id'], 'provider_line_released', array( 'leg' => $leg_id, 'by' => get_current_user_id() ) );
+		ATC_Bookings::add_note( $number, 'Provider payout released for ride ' . $leg_id . ( $reason ? ': ' . $reason : '' ) );
+		return array( 'ok' => true, 'leg' => $leg_id, 'lines_released' => $n );
+	}
+
+	public static function refund( string $number, int $amount_cents, bool $cancel, string $reason, array $provider_no_show = array() ) {
 		global $wpdb;
 		$b = self::booking( $number );
 		if ( is_wp_error( $b ) ) {
@@ -336,10 +386,25 @@ final class ATC_Ops {
 			}
 			$amount_cents = $sent;
 		}
+		// Rides the provider did not do: their payout lines go before anything else is decided.
+		foreach ( $provider_no_show as $nleg ) {
+			if ( $nleg > 0 ) {
+				self::void_provider_line( $number, $nleg, $reason ?: 'Provider no-show: refunded' );
+			}
+		}
 		$b = ATC_Checkout::find( '', (int) $b['id'] );
 		if ( $cancel || (int) $b['snap']['refunded'] >= (int) $b['total_cents'] ) {
 			if ( 'confirmed' === $b['status'] ) {
 				ATC_Manage::cancelled( $b, $reason ?: 'Cancelled by our team', $amount_cents );
+			} else {
+				// Completed booking refunded in full: the provider's money for it is not paid automatically any more.
+				// It waits on hold until our team voids it (provider no-show) or releases it (Noel, 18 Dec 2026).
+				$held = (int) $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t( 'ledger' ) . " SET status = 'on_hold', note = 'Booking refunded: team to decide', updated_at = %s WHERE booking_id = %d AND role = 'provider' AND payout_id IS NULL AND status IN ('pending','earned')", self::now(), (int) $b['id'] ) ); // phpcs:ignore
+				if ( $held ) {
+					ATC_Install::log( 'booking', (int) $b['id'], 'provider_lines_held_refunded', array( 'lines' => $held ) );
+					ATC_Mail::team_note( '⏸ PAYOUT HELD · refunded after the ride · ' . $b['number'], 'This booking was refunded in full after its ride was completed. The provider\'s payout for it is on hold. Void it (provider no-show) or release it (ride was done) in Control.', $b, $reason ?: 'Refund' );
+				}
+				self::rebalance_platform( (int) $b['id'] ); // our line follows the money
 			}
 		} else {
 			self::rebalance_platform( (int) $b['id'] );

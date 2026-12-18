@@ -859,6 +859,17 @@
     var intro = who === 'team'
       ? 'Get new bookings, last-minute bookings and provider problems on this phone or computer, instantly.'
       : 'Get every new booking, reminder and change on this phone or computer, instantly, even when the portal is closed.';
+    var result = h('div', { class: 'small', role: 'status' });
+    function testResult(r) {
+      var devs = r.devices || [];
+      var okd = devs.filter(function (d) { return d.ok; }).map(function (d) { return d.device || 'device'; });
+      var lines = [];
+      lines.push(okd.length ? 'Alert sent to ' + okd.join(', ') + '. It should appear in a few seconds.' : 'No device took the alert. Press “Turn off on this device”, then turn alerts on again.');
+      if (r.email) lines.push('Test email sent to ' + r.email + '. Check spam if you don’t see it.');
+      if (okd.length) lines.push('Nothing on screen? Check that your computer or phone lets the browser show notifications (Windows: Settings → System → Notifications → your browser on; Mac: System Settings → Notifications), that Do Not Disturb / Focus is off, and that the browser is open.');
+      clear(result); add(result, lines.map(function (t) { return h('p', { text: t }); }));
+      toast(lines[0], !okd.length);
+    }
     function draw(state) {
       clear(card);
       add(card, h('div', { class: 'row-flat' }, h('h2', { text: '🔔 Booking alerts on this device' }),
@@ -875,12 +886,13 @@
       if (state === 'blocked') { add(card, h('p', { class: 'small', text: 'Notifications are blocked for this site. Allow them in your browser’s site settings (the lock or tune icon next to the address), then reload this page.' })); return; }
       if (state === 'on') {
         add(card, h('div', { class: 'atc-actions' },
-          h('button', { type: 'button', class: 'btn', text: 'Send a test alert', onclick: function (e) { e.target.disabled = true; api('POST', '/push/test').then(function (r) { toast(r.sent ? 'Sent. It should appear in a few seconds.' : 'No device found. Turn alerts off and on again.', !r.sent); }).catch(fail).then(function () { e.target.disabled = false; }); } }),
+          h('button', { type: 'button', class: 'btn', text: 'Send a test alert', onclick: function (e) { e.target.disabled = true; api('POST', '/push/test').then(function (r) { testResult(r); }).catch(fail).then(function () { e.target.disabled = false; }); } }),
           h('button', { type: 'button', class: 'link', text: 'Turn off on this device', onclick: function () {
             reg().then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) {
               if (!s) return; var ep = s.endpoint; return s.unsubscribe().then(function () { return api('POST', '/push/unsubscribe', { endpoint: ep }); });
             }).then(function () { toast('Alerts are off on this device.'); draw('off'); }).catch(fail);
           } })));
+        clear(result); add(card, result);
         return;
       }
       add(card, h('div', { class: 'atc-actions' }, h('button', { type: 'button', class: 'btn dark', text: 'Turn on booking alerts', onclick: function (e) {
@@ -907,7 +919,13 @@
     else {
       draw('off');
       navigator.serviceWorker.getRegistration('/').then(function (r) { return r && r.pushManager.getSubscription(); })
-        .then(function (s) { if (s && Notification.permission === 'granted') draw('on'); }).catch(function () {});
+        .then(function (s) {
+          if (s && Notification.permission === 'granted') {
+            draw('on');
+            // Keep the server copy in step with this browser (it may have been dropped or belong to another login).
+            var j = s.toJSON(); api('POST', '/push/subscribe', { endpoint: j.endpoint, keys: j.keys, device: device() }).catch(function () {});
+          }
+        }).catch(function () {});
     }
     return card;
   }
@@ -2076,7 +2094,10 @@
       var msg = st.state === 'ready' ? 'Your Stripe account is ready: we send your payouts there, in US dollars; Stripe converts to your currency.' : st.state === 'pending' ? 'Stripe still needs some details from you before it can pay you.' : 'Faster payouts: Stripe sends the money to your bank, and you can follow each transfer. It takes about 5 minutes (identity and bank account).';
       add(stripeBox, h('section', { class: 'card pad' }, h('h2', { text: 'Get paid by Stripe' }), h('p', { class: 'atc-muted', text: msg }), st.state === 'ready' ? h('span', { class: 'chip green', text: 'Ready' }) : h('div', { class: 'atc-actions' }, go)));
     }).catch(function () {});
-    add(app, [head('Payout details', 'We pay you on the 10th of each month for the trips completed the month before.'), stripeBox,
+    var fees = h('section', { class: 'card pad' }, h('h2', { text: 'Transfer fees' }),
+      h('p', { text: 'We send the amount you get paid for each trip as it is (for example USD 75 on a USD 100 trip), with no deduction on our side. We don’t cover any fee: whatever PayPal, Wise, your bank, intermediary banks (SWIFT) or a currency conversion charge is yours and comes out of what reaches you.' }),
+      h('p', { class: 'small atc-muted', text: 'So include these fees in the prices you set in Prices. Wise and local bank transfers usually cost less than PayPal or an international SWIFT wire.' }));
+    add(app, [head('Payout details', 'We pay you on the 10th of each month for the trips completed the month before, by bank transfer, Wise or PayPal.'), stripeBox, fees,
       p.set ? h('p', { class: 'chip green', text: 'Saved: ' + savedText }) : null,
       h('form', { class: 'card pad', autocomplete: 'off', onsubmit: function (e) {
         e.preventDefault();

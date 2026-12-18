@@ -8,7 +8,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class ATC_Partner {
 
-	const AGREEMENT_VERSION = '2026-11-25';
+	const AGREEMENT_VERSION = '2026-12-18';
 
 	/** Documents every provider sends before going live. */
 	public static function doc_types(): array {
@@ -1111,10 +1111,10 @@ final class ATC_Partner {
 		$net = number_format( 100 - $c, 2 );
 		return array(
 			'version' => self::AGREEMENT_VERSION,
-			'updated' => 'November 25, 2026',
+			'updated' => 'December 18, 2026',
 			'key'     => array(
 				'You set your own prices. We keep ' . $k . '% of the price the traveler pays; the rest is yours (on a USD 100 trip you get USD ' . $net . ').',
-				'We collect from travelers. You are paid on the ' . $d . 'th of each month for the trips you completed the month before.',
+				'We collect from travelers. You are paid on the ' . $d . 'th of each month for the trips you completed the month before, by bank transfer, Wise or PayPal. We send your amount as it is: every transfer, PayPal, Wise, bank, intermediary-bank and currency-conversion fee is yours, so include it in your prices.',
 				'Confirm every booking within 2 hours (30 minutes when pickup is less than 24 hours away), or we may give it to another provider.',
 				'Track the flight, wait from the real landing time, and meet travelers as your meeting instructions say. Charge nothing extra on the spot.',
 				'A trip you miss or do badly is paid less or not at all, and a missed trip can cost you up to 150% of its price (table in section 12).',
@@ -1195,7 +1195,7 @@ final class ATC_Partner {
 				) ),
 				array( '13. Payment', array(
 					'We pay you on the ' . $d . 'th of each month for every Trip completed in the previous month, less deductions under section 12 and any amounts you owe us. Your monthly statement is in the Portal.',
-					'We pay to the payout details you give in the Portal, in USD or in the local currency we offer for your country. Bank, transfer and currency-conversion fees on your side are yours. We hold your payments until you give valid payout details; held amounts are paid in the next payout after you do.',
+					'We pay to the payout details you give in the Portal (bank transfer, Wise or PayPal), in USD or in the local currency we offer for your country. We send the Amount you will get paid as it is, with no deduction on our side, and we do not cover any fee: every fee charged by PayPal, Wise, your bank, intermediary or correspondent banks, or for currency conversion, is yours and reduces what reaches you. Include these fees in the prices you set in the Portal. We hold your payments until you give valid payout details; held amounts are paid in the next payout after you do.',
 					'If a traveler disputes a charge or files a chargeback, we hold the payment for that Trip until the case is closed. If the case is lost because the Trip was not done as booked, the Trip is not paid, and amounts already paid for it may be taken from your later payments or billed to you.',
 					'We may set off any amount you owe us (deductions, chargebacks, overpayments) against any amount we owe you.',
 					'You are responsible for your own taxes and, where the law requires, for issuing the traveler a receipt or invoice for the transport. Where the law of your country requires it, we may withhold taxes from your payments and give you the receipts.',

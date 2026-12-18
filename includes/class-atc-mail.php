@@ -227,6 +227,22 @@ final class ATC_Mail {
 		return $booking && is_email( $be ) ? $be : (string) ( $party['email'] ?? '' );
 	}
 
+	/** "Send a test alert" in the portal: a test email to the address that gets new bookings. Returns that address masked, or ''. */
+	public static function test_alert( int $party_id ): string {
+		$p = ATC_Catalog::party( $party_id );
+		if ( ! $p ) {
+			return '';
+		}
+		$to = self::provider_to( $p, true );
+		if ( ! is_email( $to ) ) {
+			return '';
+		}
+		$body = self::p( 'Hi ' . self::e( ( $p['contact_name'] ?? '' ) ?: $p['name'] ) . ', this is a test from the portal. New bookings arrive at this address, in your portal and as alerts on the devices where you turned them on.' )
+			. self::p( 'If this email landed in spam, mark it as “not spam” so you never miss a booking.' );
+		$sent = self::send( $to, '🔔 Test alert · Airport Transportation', self::wrap( 'Test alert', $body, 'Open the portal', home_url( '/portal/bookings/' ) ), array( 'kind' => 'provider_test' ) );
+		return $sent ? self::mask( $to ) : '';
+	}
+
 	private static function mask( string $email ): string {
 		$p = explode( '@', $email );
 		return substr( $p[0], 0, 2 ) . '…@' . ( $p[1] ?? '' );

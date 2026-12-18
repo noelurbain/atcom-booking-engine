@@ -2480,29 +2480,42 @@
         approve.disabled = true;
         api('POST', '/payouts', { period: d.period }).then(function (nd) { toast('Approved. Download the payment list and pay.'); draw(nd); }).catch(function (e) { approve.disabled = false; fail(e); });
       } });
-      var csv = h('button', { type: 'button', class: 'btn', text: 'Download payment list (CSV)', onclick: function () {
-        api('GET', '/payouts/list?period=' + d.period).then(function (rows) {
+      function downloadList(method) {
+        api('GET', '/payouts/list?period=' + d.period + (method ? '&method=' + method : '')).then(function (rows) {
           if (!rows.length) { toast('Nothing approved and unpaid for this month.', true); return; }
           var cols = ['payout', 'provider', 'method', 'holder', 'bank', 'account', 'swift', 'routing', 'country', 'email', 'amount', 'currency', 'pay_in', 'concept'];
           var q = function (v) { v = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
           var text = [cols.join(',')].concat(rows.map(function (r) { return cols.map(function (c) { return q(r[c]); }).join(','); })).join('\n');
-          var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' })); a.download = 'payouts-' + d.period + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+          var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' })); a.download = 'payouts-' + d.period + (method ? '-' + method : '') + '.csv'; document.body.appendChild(a); a.click(); a.remove();
         }).catch(fail);
-      } });
+      }
+      var csv = h('button', { type: 'button', class: 'btn', text: 'Download payment list (CSV)', onclick: function () { downloadList(''); } });
       var t = d.totals;
       add(app, [
         h('div', { class: 'atc-head' },
           h('div', null, h('h1', { text: 'Payout run · ' + d.pay_date }), h('p', { class: 'atc-muted', text: 'Rides completed up to ' + d.label + '. Balances under ' + cash(d.minimum) + ' roll over to the next month.' })),
           h('div', { class: 'atc-actions' }, h('label', { class: 'atc-inline' }, 'Month', sel), csv, approve)),
-        h('ol', { class: 'steps-mini' }, h('li', null, h('strong', { text: '1 · Review and approve' })), h('li', null, h('strong', { text: '2 · Pay from the list (bank or Wise)' })), h('li', null, h('strong', { text: '3 · Mark paid: the provider gets a statement' }))),
+        h('ol', { class: 'steps-mini' }, h('li', null, h('strong', { text: '1 · Review and approve' })), h('li', null, h('strong', { text: '2 · Pay each group: PayPal and Wise as one batch, banks one by one' })), h('li', null, h('strong', { text: '3 · Mark paid: the provider gets a statement' }))),
         h('div', { class: 'stats' },
           h('div', { class: 'stat' }, h('span', { text: 'To pay' }), h('strong', { text: cash(t.pay) })),
           h('div', { class: 'stat' }, h('span', { text: 'Paid' }), h('strong', { text: cash(t.paid) })),
           h('div', { class: 'stat' }, h('span', { text: 'Held (no-shows to decide)' }), h('strong', { text: cash(t.held) })),
           h('div', { class: 'stat' }, h('span', { text: 'Rolled over' }), h('strong', { text: cash(t.rolled) }))),
-        h('section', { class: 'card' }, d.rows.length ? h('div', { class: 'scroll' }, h('table', null,
-          h('thead', null, h('tr', null, ['Provider', 'Country', 'Method', 'Rides', 'Held', 'To pay', 'Status', ''].map(function (x) { return h('th', { scope: 'col', text: x }); }))),
-          h('tbody', null, d.rows.map(function (r) {
+        d.rows.length ? (d.groups || [{ key: 'all', label: 'All', count: d.rows.length }]).map(function (g) {
+          var rows = d.rows.filter(function (r) { return g.key === 'all' || r.method_key === g.key; });
+          var bref = h('input', { type: 'text', placeholder: g.key === 'paypal' ? 'PayPal batch ID' : (g.key === 'wise' ? 'Wise batch reference' : 'Reference'), style: 'max-width:180px' });
+          var batch = g.unpaid > 1 && g.key !== 'none' && g.key !== 'stripe' ? h('div', { class: 'atc-actions', style: 'flex-wrap:nowrap' }, bref, h('button', { type: 'button', class: 'btn', text: 'Mark all ' + g.unpaid + ' paid', onclick: function (e) {
+            if (!bref.value.trim()) { toast('Type the reference of the batch first.', true); return; }
+            if (!window.confirm('Mark the ' + g.unpaid + ' approved ' + g.label + ' payouts of this month as paid with reference ' + bref.value.trim() + '? Each provider gets its statement by email.')) return;
+            e.target.disabled = true;
+            api('POST', '/payouts/paid-batch', { period: d.period, method: g.key, reference: bref.value.trim() }).then(function (nd) { toast(nd.marked + ' marked paid. Statements emailed.'); draw(nd); }).catch(function (x) { e.target.disabled = false; fail(x); });
+          } })) : null;
+          var gcsv = g.unpaid && g.key !== 'none' ? h('button', { type: 'button', class: 'link', text: 'Payment list (CSV)', onclick: function () { downloadList(g.key); } }) : null;
+          return h('section', { class: 'card' },
+            h('div', { class: 'row-flat pad' }, h('h2', { text: g.label + ' · ' + g.count }), h('span', { class: 'strong', text: g.to_pay ? 'To pay ' + cash(g.to_pay) : '' }), gcsv, batch),
+            h('div', { class: 'scroll' }, h('table', null,
+              h('thead', null, h('tr', null, ['Provider', 'Country', 'Method', 'Rides', 'Held', 'To pay', 'Status', ''].map(function (x) { return h('th', { scope: 'col', text: x }); }))),
+              h('tbody', null, rows.map(function (r) {
             var ref = h('input', { type: 'text', placeholder: 'Bank reference', style: 'max-width:150px' });
             var viaStripe = r.payout_id && r.status !== 'Paid' && r.stripe === 'ready' ? h('button', { type: 'button', class: 'btn dark', text: 'Send with Stripe', onclick: function (e) {
               if (!window.confirm('Send ' + cash(r.to_pay) + ' to ' + r.name + ' with Stripe now? It leaves our Stripe balance at once.')) return;
@@ -2525,7 +2538,8 @@
               h('td', { text: r.held ? cash(r.held) : '–' }), h('td', { class: 'strong', text: cash(r.to_pay) }),
               h('td', null, h('span', { class: 'chip ' + r.tone, text: r.status })), h('td', null, paid));
             return row;
-          })))) : h('p', { class: 'atc-muted', style: 'padding:18px', text: 'No completed rides to pay for this month yet.' })),
+              })))));
+        }) : h('section', { class: 'card' }, h('p', { class: 'atc-muted', style: 'padding:18px', text: 'No completed rides to pay for this month yet.' })),
         h('p', { class: 'small atc-muted', text: 'Stripe Connect can only pay accounts in the US, UK, EEA, Canada and Switzerland, so Mexican providers are paid from the payment list. Only admins can download it: it has full account numbers.' })
       ]);
     }).catch(fail);
@@ -4217,7 +4231,7 @@
         languages: langPicker(p.languages),
         commission: h('input', { type: 'number', min: 0, max: 90, step: '0.5', value: p.commission_bp === null ? '' : p.commission_bp / 100, placeholder: String(state.boot.commission_bp / 100) }),
         min_notice: h('input', { type: 'number', min: 0, step: 1, value: p.min_notice_minutes === null ? '' : p.min_notice_minutes / 60, placeholder: '24' }),
-        payout_method: h('select', null, ['manual', 'wise', 'bank', 'stripe'].map(function (m) { return h('option', { value: m, selected: p.payout_method === m, text: { manual: 'Manual', wise: 'Wise', bank: 'Bank transfer', stripe: 'Stripe Connect' }[m] }); })),
+        payout_method: h('select', null, ['manual', 'paypal', 'wise', 'bank', 'stripe'].map(function (m) { return h('option', { value: m, selected: p.payout_method === m, text: { manual: 'Manual', paypal: 'PayPal', wise: 'Wise', bank: 'Bank transfer', stripe: 'Stripe Connect' }[m] }); })),
         payout_currency: h('select', null, ['MXN', 'USD', 'EUR'].map(function (c) { return h('option', { value: c, selected: p.payout_currency === c, text: c }); })),
         status: h('select', null, ['pending', 'live', 'paused', 'suspended', 'closed', 'archived'].map(function (s) { return h('option', { value: s, selected: p.status === s, text: s.charAt(0).toUpperCase() + s.slice(1) }); }))
       };

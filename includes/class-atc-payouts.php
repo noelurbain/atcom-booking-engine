@@ -84,7 +84,8 @@ final class ATC_Payouts {
 				'type'      => (string) ( $p['type'] ?? 'provider' ),
 				'name'      => $p['name'] ?? ( '#' . $pid ),
 				'country'   => (string) ( $p['country'] ?? '' ),
-				'method'    => $pay['set'] ? ucfirst( $pay['method'] ) . ' · ' . $pay['currency'] . ( $pay['last4'] ? ' · ••' . $pay['last4'] : '' ) : '',
+				'method'    => $pay['set'] ? self::method_label( $pay['method'] ) . ' · ' . $pay['currency'] . ( $pay['last4'] ? ' · ••' . $pay['last4'] : '' ) . ( in_array( $pay['method'], array( 'paypal', 'wise' ), true ) && $pay['email'] ? ' · ' . $pay['email'] : '' ) : '',
+				'method_key' => $out && $out['method'] ? self::group_of( (string) $out['method'] ) : ( $pay['set'] ? self::group_of( (string) $pay['method'] ) : 'none' ),
 				'trips'     => $out ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$l} WHERE payout_id = %d", (int) $out['id'] ) ) : ( isset( $earned[ $pid ] ) ? (int) $earned[ $pid ]->n : 0 ), // phpcs:ignore
 				'to_pay'    => $out ? (int) $out['amount_cents'] : $amt,
 				'held'      => $hold,
@@ -97,6 +98,20 @@ final class ATC_Payouts {
 			);
 		}
 		usort( $rows, static fn( $a, $b ) => $b['to_pay'] <=> $a['to_pay'] );
+		// Groups by how we pay, so PayPal and Wise can be paid in one batch each (18 Dec 2026).
+		$groups = array();
+		foreach ( array( 'paypal', 'wise', 'bank', 'stripe', 'none' ) as $g ) {
+			$in = array_values( array_filter( $rows, static fn( $r ) => $g === $r['method_key'] ) );
+			if ( $in ) {
+				$groups[] = array(
+					'key'      => $g,
+					'label'    => 'none' === $g ? 'No payout details' : self::method_label( $g ),
+					'count'    => count( $in ),
+					'to_pay'   => array_sum( array_map( static fn( $r ) => in_array( $r['status'], array( 'Ready', 'Approved, to pay', 'No payout details' ), true ) ? (int) $r['to_pay'] : 0, $in ) ),
+					'unpaid'   => count( array_filter( $in, static fn( $r ) => $r['payout_id'] && 'Paid' !== $r['status'] ) ),
+				);
+			}
+		}
 		$ready = count( array_filter( $rows, static fn( $r ) => 'Ready' === $r['status'] ) );
 		return array(
 			'period'    => $period,
@@ -104,10 +119,48 @@ final class ATC_Payouts {
 			'pay_date'  => wp_date( 'j F Y', strtotime( gmdate( 'Y-m', strtotime( $period . '-01 +1 month' ) ) . '-' . str_pad( (string) $day, 2, '0', STR_PAD_LEFT ) . ' 12:00 UTC' ), new DateTimeZone( 'UTC' ) ),
 			'minimum'   => $min,
 			'rows'      => $rows,
+			'groups'    => $groups,
 			'totals'    => $tot,
 			'can_approve' => $ready > 0,
 			'periods'   => self::periods(),
 		);
+	}
+
+	public static function method_label( string $m ): string {
+		return array( 'paypal' => 'PayPal', 'wise' => 'Wise', 'bank' => 'Bank transfer', 'stripe' => 'Stripe', 'manual' => 'Manual', 'none' => 'No payout details' )[ $m ] ?? ucfirst( $m );
+	}
+
+	/** Which batch a payout method belongs to. */
+	public static function group_of( string $m ): string {
+		return in_array( $m, array( 'paypal', 'wise', 'bank', 'stripe' ), true ) ? $m : ( 'manual' === $m ? 'bank' : 'none' );
+	}
+
+	/**
+	 * Mark every approved, unpaid payout of one method and month as paid with one reference (a PayPal or Wise batch).
+	 * Each provider still gets its own statement.
+	 */
+	public static function mark_paid_batch( string $period, string $method, string $reference ) {
+		global $wpdb;
+		$period = self::period( $period );
+		$method = sanitize_key( $method );
+		if ( '' === trim( $reference ) ) {
+			return new WP_Error( 'atc_payout', 'Type the PayPal, Wise or bank reference of the batch.', array( 'status' => 400 ) );
+		}
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, method FROM ' . self::t( 'payouts' ) . " WHERE period = %s AND status = 'approved'", $period ), ARRAY_A ); // phpcs:ignore
+		$done = 0;
+		foreach ( $rows as $r ) {
+			if ( self::group_of( (string) $r['method'] ) !== $method ) {
+				continue;
+			}
+			$res = self::mark_paid( (int) $r['id'], $reference );
+			if ( ! is_wp_error( $res ) ) {
+				++$done;
+			}
+		}
+		if ( ! $done ) {
+			return new WP_Error( 'atc_payout', 'Nothing approved and unpaid for ' . self::method_label( $method ) . ' this month.', array( 'status' => 409 ) );
+		}
+		return self::run( $period ) + array( 'marked' => $done );
 	}
 
 	/** The last 12 months, newest first. */
@@ -175,7 +228,7 @@ final class ATC_Payouts {
 				'number'    => $r['number'],
 				'date'      => $r['pickup_at'] ? substr( $r['pickup_at'], 0, 10 ) : '',
 				'direction' => 'affiliate' === $r['role'] ? 'Commission' : ( 'referrer' === $r['role'] ? 'Referral commission' : ( 'arrival' === $r['direction'] ? 'Arrival' : 'Departure' ) ),
-				'how'       => array( 'code' => 'Service code', 'auto' => 'Completed on its own', 'manual' => 'Marked by provider', 'no_show_paid' => 'No-show (accepted)', 'legacy' => 'Old site' )[ $r['completed_how'] ] ?? '',
+				'how'       => array( 'code' => 'Service code', 'auto' => 'Completed on its own', 'manual' => 'Marked by provider', 'no_show_paid' => 'No-show (accepted)', 'legacy' => 'Old site', 'provider_no_show' => 'Provider no-show (not paid)' )[ $r['completed_how'] ] ?? '',
 				'amount'    => (int) $r['amount_cents'],
 			),
 			$rows
@@ -183,12 +236,15 @@ final class ATC_Payouts {
 	}
 
 	/** Approved, unpaid payouts with full payout details, for the bank. Admins only. */
-	public static function payment_list( string $period ): array {
+	public static function payment_list( string $period, string $method = '' ): array {
 		global $wpdb;
 		$period = self::period( $period );
 		$rows   = $wpdb->get_results( $wpdb->prepare( 'SELECT o.*, p.name, p.payout_details, p.payout_currency FROM ' . self::t( 'payouts' ) . ' o JOIN ' . self::t( 'parties' ) . " p ON p.id = o.party_id WHERE o.period = %s AND o.status = 'approved' ORDER BY p.name", $period ), ARRAY_A );
 		$out    = array();
 		foreach ( $rows as $r ) {
+			if ( '' !== $method && self::group_of( (string) $r['method'] ) !== $method ) {
+				continue;
+			}
 			$d     = ATC_Partner::decrypt( $r['payout_details'] ) ?: array();
 			$out[] = array(
 				'payout'   => (int) $r['id'],
@@ -207,7 +263,7 @@ final class ATC_Payouts {
 				'concept'  => 'Airport Transportation ' . $period,
 			);
 		}
-		ATC_Install::log( 'payout', 0, 'list_downloaded', array( 'period' => $period, 'rows' => count( $out ) ) );
+		ATC_Install::log( 'payout', 0, 'list_downloaded', array( 'period' => $period, 'method' => $method, 'rows' => count( $out ) ) );
 		return $out;
 	}
 }
