@@ -226,7 +226,7 @@ final class ATC_Bookings {
 				$data = json_decode( (string) $e['data'], true ) ?: array();
 				return array(
 					'when' => self::local( $e['created_at'], 'UTC', 'j M Y, H:i' ) . ' UTC',
-					'what' => 'note' === $e['action'] ? (string) ( $data['text'] ?? '' ) : ( 'leg' === $e['object_type'] ? 'Ride: ' : '' ) . ucfirst( str_replace( '_', ' ', $e['action'] ) ) . ( ! empty( $data['note'] ) && 'note' !== $e['action'] ? ' · “' . $data['note'] . '”' : '' ) . ( ! empty( $data['reason'] ) ? ' · “' . $data['reason'] . '”' : '' ),
+					'what' => 'note' === $e['action'] ? (string) ( $data['text'] ?? '' ) : ( 'leg' === $e['object_type'] ? 'Ride: ' : '' ) . ucfirst( str_replace( '_', ' ', $e['action'] ) ) . self::event_detail( (string) $e['action'], $data ) . ( ! empty( $data['note'] ) && 'note' !== $e['action'] ? ' · “' . $data['note'] . '”' : '' ) . ( ! empty( $data['reason'] ) ? ' · “' . $data['reason'] . '”' : '' ),
 					'who'  => $u ? $u->display_name : 'system',
 					'note' => 'note' === $e['action'],
 				);
@@ -313,5 +313,53 @@ final class ATC_Bookings {
 		}
 		ATC_Install::log( 'booking', $id, 'note', array( 'text' => mb_substr( $text, 0, 2000 ) ) );
 		return self::get( $number );
+	}
+
+	/**
+	 * The details of a trip change or a provider change, in words, for the booking's history.
+	 * Older events only have the provider ids; newer ones also have the vehicle, amounts and driver.
+	 */
+	private static function event_detail( string $action, array $d ): string {
+		if ( ! in_array( $action, array( 'trip_changed_by_traveler', 'provider_changed' ), true ) ) {
+			return '';
+		}
+		$name = static function ( $id ): string {
+			$p = $id ? ATC_Catalog::party( (int) $id ) : null;
+			return $p ? (string) $p['name'] : ( $id ? 'provider #' . (int) $id : 'none' );
+		};
+		$out = array();
+		if ( 'trip_changed_by_traveler' === $action ) {
+			foreach ( (array) ( $d['changes'] ?? array() ) as $c ) {
+				// The provider is shown below with the amounts.
+				$c = preg_replace( '/ \(new provider: [^)]*\)$/', '', (string) $c );
+				if ( ! empty( $d['from_vehicle'] ) && 0 === strpos( $c, 'Vehicle: ' ) && $d['from_vehicle'] !== ( $d['to_vehicle'] ?? '' ) ) {
+					$c = 'Vehicle: ' . $d['from_vehicle'] . ' → ' . substr( $c, 9 );
+				}
+				$out[] = $c;
+			}
+			$diff = (int) ( $d['diff'] ?? 0 );
+			if ( $diff > 0 ) {
+				$out[] = 'Traveler paid ' . ATC_Book::money( $diff ) . ' more';
+			} elseif ( $diff < 0 ) {
+				$out[] = 'Refunded ' . ATC_Book::money( -$diff );
+			}
+			$from = (int) ( $d['from_party'] ?? 0 );
+			$to   = (int) ( $d['to_party'] ?? 0 );
+		} else {
+			$from = (int) ( $d['from'] ?? 0 );
+			$to   = (int) ( $d['to'] ?? 0 );
+			$d   += array( 'to_cents' => $d['amount'] ?? null );
+		}
+		if ( $from !== $to ) {
+			$fc    = isset( $d['from_cents'] ) ? ' (' . ATC_Book::money( (int) $d['from_cents'] ) . ')' : '';
+			$tc    = isset( $d['to_cents'] ) ? ' (' . ATC_Book::money( (int) $d['to_cents'] ) . ')' : '';
+			$out[] = 'Provider: ' . $name( $from ) . $fc . ' → ' . $name( $to ) . $tc;
+			if ( ! empty( $d['driver_assigned'] ) ) {
+				$out[] = 'old provider had already assigned a driver';
+			}
+		} elseif ( isset( $d['from_cents'], $d['to_cents'] ) && (int) $d['from_cents'] !== (int) $d['to_cents'] ) {
+			$out[] = 'Provider gets ' . ATC_Book::money( (int) $d['from_cents'] ) . ' → ' . ATC_Book::money( (int) $d['to_cents'] );
+		}
+		return $out ? ' · ' . implode( ' · ', $out ) : '';
 	}
 }

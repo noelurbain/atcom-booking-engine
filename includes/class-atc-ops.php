@@ -162,7 +162,7 @@ final class ATC_Ops {
 		$month = $leg['pickup_at'] ? substr( $leg['pickup_at'], 0, 7 ) : null;
 		$wpdb->insert( self::t( 'ledger' ), array( 'booking_id' => (int) $b['id'], 'leg_id' => $leg_id, 'party_id' => $new, 'role' => 'provider', 'amount_cents' => $amount_cents, 'currency' => 'USD', 'status' => 'pending', 'service_month' => $month, 'created_at' => self::now(), 'updated_at' => self::now() ) );
 		self::rebalance_platform( (int) $b['id'] );
-		ATC_Install::log( 'booking', (int) $b['id'], 'provider_changed', array( 'leg' => $leg_id, 'from' => $old, 'to' => $new, 'amount' => $amount_cents ) );
+		ATC_Install::log( 'booking', (int) $b['id'], 'provider_changed', array( 'leg' => $leg_id, 'from' => $old, 'to' => $new, 'amount' => $amount_cents, 'from_cents' => (int) $leg['provider_cents'], 'driver_assigned' => ! empty( $leg['driver_id'] ) ) );
 		if ( ! $mail ) {
 			// Several rides move together: the emails go once, after the last one (old providers kept for that).
 			self::$moved_from[] = array( $old, $leg['status'] );

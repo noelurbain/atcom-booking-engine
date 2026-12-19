@@ -377,6 +377,10 @@ final class ATC_Rebook {
 		$q       = $plan['q'];
 		$place   = (string) $q['to'];
 		$snap    = $b['snap'];
+		// What the rides were before, for the booking's history.
+		$old_vehicle = (string) ( $snap['vehicle'] ?? '' );
+		$old_cents   = (int) array_sum( array_map( 'intval', wp_list_pluck( $legs, 'provider_cents' ) ) );
+		$had_driver  = (bool) array_filter( wp_list_pluck( $legs, 'driver_id' ) );
 
 		if ( (int) $b['adults'] !== (int) $q['adults'] || (int) $b['children'] !== (int) $q['children'] ) {
 			$changes[] = 'Passengers: ' . (int) $q['adults'] . ' adult' . ( 1 === (int) $q['adults'] ? '' : 's' ) . ( $q['children'] ? ', ' . (int) $q['children'] . ' child' . ( 1 === (int) $q['children'] ? '' : 'ren' ) : '' );
@@ -456,7 +460,22 @@ final class ATC_Rebook {
 		}
 		ATC_Extras::on_paid( $fresh );
 		ATC_Ops::rebalance_platform( (int) $b['id'] );
-		ATC_Install::log( 'booking', (int) $b['id'], 'trip_changed_by_traveler', array( 'changes' => $changes, 'diff' => (int) $plan['diff'], 'from_party' => $old_pid, 'to_party' => $new_pid ) );
+		ATC_Install::log(
+			'booking',
+			(int) $b['id'],
+			'trip_changed_by_traveler',
+			array(
+				'changes'         => $changes,
+				'diff'            => (int) $plan['diff'],
+				'from_party'      => $old_pid,
+				'to_party'        => $new_pid,
+				'from_vehicle'    => $old_vehicle,
+				'to_vehicle'      => (string) $plan['vehicle'],
+				'from_cents'      => $old_cents,
+				'to_cents'        => (int) $plan['ride_provider'],
+				'driver_assigned' => $had_driver,
+			)
+		);
 		return $changes ?: array( 'Trip details saved' );
 	}
 
