@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ATCOM Booking Engine
  * Description:       Booking engine for AirportTransportation.com: providers, prices, bookings, payments and payouts.
- * Version:           0.96.42
+ * Version:           0.97.0
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            AirportTransportation.com
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ATC_VERSION', '0.96.42' );
+define( 'ATC_VERSION', '0.97.0' );
 define( 'ATC_DB_VERSION', '44' );
 define( 'ATC_FILE', __FILE__ );
 define( 'ATC_DIR', plugin_dir_path( __FILE__ ) );
@@ -106,6 +106,7 @@ require_once ATC_DIR . 'includes/class-atc-events.php';
 require_once ATC_DIR . 'includes/class-atc-finder.php';
 require_once ATC_DIR . 'includes/class-atc-widget.php';
 require_once ATC_DIR . 'includes/class-atc-reviews.php';
+require_once ATC_DIR . 'includes/class-atc-transfer-prices.php';
 
 if ( is_admin() ) {
 	require_once ATC_DIR . 'admin/class-atc-admin.php';
@@ -164,6 +165,7 @@ ATC_Account::init();
 ATC_Noindex::init();
 ATC_Closure::init();
 ATC_Hubs::init();
+ATC_Transfer_Prices::init(); // after ATC_I18n::init: its footer-link buffer must run inside the translator's
 // Invitation and password links work for 7 days (people open invitations days later).
 add_filter( 'password_reset_expiration', static fn() => 7 * DAY_IN_SECONDS );
 // "Password changed for user: …" goes to the site admin email each time a provider, affiliate or traveler

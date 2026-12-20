@@ -2,3 +2,4 @@
 .DS_Store
 assets/demo-ops.json
 __pycache__/
+tests/transfer-prices-sample.html
