@@ -218,8 +218,9 @@ final class ATC_Transfer_Prices {
 		foreach ( $dests as $d ) {
 			$n     = ATC_Live_Prices::norm( $d['name'] );
 			$named = '' !== $c && ( false !== strpos( ' ' . $n . ' ', ' ' . $c . ' ' ) || false !== strpos( ' ' . $c . ' ', ' ' . $n . ' ' ) );
-			$down  = (bool) preg_match( '/\b(downtown|centre|center|centro|city centre|city center|old town|ville|stadt)\b/', $n );
-			$r     = array( $named || $down ? 1 : 0, $named && $down ? 1 : 0, (int) $d['hits'], -(int) $d['sort'] );
+			$down  = (bool) preg_match( '/\b(downtown|centre|center|centro|central|old town|old city|historic|medina|ville|stadt)\b/', $n );
+			$air   = (bool) preg_match( '/\bairport\b/', $n ); // "Málaga Airport area", "Tocumen Airport (PTY)": never the city
+			$r     = array( $air ? -1 : 0, $named || $down ? 1 : 0, $named && $down ? 1 : 0, (int) $d['hits'], -(int) $d['sort'] );
 			if ( null === $rank || $r > $rank ) {
 				$rank = $r;
 				$best = $d;
