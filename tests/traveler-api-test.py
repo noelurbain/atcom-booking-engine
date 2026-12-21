@@ -54,13 +54,14 @@ o2=urllib.request.build_opener(urllib.request.ProxyHandler({}),N)
 def hit(u):
     try: x=o2.open(u); return x.status,x.headers
     except urllib.error.HTTPError as e: return e.code,e.headers
-s,h=hit(u); ok('app → website signed in',s==302 and 'atc_acct=atk_' in (h['Set-Cookie'] or ''),(s,dict(h)))
+s,h=hit(u); ok('app → website signed in',s==302 and 'atc_acct=atk_' in (h['Set-Cookie'] or ''),(s,dict(h))); W={'Cookie':(h['Set-Cookie'] or '').split(';')[0],'X-ATC-Account':'1'}
+r=c('GET','/traveler/me',h=W); ok('booking window is signed in',r[0]==200,r)
 s,h=hit(u); ok('that link works once','atc_acct' not in (h['Set-Cookie'] or ''),dict(h))
 def page(path,ck=''):
     x=op.open(urllib.request.Request('http://localhost:8080'+path,headers={'Cookie':ck})); return x.read().decode()
 h=page('/my-bookings/',C); ok('page signed in',all(x in h for x in('My details','Luis García','ATTEST01','data-ac-delete')) and 'account.js' in h)
 h=page('/my-bookings/'); ok('page signed out has sign-in','data-ac-signin' in h and 'ATTEST01' not in h)
-r=c('POST','/traveler/sign-out',{},A); r=c('GET','/traveler/me',key=A); ok('signed out key dead',r[0]==401,r); ok('push phone forgotten',sql("select count(*) from wp_atc_app_tokens")=='0')
+r=c('POST','/traveler/sign-out',{},A); r=c('GET','/traveler/me',key=A); ok('signed out key dead',r[0]==401,r); r=c('GET','/traveler/me',h=W); ok('booking window signed out too',r[0]==401,r); r=c('GET','/traveler/me',h={'Cookie':C,'X-ATC-Account':'1'}); ok('own web sign-in stays',r[0]==200,r); ok('push phone forgotten',sql("select count(*) from wp_atc_app_tokens")=='0')
 reset(); 
 for i in range(4): r=c('POST','/auth/traveler-code',{'email':'c@example.com'})
 ok('4th code in 15 min refused',r[0]==429,r); 

@@ -8,7 +8,7 @@ After sign-in the app goes to the right home screen for who you are (`GET /me` â
 - **Travelers**: sign in or create an account with a 6-digit code sent by email (`POST /auth/traveler-code`, then
   `POST /auth/traveler {email, code}` â†’ a key of kind `traveler`). The My bookings email link also signs them in
   (`{t}`). They see their bookings, save their details (`/traveler/me`) and the people who travel with them
-  (`/traveler/people`), and can delete the account in the app. "Book a transfer" opens the website signed in
+  (`/traveler/people`), and can delete the account in the app. "Book a transfer" opens the website in a window inside the app (`expo-web-browser`), signed in
   (`POST /traveler/web-link`, works once for 2 minutes), where checkout is filled in.
 - **Transport companies** (provider staff): sign in with the portal email and password (`POST /auth/login`);
   see rides to confirm, the next 24 hours and upcoming rides; confirm, assign driver and vehicle, finish a ride

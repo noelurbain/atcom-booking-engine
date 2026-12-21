@@ -1,16 +1,25 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, TextInput, Pressable, ScrollView, FlatList, ActivityIndicator, Alert, Linking,
-  RefreshControl, StyleSheet, useColorScheme, Modal, Platform, Switch,
+  RefreshControl, StyleSheet, useColorScheme, Modal, Platform, Switch, AppState,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as ExpoLinking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import { call, getKey, setKey, getRole, setRole, getTravelerToken, setTravelerToken, tokenFromLink, driverCodeFromLink } from './api';
 import { registerForPush, unregisterPush, listenForTaps } from './push';
 
 const LIGHT = { bg: '#F6F4F0', card: '#FFFFFF', ink: '#15171C', muted: '#6D6D71', line: '#E3DFD8', accent: '#FBA53E', good: '#1E6B3A', warn: '#9A5605', bad: '#B3261E' };
 const DARK = { bg: '#121316', card: '#1C1E22', ink: '#F2F0EC', muted: '#A3A19C', line: '#2C2F35', accent: '#FBA53E', good: '#7BD39A', warn: '#F2B36B', bad: '#F2867E' };
+
+const SITE = 'https://airporttransportation.com/';
+
+// Our website in a window inside the app (Safari / Chrome underneath, so cards, Apple Pay, Google Pay and PayPal work).
+async function openInApp(url) {
+  try { await WebBrowser.openBrowserAsync(url, { controlsColor: '#9A5605', dismissButtonStyle: 'done', createTask: false }); }
+  catch (e) { Linking.openURL(url); }
+}
 
 function useTheme() { return useColorScheme() === 'dark' ? DARK : LIGHT; }
 
@@ -41,7 +50,8 @@ function Start({ go }) {
       <View style={[s.card, { backgroundColor: c.card, borderColor: c.line }]}>
         <Text style={[s.h2, { color: c.ink }]}>I'm traveling</Text>
         <Text style={[s.p, { color: c.muted }]}>See your bookings and your driver, and save your details for next time.</Text>
-        <Button title="Sign in or create account" onPress={() => go('travelerlogin')} />
+        <Button title="Book a transfer" onPress={() => openInApp(SITE)} />
+        <Button title="Sign in or create account" kind="plain" onPress={() => go('travelerlogin')} />
       </View>
       <View style={[s.card, { backgroundColor: c.card, borderColor: c.line }]}>
         <Text style={[s.h2, { color: c.ink }]}>I'm a transport company</Text>
@@ -129,6 +139,8 @@ function Traveler({ signOut, focus }) {
   const [me, setMe] = useState(null);
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const away = useRef(false);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -144,11 +156,25 @@ function Traveler({ signOut, focus }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (focus) { setTab('bookings'); load(); } }, [focus, load]);
 
+  // Back from the booking window (iPhone: it closes; Android: the app comes to the front): show the new booking.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active' && away.current) { away.current = false; load(); } });
+    return () => sub.remove();
+  }, [load]);
+  async function visit(url) {
+    away.current = true;
+    await openInApp(url);
+    if (Platform.OS === 'ios') { away.current = false; load(); }
+  }
+
   // The website opens signed in, so the booking form is already filled in.
   async function book() {
-    let url = 'https://airporttransportation.com/';
-    try { url = (await call('POST', '/traveler/web-link')).url; } catch (e) {}
-    Linking.openURL(url);
+    if (opening) return;
+    setOpening(true);
+    let url = SITE;
+    try { url = (await call('POST', '/traveler/web-link')).url; } catch (e) {} // no session: they can still book
+    setOpening(false);
+    visit(url);
   }
   async function leave() {
     await unregisterPush();
@@ -183,10 +209,10 @@ function Traveler({ signOut, focus }) {
           data={list}
           keyExtractor={(b) => b.number}
           refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
-          ListHeaderComponent={<View style={{ marginBottom: 16 }}><Button title="Book a transfer" onPress={book} /><Text style={[s.small, { color: c.muted }]}>Opens our website with your details filled in.</Text></View>}
+          ListHeaderComponent={<View style={{ marginBottom: 16 }}><Button title={opening ? 'Opening…' : 'Book a transfer'} disabled={opening} onPress={book} /><Text style={[s.small, { color: c.muted }]}>Your details are filled in for you.</Text></View>}
           ListEmptyComponent={<Text style={[s.p, { color: c.muted }]}>No bookings with {data.email} yet.</Text>}
           renderItem={({ item: b }) => (
-            <Pressable onPress={() => Linking.openURL(b.url)} style={[s.card, { backgroundColor: c.card, borderColor: b.number === focus ? c.accent : c.line }]}>
+            <Pressable onPress={() => visit(b.url)} style={[s.card, { backgroundColor: c.card, borderColor: b.number === focus ? c.accent : c.line }]}>
               <Text style={[s.h2, { color: c.ink }]}>{b.route}</Text>
               <Text style={[s.p, { color: c.muted }]}>{b.when} · {b.vehicle}</Text>
               <View style={s.row}>

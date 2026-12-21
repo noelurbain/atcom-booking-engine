@@ -395,8 +395,16 @@ final class ATC_Traveler {
 		return array( 'ok' => true );
 	}
 
+	/** The name of a browser sign-in that was opened from an app sign-in. */
+	private static function from_app( int $key_id ): string {
+		return 'Web from app ' . $key_id;
+	}
+
+	/** Signing out of the app also signs out the booking window it opened. */
 	public static function sign_out( array $r ): array {
+		global $wpdb;
 		ATC_API::revoke( (int) $r['key_id'] );
+		$wpdb->update( self::t( 'api_keys' ), array( 'revoked_at' => self::now() ), array( 'kind' => 'traveler', 'email' => $r['email'], 'name' => self::from_app( (int) $r['key_id'] ), 'revoked_at' => null ) );
 		ATC_App_Push::forget_key( (int) $r['key_id'] );
 		self::set_cookie( '' );
 		return array( 'ok' => true );
@@ -407,7 +415,7 @@ final class ATC_Traveler {
 	/** A link that works once, for 2 minutes: opens the site signed in, so checkout is filled in. */
 	public static function web_link( array $r ): array {
 		$s = wp_generate_password( 40, false, false );
-		set_transient( 'atc_topen_' . hash( 'sha256', $s ), $r['email'], 2 * MINUTE_IN_SECONDS );
+		set_transient( 'atc_topen_' . hash( 'sha256', $s ), array( 'email' => $r['email'], 'key_id' => (int) $r['key_id'] ), 2 * MINUTE_IN_SECONDS );
 		return array( 'url' => add_query_arg( 's', $s, home_url( '/' . self::OPEN_PATH . '/' ) ) );
 	}
 
@@ -420,11 +428,11 @@ final class ATC_Traveler {
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 		header( 'Referrer-Policy: no-referrer', true );
 		$slot  = 'atc_topen_' . hash( 'sha256', (string) ( $_GET['s'] ?? '' ) ); // phpcs:ignore
-		$email = (string) get_transient( $slot );
-		if ( '' !== $email ) {
+		$from  = get_transient( $slot );
+		if ( is_array( $from ) ) {
 			delete_transient( $slot );
-			if ( self::by_email( $email ) ) { // not deleted since
-				$k = ATC_API::create( 0, 'traveler', 'Web', 0, $email );
+			if ( self::by_email( $from['email'] ) ) { // not deleted since
+				$k = ATC_API::create( 0, 'traveler', self::from_app( (int) $from['key_id'] ), 0, $from['email'] );
 				self::set_cookie( $k['key'] );
 			}
 		}
