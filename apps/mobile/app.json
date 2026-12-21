@@ -3,7 +3,7 @@
     "name": "Airport Transportation",
     "slug": "airport-transportation",
     "scheme": "airporttransportation",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -28,6 +28,11 @@
               "scheme": "https",
               "host": "airporttransportation.com",
               "pathPrefix": "/my-bookings"
+            },
+            {
+              "scheme": "https",
+              "host": "airporttransportation.com",
+              "pathPrefix": "/driver-app"
             }
           ],
           "category": [
@@ -61,7 +66,13 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#FBA53E"
+        }
+      ]
     ]
   }
 }
