@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 final class ATC_API {
 
 	const NS    = 'atc/api/v1';
-	const KINDS = array( 'provider', 'operator', 'channel', 'app' );
+	const KINDS = array( 'provider', 'operator', 'channel', 'app', 'traveler' );
 
 	/** The key of the current request: row from the keys table, or null. */
 	private static ?array $key = null;
@@ -140,7 +140,7 @@ final class ATC_API {
 
 	public static function list_for( int $party_id ): array {
 		global $wpdb;
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . " WHERE party_id = %d AND revoked_at IS NULL AND kind <> 'app' ORDER BY id DESC", $party_id ), ARRAY_A );
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::t() . " WHERE party_id = %d AND revoked_at IS NULL AND kind NOT IN ('app','traveler') ORDER BY id DESC", $party_id ), ARRAY_A );
 		return array_map( array( __CLASS__, 'public_row' ), (array) $rows );
 	}
 
@@ -171,7 +171,17 @@ final class ATC_API {
 			$x = (string) ( $_SERVER['HTTP_X_API_KEY'] ?? '' ); // phpcs:ignore
 			$tok = preg_match( '/^atk_[a-z0-9]{8}_[A-Za-z0-9]{32}$/', $x ) ? $x : '';
 		}
-		if ( '' === $tok ) {
+		return self::key_row( $tok );
+	}
+
+	/** The key sent with this request, for ATC_Traveler. */
+	public static function request_key(): ?array {
+		return self::find_key();
+	}
+
+	/** A key's row, checked against its hash and not revoked. */
+	public static function key_row( string $tok ): ?array {
+		if ( ! preg_match( '/^atk_[a-z0-9]{8}_[A-Za-z0-9]{32}$/', $tok ) ) {
 			return null;
 		}
 		global $wpdb;
@@ -384,7 +394,9 @@ final class ATC_API {
 				'callback'            => static function ( WP_REST_Request $r ) {
 					$b = self::body( $r );
 					$k = self::find_key();
-					if ( $k ) {
+					if ( $k && 'traveler' === $k['kind'] ) {
+						$who = array( 'role' => 'traveler', 'email' => (string) $k['email'], 'key_id' => (int) $k['id'] );
+					} elseif ( $k ) {
 						if ( 'app' !== $k['kind'] || ! $k['party_id'] ) {
 							return new WP_Error( 'atc_api_scope', 'Only app keys get push notifications.', array( 'status' => 403 ) );
 						}
@@ -570,6 +582,7 @@ final class ATC_API {
 				},
 			)
 		);
+		ATC_Traveler::routes( self::NS );
 		// Sign out: the app key stops working.
 		self::route(
 			'/auth/logout',
@@ -638,7 +651,7 @@ final class ATC_API {
 					'callback'            => static function ( WP_REST_Request $r ) {
 						$b    = self::body( $r );
 						$kind = (string) ( $b['kind'] ?? 'channel' );
-						if ( 'app' === $kind ) {
+						if ( in_array( $kind, array( 'app', 'traveler' ), true ) ) {
 							return new WP_Error( 'atc_api_kind', 'App keys are made by signing in to the app.', array( 'status' => 400 ) );
 						}
 						return self::create( (int) ( $b['party_id'] ?? 0 ), $kind, (string) ( $b['name'] ?? '' ) );

@@ -7,7 +7,7 @@ export const BASE =
   'https://airporttransportation.com/wp-json/atc/api/v1';
 
 const KEY = 'atc_api_key';
-const LINK = 'atc_traveler_token';
+const LINK = 'atc_traveler_token'; // version 1.0 kept the email link here; 1.1 trades it for a key
 const ROLE = 'atc_role';
 
 export async function getKey() {
@@ -16,7 +16,7 @@ export async function getKey() {
 export async function setKey(k) {
   try { k ? await SecureStore.setItemAsync(KEY, k) : await SecureStore.deleteItemAsync(KEY); } catch (e) {}
 }
-// company | driver: who the saved key belongs to (also checked with GET /me at start).
+// company | driver | traveler: who the saved key belongs to (also checked with GET /me at start).
 export async function getRole() {
   try { return await SecureStore.getItemAsync(ROLE); } catch (e) { return null; }
 }

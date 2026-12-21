@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, TextInput, Pressable, ScrollView, FlatList, ActivityIndicator, Alert, Linking,
-  RefreshControl, StyleSheet, useColorScheme, Modal, Platform,
+  RefreshControl, StyleSheet, useColorScheme, Modal, Platform, Switch,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -40,8 +40,8 @@ function Start({ go }) {
       <Text style={[s.lead, { color: c.muted }]}>Private airport transfers, booked before you land.</Text>
       <View style={[s.card, { backgroundColor: c.card, borderColor: c.line }]}>
         <Text style={[s.h2, { color: c.ink }]}>I'm traveling</Text>
-        <Text style={[s.p, { color: c.muted }]}>See your bookings, your meeting point and your driver.</Text>
-        <Button title="My bookings" onPress={() => go('traveler')} />
+        <Text style={[s.p, { color: c.muted }]}>See your bookings and your driver, and save your details for next time.</Text>
+        <Button title="Sign in or create account" onPress={() => go('travelerlogin')} />
       </View>
       <View style={[s.card, { backgroundColor: c.card, borderColor: c.line }]}>
         <Text style={[s.h2, { color: c.ink }]}>I'm a transport company</Text>
@@ -62,85 +62,253 @@ function Start({ go }) {
   );
 }
 
-/* ---------- Traveler ---------- */
+/* ---------- Traveler: sign in or create an account (email code, no password) ---------- */
 
-function Traveler({ back, initialToken, focus }) {
+function TravelerSignIn({ back, done, linkToken }) {
   const c = useTheme();
   const [email, setEmail] = useState('');
-  const [link, setLink] = useState('');
-  const [token, setToken] = useState(initialToken || null);
+  const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [data, setData] = useState(null);
   const [err, setErr] = useState('');
 
-  const load = useCallback(async (t) => {
+  const enter = useCallback(async (body) => {
     setBusy(true); setErr('');
     try {
-      const d = await call('GET', '/traveler/bookings?t=' + encodeURIComponent(t), undefined, { anonymous: true });
-      setData(d); setToken(t); await setTravelerToken(t);
-      registerForPush({ t });
+      const r = await call('POST', '/auth/traveler', { ...body, device: Platform.OS }, { anonymous: true });
+      await setKey(r.key); await setRole('traveler'); await setTravelerToken(null);
+      registerForPush();
+      done();
+      return;
     } catch (e) {
-      setErr(e.message); setData(null); await setTravelerToken(null); setToken(null);
+      if (body.t && e.status === 401) await setTravelerToken(null);
+      setErr(e.message);
     }
     setBusy(false);
-  }, []);
+  }, [done]);
 
-  useEffect(() => {
-    (async () => {
-      const t = initialToken || (await getTravelerToken());
-      if (t) load(t);
-    })();
-  }, [initialToken, load]);
+  // Opened from the My bookings email, or updated from version 1.0 while signed in: the link signs them in.
+  useEffect(() => { if (linkToken) enter({ t: linkToken }); }, [linkToken, enter]);
 
-  if (data) {
-    return (
-      <FlatList
-        contentContainerStyle={s.pad}
-        data={focus ? [...data.bookings].sort((a, b) => (b.number === focus) - (a.number === focus)) : data.bookings}
-        keyExtractor={(b) => b.number}
-        refreshControl={<RefreshControl refreshing={busy} onRefresh={() => load(token)} />}
-        ListHeaderComponent={
-          <View>
-            <Pressable onPress={back}><Text style={[s.link, { color: c.muted }]}>‹ Start</Text></Pressable>
-            <Text style={[s.h1, { color: c.ink }]}>My bookings</Text>
-            <Text style={[s.p, { color: c.muted }]}>{data.email}</Text>
-          </View>
-        }
-        ListEmptyComponent={<Text style={[s.p, { color: c.muted }]}>No bookings with this email yet.</Text>}
-        renderItem={({ item: b }) => (
-          <Pressable onPress={() => Linking.openURL(b.url)} style={[s.card, { backgroundColor: c.card, borderColor: b.number === focus ? c.accent : c.line }]}>
-            <Text style={[s.h2, { color: c.ink }]}>{b.route}</Text>
-            <Text style={[s.p, { color: c.muted }]}>{b.when} · {b.vehicle}</Text>
-            <View style={s.row}>
-              <Text style={[s.tag, { color: b.status === 'cancelled' ? c.bad : c.good }]}>{b.status === 'confirmed' ? 'Confirmed' : b.status === 'completed' ? 'Completed' : 'Cancelled'}</Text>
-              <Text style={[s.p, { color: c.ink }]}>{b.number} · {b.total}</Text>
-            </View>
-            <Text style={[s.link, { color: c.accent }]}>Open booking ›</Text>
-          </Pressable>
-        )}
-        ListFooterComponent={<View style={{ marginTop: 16 }}><Button title="Sign out" kind="plain" onPress={async () => { await unregisterPush(); await setTravelerToken(null); setData(null); setToken(null); back(); }} /></View>}
-      />
-    );
+  async function send() {
+    setBusy(true); setErr('');
+    try { await call('POST', '/auth/traveler-code', { email: email.trim() }, { anonymous: true }); setSent(true); setCode(''); } catch (e) { setErr(e.message); }
+    setBusy(false);
   }
 
   return (
     <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <Pressable onPress={back}><Text style={[s.link, { color: c.muted }]}>‹ Back</Text></Pressable>
-      <Text style={[s.h1, { color: c.ink }]}>My bookings</Text>
-      <Text style={[s.p, { color: c.muted }]}>Type the email you booked with. We send you a link to every booking made with it. No password.</Text>
-      <Field value={email} onChangeText={setEmail} placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-      <Button title={busy ? 'Sending…' : 'Email me the link'} disabled={busy || !email} onPress={async () => {
-        setBusy(true); setErr('');
-        try { await call('POST', '/auth/traveler-link', { email }, { anonymous: true }); setSent(true); } catch (e) { setErr(e.message); }
-        setBusy(false);
-      }} />
-      {sent ? <Text style={[s.p, { color: c.good }]}>If we have bookings with that email, the link is on its way. Open it on this phone, or paste it below.</Text> : null}
-      <Text style={[s.label, { color: c.muted }]}>Link from the email</Text>
-      <Field value={link} onChangeText={setLink} placeholder="https://airporttransportation.com/my-bookings/?t=…" autoCapitalize="none" />
-      <Button title="Open my bookings" kind="plain" disabled={!tokenFromLink(link)} onPress={() => load(tokenFromLink(link))} />
+      <Text style={[s.h1, { color: c.ink }]}>Sign in or create your account</Text>
+      <Text style={[s.p, { color: c.muted }]}>Type your email and we send you a 6-digit code. No password. Use the email you book with, so you see your bookings here.</Text>
+      <Field value={email} onChangeText={(v) => { setEmail(v); setSent(false); }} placeholder="you@email.com" accessibilityLabel="Email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" />
+      {!sent ? <Button title={busy ? 'One moment…' : 'Send me a code'} disabled={busy || !email.trim()} onPress={send} /> : (
+        <View>
+          <Text style={[s.p, { color: c.good }]}>We sent a code to {email.trim()}. It works for 15 minutes. Check your spam folder too.</Text>
+          <Field value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit code" accessibilityLabel="6-digit code" keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" />
+          <Button title={busy ? 'Signing in…' : 'Continue'} disabled={busy || code.length !== 6} onPress={() => enter({ email: email.trim(), code })} />
+          <Pressable onPress={send} disabled={busy}><Text style={[s.link, { color: c.muted }]}>Send a new code</Text></Pressable>
+        </View>
+      )}
       {busy ? <ActivityIndicator style={{ marginTop: 16 }} /> : null}
       {err ? <Text style={[s.p, { color: c.bad }]}>{err}</Text> : null}
+      <Text style={[s.small, { color: c.muted, marginTop: 16 }]}>
+        By continuing you create an account if you don't have one. See our <Text style={{ textDecorationLine: 'underline' }} onPress={() => Linking.openURL('https://airporttransportation.com/privacy-policy/')}>privacy policy</Text>.
+      </Text>
+    </ScrollView>
+  );
+}
+
+/* ---------- Traveler home: bookings, my details, people ---------- */
+
+const TABS = [['bookings', 'Bookings'], ['details', 'My details'], ['people', 'Travelers']];
+
+function Traveler({ signOut, focus }) {
+  const c = useTheme();
+  const [tab, setTab] = useState('bookings');
+  const [me, setMe] = useState(null);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    try {
+      const [m, b] = await Promise.all([call('GET', '/traveler/me'), call('GET', '/traveler/my-bookings')]);
+      setMe(m); setData(b);
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { await unregisterPush(); await setKey(null); await setRole(null); signOut(); return; }
+      Alert.alert('Could not load your account', e.message);
+    }
+    setBusy(false);
+  }, [signOut]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (focus) { setTab('bookings'); load(); } }, [focus, load]);
+
+  // The website opens signed in, so the booking form is already filled in.
+  async function book() {
+    let url = 'https://airporttransportation.com/';
+    try { url = (await call('POST', '/traveler/web-link')).url; } catch (e) {}
+    Linking.openURL(url);
+  }
+  async function leave() {
+    await unregisterPush();
+    try { await call('POST', '/traveler/sign-out'); } catch (e) {}
+    await setKey(null); await setRole(null); signOut();
+  }
+  async function remove() {
+    try { await call('DELETE', '/traveler/me'); } catch (e) { Alert.alert('Not deleted', e.message); return; }
+    await unregisterPush(); await setKey(null); await setRole(null); signOut();
+    Alert.alert('Account deleted', 'Your saved details are gone. Your bookings stay valid.');
+  }
+
+  const name = me ? me.profile.first_name : '';
+  const list = data ? (focus ? [...data.bookings].sort((a, b) => (b.number === focus) - (a.number === focus)) : data.bookings) : [];
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={[s.top, { borderColor: c.line }]}>
+        <Text style={[s.h2, { color: c.ink, flex: 1, marginBottom: 0 }]} numberOfLines={1}>{name ? 'Hi, ' + name : 'My account'}</Text>
+        <Pressable onPress={leave}><Text style={[s.link, { color: c.muted, marginTop: 0 }]}>Sign out</Text></Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}>
+        {TABS.map(([k, label]) => (
+          <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => setTab(k)} style={[s.chip, { borderColor: tab === k ? c.accent : c.line, backgroundColor: tab === k ? c.accent : c.card }]}>
+            <Text style={{ color: tab === k ? '#15171C' : c.ink, fontWeight: '700' }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {!me || !data ? (busy ? <ActivityIndicator style={{ marginTop: 40 }} /> : <View style={s.pad}><Button title="Try again" kind="plain" onPress={load} /></View>) : null}
+      {me && data && tab === 'bookings' ? (
+        <FlatList
+          contentContainerStyle={s.pad}
+          data={list}
+          keyExtractor={(b) => b.number}
+          refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
+          ListHeaderComponent={<View style={{ marginBottom: 16 }}><Button title="Book a transfer" onPress={book} /><Text style={[s.small, { color: c.muted }]}>Opens our website with your details filled in.</Text></View>}
+          ListEmptyComponent={<Text style={[s.p, { color: c.muted }]}>No bookings with {data.email} yet.</Text>}
+          renderItem={({ item: b }) => (
+            <Pressable onPress={() => Linking.openURL(b.url)} style={[s.card, { backgroundColor: c.card, borderColor: b.number === focus ? c.accent : c.line }]}>
+              <Text style={[s.h2, { color: c.ink }]}>{b.route}</Text>
+              <Text style={[s.p, { color: c.muted }]}>{b.when} · {b.vehicle}</Text>
+              <View style={s.row}>
+                <Text style={[s.tag, { color: b.status === 'cancelled' ? c.bad : c.good }]}>{b.status === 'confirmed' ? 'Confirmed' : b.status === 'completed' ? 'Completed' : 'Cancelled'}</Text>
+                <Text style={[s.p, { color: c.ink }]}>{b.number} · {b.total}</Text>
+              </View>
+              <Text style={[s.link, { color: c.accent }]}>Open booking ›</Text>
+            </Pressable>
+          )}
+        />
+      ) : null}
+      {me && data && tab === 'details' ? <Details profile={me.profile} saved={setMe} remove={remove} /> : null}
+      {me && data && tab === 'people' ? <People people={me.people} saved={setMe} /> : null}
+    </View>
+  );
+}
+
+function Labeled({ label, ...props }) {
+  const c = useTheme();
+  return <View><Text style={[s.label, { color: c.muted, marginBottom: 0 }]}>{label}</Text><Field accessibilityLabel={label} {...props} style={[{ marginTop: 6 }, props.style]} /></View>;
+}
+
+function Toggle({ label, value, onChange }) {
+  const c = useTheme();
+  return (
+    <View style={[s.row, { marginTop: 16 }]}>
+      <Text style={[s.p, { color: c.ink, flex: 1 }]}>{label}</Text>
+      <Switch accessibilityLabel={label} value={value} onValueChange={onChange} trackColor={{ true: c.accent }} />
+    </View>
+  );
+}
+
+function Details({ profile, saved, remove }) {
+  const c = useTheme();
+  const [f, setF] = useState(profile);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const put = (k) => (v) => { setMsg(null); setF((x) => ({ ...x, [k]: v })); };
+  async function save() {
+    setBusy(true); setMsg(null);
+    const { email, ...body } = f;
+    try { const r = await call('POST', '/traveler/me', body); saved(r); setF(r.profile); setMsg({ ok: true, text: 'Saved. We fill this in on your next booking.' }); }
+    catch (e) { setMsg({ ok: false, text: e.message }); }
+    setBusy(false);
+  }
+  return (
+    <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <Text style={[s.p, { color: c.muted }]}>Signed in as {f.email}</Text>
+      <Labeled label="First name" value={f.first_name} onChangeText={put('first_name')} autoComplete="given-name" textContentType="givenName" />
+      <Labeled label="Last name" value={f.last_name} onChangeText={put('last_name')} autoComplete="family-name" textContentType="familyName" />
+      <Labeled label="Mobile number, with country code" value={f.phone} onChangeText={put('phone')} placeholder="+1 305 555 0100" keyboardType="phone-pad" autoComplete="tel" />
+      <Toggle label="This number has WhatsApp" value={f.whatsapp} onChange={put('whatsapp')} />
+      <Labeled label="Country you live in (2 letters)" value={f.country} onChangeText={put('country')} placeholder="US" autoCapitalize="characters" maxLength={2} />
+      <Labeled label="Home airport (3 letters)" value={f.home_airport} onChangeText={put('home_airport')} placeholder="MIA" autoCapitalize="characters" maxLength={3} />
+      <Labeled label="Note for every driver (optional)" value={f.driver_note} onChangeText={put('driver_note')} placeholder="e.g. we travel with a stroller" multiline maxLength={300} style={{ minHeight: 80, textAlignVertical: 'top' }} />
+      {msg ? <Text style={[s.p, { color: msg.ok ? c.good : c.bad }]}>{msg.text}</Text> : null}
+      <Button title={busy ? 'Saving…' : 'Save my details'} disabled={busy} onPress={save} />
+      <Pressable style={{ marginTop: 28 }} onPress={() => Alert.alert('Delete your account?', 'This deletes your saved details and travelers, and signs you out everywhere. Your bookings stay valid and on record.', [{ text: 'Keep it', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: remove }])}>
+        <Text style={[s.link, { color: c.bad }]}>Delete my account</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+const NEW_PERSON = { first_name: '', last_name: '', phone: '', relation: '', is_child: false, seat: '' };
+const RELATIONS = [['partner', 'Partner'], ['child', 'Son or daughter'], ['family', 'Family'], ['friend', 'Friend'], ['colleague', 'Colleague']];
+const SEATS = [['', 'No seat'], ['infant', 'Infant seat'], ['child', 'Child seat'], ['booster', 'Booster']];
+
+function Choice({ options, value, onChange }) {
+  const c = useTheme();
+  return (
+    <View style={s.wrap}>
+      {options.map(([k, label]) => (
+        <Pressable key={k} accessibilityRole="button" accessibilityState={{ selected: value === k }} onPress={() => onChange(k)} style={[s.chip, { borderColor: value === k ? c.accent : c.line, backgroundColor: value === k ? c.accent : c.card }]}>
+          <Text style={{ color: value === k ? '#15171C' : c.ink, fontWeight: '700' }}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function People({ people, saved }) {
+  const c = useTheme();
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const put = (k) => (v) => setOpen((x) => ({ ...x, [k]: v }));
+  async function send(method, path, body) {
+    setBusy(true); setErr('');
+    try { saved(await call(method, path, body)); setOpen(null); } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  return (
+    <ScrollView contentContainerStyle={s.pad}>
+      <Text style={[s.p, { color: c.muted }]}>Save the people who often travel with you. On your next booking, pick who is coming instead of typing their names.</Text>
+      {people.map((p) => (
+        <Pressable key={p.id} onPress={() => { setErr(''); setOpen(p); }} style={[s.card, { backgroundColor: c.card, borderColor: c.line, marginTop: 8, marginBottom: 0 }]}>
+          <Text style={[s.h2, { color: c.ink }]}>{p.first_name} {p.last_name}</Text>
+          <Text style={[s.small, { color: c.muted }]}>{[(RELATIONS.find((r) => r[0] === p.relation) || [])[1], p.is_child ? 'Child' : '', p.seat ? SEATS.find((x) => x[0] === p.seat)[1] : '', p.phone].filter(Boolean).join(' · ') || 'Tap to edit'}</Text>
+        </Pressable>
+      ))}
+      <Button title="Add a traveler" kind={people.length ? 'plain' : 'accent'} onPress={() => { setErr(''); setOpen(NEW_PERSON); }} />
+      <Modal visible={!!open} animationType="slide" onRequestClose={() => setOpen(null)} presentationStyle="pageSheet">
+        {open ? (
+          <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
+            <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+              <Pressable onPress={() => setOpen(null)}><Text style={[s.link, { color: c.muted }]}>Close</Text></Pressable>
+              <Text style={[s.h1, { color: c.ink }]}>{open.id ? 'Edit traveler' : 'Add a traveler'}</Text>
+              <Labeled label="First name" value={open.first_name} onChangeText={put('first_name')} autoComplete="off" />
+              <Labeled label="Last name" value={open.last_name} onChangeText={put('last_name')} autoComplete="off" />
+              <Labeled label="Mobile number (optional)" value={open.phone} onChangeText={put('phone')} placeholder="+1 305 555 0100" keyboardType="phone-pad" autoComplete="off" />
+              <Text style={[s.label, { color: c.muted }]}>They are my</Text>
+              <Choice options={RELATIONS} value={open.relation} onChange={(k) => put('relation')(k === open.relation ? '' : k)} />
+              <Toggle label="This is a child" value={open.is_child} onChange={(v) => setOpen((x) => ({ ...x, is_child: v, seat: v ? x.seat : '' }))} />
+              {open.is_child ? <View><Text style={[s.label, { color: c.muted }]}>Car seat they use</Text><Choice options={SEATS} value={open.seat} onChange={put('seat')} /></View> : null}
+              {err ? <Text style={[s.p, { color: c.bad }]}>{err}</Text> : null}
+              <Button title={busy ? 'Saving…' : 'Save'} disabled={busy || !open.first_name.trim() || !open.last_name.trim()} onPress={() => { const { id, ...body } = open; send('POST', '/traveler/people' + (id ? '/' + id : ''), body); }} />
+              {open.id ? <Button title="Remove from my list" kind="plain" disabled={busy} onPress={() => send('DELETE', '/traveler/people/' + open.id)} /> : null}
+            </ScrollView>
+          </SafeAreaView>
+        ) : null}
+      </Modal>
     </ScrollView>
   );
 }
@@ -522,37 +690,47 @@ export default function App() {
   const [target, setTarget] = useState(null); // what a tapped notification is about
   const clearTarget = useCallback(() => setTarget(null), []);
 
-  // Signed in with a key: GET /me says whether it is a company or a driver.
+  const toStart = useCallback(() => setScreen('start'), []);
+  const travelerIn = useCallback(() => { setLinkToken(null); setScreen('traveler'); }, []);
+
+  // Signed in with a key: GET /me says whether it is a traveler, a company or a driver.
   const routeKey = useCallback(async () => {
     try {
       const me = await call('GET', '/me');
-      const role = me.role === 'driver' ? 'driver' : 'company';
+      const role = ['driver', 'traveler'].includes(me.role) ? me.role : 'company';
       await setRole(role);
       setScreen(role);
     } catch (e) {
       if (e.status === 401 || e.status === 403) { await setKey(null); await setRole(null); setScreen('start'); return; }
-      setScreen((await getRole()) === 'driver' ? 'driver' : 'company'); // offline: last known role
+      setScreen((await getRole()) || 'company'); // offline: last known role
     }
   }, []);
 
   useEffect(() => {
+    // A My bookings link signs the traveler in, unless a company or driver is using this phone.
+    async function openLink(t) {
+      const role = (await getKey()) ? await getRole() : null;
+      if (role === 'company' || role === 'driver') { Linking.openURL('https://airporttransportation.com/manage-booking/'); routeKey(); return; }
+      if (role === 'traveler') { routeKey(); return; } // already signed in
+      setLinkToken(t); setScreen('travelerlogin');
+    }
     function fromUrl(url) {
       const code = /driver/.test(String(url || '')) ? driverCodeFromLink(url) : '';
       if (code) { setDriverCode(code); setScreen('driverlink'); return true; }
       const t = tokenFromLink(url);
-      if (t) { setLinkToken(t); setScreen('traveler'); return true; }
+      if (t) { openLink(t); return true; }
       return false;
     }
     (async () => {
       if (fromUrl(await ExpoLinking.getInitialURL())) return;
       if (await getKey()) { routeKey(); return; }
-      if (await getTravelerToken()) { setScreen('traveler'); return; }
+      const old = await getTravelerToken(); // signed in with version 1.0
+      if (old) { setLinkToken(old); setScreen('travelerlogin'); return; }
       setScreen('start');
     })();
     const sub = ExpoLinking.addEventListener('url', ({ url }) => fromUrl(url));
     const stop = listenForTaps((d) => {
       setTarget(d);
-      if (d.kind === 'booking') setScreen('traveler');
     });
     return () => { sub.remove(); stop(); };
   }, [routeKey]);
@@ -563,7 +741,8 @@ export default function App() {
         <StatusBar style="auto" />
         {screen === 'loading' ? <ActivityIndicator style={{ marginTop: 80 }} /> : null}
         {screen === 'start' ? <Start go={setScreen} /> : null}
-        {screen === 'traveler' ? <Traveler back={() => { setLinkToken(null); setScreen('start'); }} initialToken={linkToken} focus={target && target.kind === 'booking' ? target.number : null} /> : null}
+        {screen === 'travelerlogin' ? <TravelerSignIn back={() => { setLinkToken(null); setTravelerToken(null); setScreen('start'); }} done={travelerIn} linkToken={linkToken} /> : null}
+        {screen === 'traveler' ? <Traveler signOut={toStart} focus={target && target.kind === 'booking' ? target.number : null} /> : null}
         {screen === 'login' ? <Login back={() => setScreen('start')} done={() => setScreen('company')} /> : null}
         {screen === 'driverlink' ? <DriverLink back={() => { setDriverCode(null); setScreen('start'); }} done={() => { setDriverCode(null); setScreen('driver'); }} initialCode={driverCode} /> : null}
         {screen === 'company' ? <Company signOut={() => setScreen('start')} target={target} clearTarget={clearTarget} /> : null}

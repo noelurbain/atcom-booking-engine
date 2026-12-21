@@ -14,7 +14,7 @@ final class ATC_Schema {
 		return array(
 			'sites', 'parties', 'party_users', 'airports', 'zones', 'places', 'vehicle_types',
 			'vehicles', 'drivers', 'services', 'service_zones', 'prices', 'extras', 'bookings',
-			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges', 'api_keys', 'app_tokens',
+			'booking_legs', 'booking_extras', 'ledger', 'payouts', 'coupons', 'tickets', 'events', 'documents', 'aliases', 'legacy', 'reviews', 'demand', 'meeting', 'clicks', 'ticket_messages', 'searches', 'extra_types', 'quotes', 'blocks', 'push_subs', 'expenses', 'estimates', 'i18n', 'surcharges', 'api_keys', 'app_tokens', 'travelers', 'traveler_people',
 		);
 	}
 
@@ -563,6 +563,40 @@ final class ATC_Schema {
   PRIMARY KEY  (id),
   UNIQUE KEY prefix (prefix),
   KEY party_id (party_id)
+) $c;";
+
+		// Traveler accounts: one row per verified email, and the people who often travel with them.
+		$sql[] = "CREATE TABLE {$p}travelers (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  email varchar(190) NOT NULL,
+  first_name varchar(100) NOT NULL DEFAULT '',
+  last_name varchar(100) NOT NULL DEFAULT '',
+  phone varchar(40) NOT NULL DEFAULT '',
+  phone_country char(2) NOT NULL DEFAULT '',
+  whatsapp tinyint(1) NOT NULL DEFAULT 0,
+  country char(2) NOT NULL DEFAULT '',
+  home_airport char(3) NOT NULL DEFAULT '',
+  driver_note varchar(300) NOT NULL DEFAULT '',
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY email (email)
+) $c;";
+
+		$sql[] = "CREATE TABLE {$p}traveler_people (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  traveler_id bigint(20) unsigned NOT NULL,
+  first_name varchar(100) NOT NULL DEFAULT '',
+  last_name varchar(100) NOT NULL DEFAULT '',
+  relation varchar(20) NOT NULL DEFAULT '',
+  is_child tinyint(1) NOT NULL DEFAULT 0,
+  seat varchar(10) NOT NULL DEFAULT '',
+  phone varchar(40) NOT NULL DEFAULT '',
+  phone_country char(2) NOT NULL DEFAULT '',
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY traveler_id (traveler_id)
 ) $c;";
 
 		$sql[] = "CREATE TABLE {$p}surcharges (

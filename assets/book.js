@@ -517,6 +517,28 @@
       if (dom) dom.addEventListener('change', function () { touched = false; suggestPickup(); });
     }
 
+    // Signed in: pick a saved person as lead traveler, and add who else is coming to the driver's notes.
+    var lead = det.querySelector('[data-ab-lead]');
+    if (lead) lead.addEventListener('change', function () {
+      var p = JSON.parse(lead.value);
+      f('first_name').value = p.first; f('last_name').value = p.last;
+      if (p.num) { f('phone').value = p.num; f('phone_code').value = p.code; f('phone_code').dispatchEvent(new Event('change', { bubbles: true })); }
+      along.forEach(function (x) { // the lead traveler is not "someone else"
+        var same = x.getAttribute('data-ab-with') === p.first + ' ' + p.last;
+        x.closest('label').style.display = same ? 'none' : '';
+        if (same && x.checked) { x.checked = false; x.dispatchEvent(new Event('change')); }
+      });
+      f('first_name').dispatchEvent(new Event('change'));
+    });
+    var along = det.querySelectorAll('[data-ab-with]');
+    along.forEach(function (x) {
+      x.addEventListener('change', function () {
+        var names = Array.prototype.filter.call(along, function (y) { return y.checked; }).map(function (y) { return y.getAttribute('data-ab-with'); });
+        var rest = f('notes').value.split('\n').filter(function (l) { return l.indexOf('Also traveling: ') !== 0; }).join('\n').trim();
+        f('notes').value = (rest + (names.length ? (rest ? '\n' : '') + 'Also traveling: ' + names.join(', ') : '')).slice(0, 1000);
+      });
+    });
+
     function contact() {
       return { first_name: f('first_name').value.trim(), last_name: f('last_name').value.trim(), email: f('email').value.trim(), phone_code: f('phone_code').value, phone: f('phone').value.trim(), whatsapp: f('whatsapp').checked ? 1 : 0 };
     }

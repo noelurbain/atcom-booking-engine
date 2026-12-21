@@ -79,6 +79,70 @@ final class ATC_Account {
 		return array( 'ok' => true );
 	}
 
+	private static function sign_in_form(): string {
+		return '<form class="ab-form ab-card ab-pad" data-ac-signin novalidate style="margin-top:16px">'
+			. '<div class="ab-field"><label for="ac-email">Email</label><input id="ac-email" name="email" type="email" required autocomplete="email"></div>'
+			. '<div class="ab-field" hidden data-ac-code><label for="ac-code">6-digit code from the email</label><input id="ac-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>'
+			. '<div class="ab-alert" role="alert" hidden data-ac-error></div>'
+			. '<div class="ab-actions"><button type="submit" class="ab-btn is-accent">Send me a code</button></div></form>';
+	}
+
+	/** Checkout, signed in: who is the lead traveler, and who else comes along (their names go in the driver's notes). */
+	public static function picker( array $me ): string {
+		$people = ATC_Traveler::people( (int) $me['id'] );
+		if ( ! $people ) {
+			return '';
+		}
+		$row = static function ( array $p ): string {
+			[ $code, $num ] = ATC_Traveler::phone_parts( $p );
+			return (string) wp_json_encode( array( 'first' => $p['first_name'], 'last' => $p['last_name'], 'code' => $code, 'num' => $num ) );
+		};
+		$out  = '<div class="ab-field"><label for="ab-lead">Who is the lead traveler?</label><select id="ab-lead" data-ab-lead>';
+		$out .= '<option value="' . esc_attr( $row( $me ) ) . '" translate="no">' . esc_html( trim( $me['first_name'] . ' ' . $me['last_name'] ) ?: $me['email'] ) . '</option>';
+		foreach ( $people as $p ) {
+			if ( ! (int) $p['is_child'] ) {
+				$out .= '<option value="' . esc_attr( $row( $p ) ) . '" translate="no">' . esc_html( $p['first_name'] . ' ' . $p['last_name'] ) . '</option>';
+			}
+		}
+		$out .= '</select></div><fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="ab-muted">Who else is coming? We add their names to your driver’s notes.</legend>';
+		foreach ( $people as $p ) {
+			$out .= '<label class="ab-check"><input type="checkbox" data-ab-with="' . esc_attr( $p['first_name'] . ' ' . $p['last_name'] ) . '"> <span translate="no">' . esc_html( $p['first_name'] . ' ' . $p['last_name'] ) . '</span></label>';
+		}
+		return $out . '</fieldset>';
+	}
+
+	/** My details and the people who travel with them, on the My bookings page. */
+	private static function details( array $me ): string {
+		$f = static fn( string $id, string $label, string $name, string $val, string $attr = '' ) => '<div class="ab-field"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label><input id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $val ) . '" ' . $attr . '></div>';
+		$countries = '<option value="">Choose</option>';
+		foreach ( require ATC_DIR . 'includes/phone-codes.php' as $iso => $c ) {
+			$countries .= '<option value="' . esc_attr( $iso ) . '"' . selected( $iso, $me['country'], false ) . '>' . esc_html( $c[0] ) . '</option>';
+		}
+		$out = '<form class="ab-form ab-card ab-pad" data-ac-profile novalidate style="margin-top:24px"><h2 class="ab-h3" style="margin-top:0">My details</h2><p class="ab-muted">Filled in for you on your next booking.</p><div class="ab-grid is-two">'
+			. $f( 'ac-first', 'First name', 'first_name', $me['first_name'], 'required autocomplete="given-name"' )
+			. $f( 'ac-last', 'Last name', 'last_name', $me['last_name'], 'required autocomplete="family-name"' )
+			. $f( 'ac-phone', 'Mobile number, with country code', 'phone', $me['phone'], 'type="tel" autocomplete="tel" placeholder="+1 305 555 0100"' )
+			. '<div class="ab-field"><label for="ac-country">Country you live in</label><select id="ac-country" name="country">' . $countries . '</select></div>'
+			. $f( 'ac-air', 'Home airport (3-letter code)', 'home_airport', $me['home_airport'], 'maxlength="3" style="text-transform:uppercase" placeholder="MIA"' )
+			. '</div><label class="ab-check"><input type="checkbox" name="whatsapp" value="1"' . checked( (int) $me['whatsapp'], 1, false ) . '> This number has WhatsApp</label>'
+			. '<div class="ab-field"><label for="ac-note">Note for every driver (optional)</label><textarea id="ac-note" name="driver_note" rows="2" maxlength="300" placeholder="e.g. we travel with a stroller">' . esc_textarea( $me['driver_note'] ) . '</textarea></div>'
+			. '<div class="ab-alert" role="alert" hidden data-ac-error></div><div class="ab-alert is-ok" role="status" hidden data-ac-ok>Saved.</div><div class="ab-actions"><button type="submit" class="ab-btn is-accent">Save my details</button></div></form>';
+
+		$out .= '<section class="ab-card ab-pad" style="margin-top:16px"><h2 class="ab-h3" style="margin-top:0">People who travel with me</h2>';
+		foreach ( ATC_Traveler::people( (int) $me['id'] ) as $p ) {
+			$out .= '<div class="ab-place"><span><span translate="no">' . esc_html( $p['first_name'] . ' ' . $p['last_name'] ) . '</span>' . ( (int) $p['is_child'] ? ' <small class="ab-muted">Child</small>' : '' ) . '</span><button type="button" class="ab-link" data-ac-remove="' . (int) $p['id'] . '" aria-label="' . esc_attr( 'Remove ' . $p['first_name'] . ' ' . $p['last_name'] ) . '">Remove</button></div>';
+		}
+		$out .= '<form class="ab-form" data-ac-person novalidate><div class="ab-grid is-two">'
+			. $f( 'ac-pf', 'First name', 'first_name', '', 'required autocomplete="off"' )
+			. $f( 'ac-pl', 'Last name', 'last_name', '', 'required autocomplete="off"' )
+			. $f( 'ac-pp', 'Mobile number (optional)', 'phone', '', 'type="tel" autocomplete="off" placeholder="+1 305 555 0100"' )
+			. '</div><label class="ab-check"><input type="checkbox" name="is_child" value="1"> This is a child</label>'
+			. '<div class="ab-alert" role="alert" hidden data-ac-error></div><div class="ab-actions"><button type="submit" class="ab-btn is-line">Add this person</button></div></form></section>';
+
+		return $out . '<div class="ab-actions" style="margin-top:16px"><button type="button" class="ab-btn is-line" data-ac-signout>Sign out</button><button type="button" class="ab-link" data-ac-delete>Delete my account</button></div>'
+			. '<div class="ab-card ab-pad" hidden data-ac-confirm style="margin-top:12px"><p>This deletes your saved details and the people in your list, and signs you out everywhere. Your bookings stay valid and on record.</p><div class="ab-alert" role="alert" hidden data-ac-error></div><div class="ab-actions"><button type="button" class="ab-btn is-accent" data-ac-delete-yes>Yes, delete my account</button><button type="button" class="ab-btn is-line" data-ac-delete-no>Keep it</button></div></div>';
+	}
+
 	private static function is_here(): bool {
 		$path = trim( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ), '/' ); // phpcs:ignore
 		return self::PATH === $path;
@@ -96,16 +160,33 @@ final class ATC_Account {
 		header( 'Referrer-Policy: no-referrer', true );
 		add_filter( 'pre_get_document_title', static fn() => 'My bookings · Airport Transportation' );
 		add_filter( 'body_class', static fn( $c ) => array_merge( $c, array( 'ab-page' ) ) );
-		$email = self::email_of( (string) ( $_GET['t'] ?? '' ) ); // phpcs:ignore
+		$t     = (string) ( $_GET['t'] ?? '' ); // phpcs:ignore
+		$email = self::email_of( $t );
+		$me    = ATC_Traveler::web();
+		if ( '' !== $email && $me && strtolower( $email ) !== $me['email'] ) {
+			$me = null; // a link for another email: show that one
+		}
+		$email = $me ? $me['email'] : $email;
+		wp_enqueue_script( 'atc-account', ATC_URL . 'assets/account.js', array(), ATC_VERSION, true );
+		wp_localize_script( 'atc-account', 'ATCAccount', array( 'api' => esc_url_raw( rest_url( 'atc/api/v1/' ) ), 'home' => esc_url_raw( home_url( '/' . self::PATH . '/' ) ) ) );
+		ATC_Book::assets();
 		get_header();
 		echo '<section class="ab-wrap ab-main"><div class="ab-col" style="max-width:760px">';
 		echo '<h1 class="ab-h1">My bookings</h1>';
 		if ( '' === $email ) {
-			echo '<div class="ab-nothing"><h2 class="ab-h3">This link has expired</h2><p>Ask for a new one on Manage booking: type your email and we send it again.</p><div class="ab-actions"><a class="ab-btn is-accent" href="' . esc_url( home_url( '/manage-booking/' ) ) . '">Manage booking</a></div></div>';
+			echo '<div class="ab-nothing"><h2 class="ab-h3">' . ( '' !== $t ? 'This link has expired' : 'Sign in or create your account' ) . '</h2><p>Type your email and we send you a 6-digit code. No password. Your account keeps your details for your next booking.</p></div>';
+			echo self::sign_in_form(); // phpcs:ignore -- no input in it.
 		} else {
 			echo '<p class="ab-muted">Bookings made with <span translate="no">' . esc_html( $email ) . '</span>.</p>';
 			$labels = array( 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled' );
-			foreach ( self::bookings( $email ) as $b ) {
+			$list   = self::bookings( $email );
+			if ( ! $me ) {
+				echo '<div class="ab-card ab-pad" style="margin-bottom:16px"><h2 class="ab-h3" style="margin-top:0">Book faster next time</h2><p class="ab-muted">Create your account to save your details and the people you travel with. On your next booking they are filled in for you.</p><div class="ab-alert" role="alert" hidden data-ac-error></div><div class="ab-actions"><button type="button" class="ab-btn is-accent" data-ac-keep="' . esc_attr( $t ) . '">Save my details on this device</button></div></div>';
+			}
+			if ( ! $list ) {
+				echo '<p>No bookings with this email yet.</p>';
+			}
+			foreach ( $list as $b ) {
 				$s    = $b['snap'];
 				$tz   = (string) ( $s['timezone'] ?? 'UTC' );
 				$when = ATC_Mail::local( $b['legs'][0]['pickup_at'] ?? null, $tz, 'D j M Y, H:i' );
@@ -113,6 +194,9 @@ final class ATC_Account {
 				echo '<article class="ab-offer"><div class="ab-offer-main"><h2 class="ab-h3" style="margin:0"><span translate="no">' . esc_html( ATC_Mail::subject_route( $b ) ) . '</span></h2>';
 				echo '<span>' . esc_html( $when ) . ' · <span translate="no">' . esc_html( $b['number'] ) . '</span> · ' . esc_html( $labels[ $b['status'] ] ?? ucfirst( $b['status'] ) ) . '</span></div>';
 				echo '<div class="ab-price"><strong>' . esc_html( ATC_Book::money( (int) $b['total_cents'] ) ) . '</strong><a class="ab-btn is-accent" href="' . esc_url( $url ) . '">Open</a></div></article>';
+			}
+			if ( $me ) {
+				echo self::details( $me ); // phpcs:ignore -- escaped inside.
 			}
 		}
 		echo '</div></section>';

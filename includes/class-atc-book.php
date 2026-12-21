@@ -52,7 +52,7 @@ final class ATC_Book {
 		return 'USD ' . number_format( $cents / 100, $cents % 100 ? 2 : 0 );
 	}
 
-	private static function assets(): void {
+	public static function assets(): void {
 		wp_enqueue_style( 'atc-book', ATC_URL . 'assets/book.css', array(), ATC_VERSION );
 		wp_enqueue_script( 'atc-book', ATC_URL . 'assets/book.js', array(), ATC_VERSION, true );
 		wp_localize_script(
@@ -724,6 +724,13 @@ final class ATC_Book {
 		$phone  = $b ? explode( ' ', (string) $b['phone'], 2 ) : array();
 		$pcode  = ( $b['snap']['phone_country'] ?? '' ) ? $phone[0] . '|' . $b['snap']['phone_country'] : self::visitor_phone_code();
 		$pnum   = isset( $phone[1] ) ? $phone[1] : ( $phone[0] ?? '' );
+		// Signed in to a traveler account: their details are filled in (they can change them for this booking).
+		$acct   = ATC_Traveler::web();
+		$fill   = $b ? $b : ( $acct ?? array() );
+		$wa     = $b ? ! empty( $b['snap']['whatsapp'] ) : ( $acct && '' !== $acct['phone'] ? (bool) (int) $acct['whatsapp'] : true );
+		if ( ! $b && $acct && '' !== $acct['phone'] ) {
+			[ $pcode, $pnum ] = ATC_Traveler::phone_parts( $acct );
+		}
 				$total  = $b ? (int) $b['total_cents'] : (int) $offer['retail'];
 		$cfg    = array(
 			'start'   => esc_url_raw( rest_url( 'atc/v1/checkout/start' ) ),
@@ -746,10 +753,11 @@ final class ATC_Book {
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-contact">
 						<h2 id="ab-h-contact">Your contact details</h2>
 						<p class="ab-muted">Your confirmation goes to this email, and your driver uses this number to reach you on the day of your transfer.</p>
+						<?php echo $acct ? ATC_Account::picker( $acct ) : ''; // phpcs:ignore -- escaped inside. ?>
 						<div class="ab-grid is-two">
-							<div class="ab-field"><label for="ab-first">First name</label><input id="ab-first" name="first_name" autocomplete="given-name" required value="<?php echo esc_attr( $b['first_name'] ?? '' ); ?>"></div>
-							<div class="ab-field"><label for="ab-last">Last name</label><input id="ab-last" name="last_name" autocomplete="family-name" required value="<?php echo esc_attr( $b['last_name'] ?? '' ); ?>"></div>
-							<div class="ab-field"><label for="ab-email">Email</label><input id="ab-email" name="email" type="email" autocomplete="email" required value="<?php echo esc_attr( $b['email'] ?? '' ); ?>"></div>
+							<div class="ab-field"><label for="ab-first">First name</label><input id="ab-first" name="first_name" autocomplete="given-name" required value="<?php echo esc_attr( $fill['first_name'] ?? '' ); ?>"></div>
+							<div class="ab-field"><label for="ab-last">Last name</label><input id="ab-last" name="last_name" autocomplete="family-name" required value="<?php echo esc_attr( $fill['last_name'] ?? '' ); ?>"></div>
+							<div class="ab-field"><label for="ab-email">Email</label><input id="ab-email" name="email" type="email" autocomplete="email" required value="<?php echo esc_attr( $fill['email'] ?? '' ); ?>"></div>
 							<div class="ab-field"><label for="ab-phone">Mobile number</label>
 								<div class="ab-tel">
 									<select name="phone_code" aria-label="Country code" autocomplete="tel-country-code">
@@ -759,7 +767,7 @@ final class ATC_Book {
 								</div>
 							</div>
 						</div>
-						<label class="ab-check"><input type="checkbox" name="whatsapp" value="1" <?php checked( $b ? ! empty( $b['snap']['whatsapp'] ) : true ); ?>> This number has WhatsApp</label>
+						<label class="ab-check"><input type="checkbox" name="whatsapp" value="1" <?php checked( $wa ); ?>> This number has WhatsApp</label>
 					</section>
 
 					<?php if ( 'p2p' === ( $q['mode'] ?? '' ) ) : ?>
@@ -912,7 +920,7 @@ final class ATC_Book {
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-notes">
 						<h2 id="ab-h-notes">Notes for your driver <span class="ab-muted">(optional)</span></h2>
-						<div class="ab-field"><label for="ab-notes" class="screen-reader-text">Notes for your driver</label><textarea id="ab-notes" name="notes" rows="3" maxlength="1000" placeholder="e.g. we travel with a stroller. If you added an Extra stop, write its address here."><?php echo esc_textarea( $v( 'notes' ) ); ?></textarea></div>
+						<div class="ab-field"><label for="ab-notes" class="screen-reader-text">Notes for your driver</label><textarea id="ab-notes" name="notes" rows="3" maxlength="1000" placeholder="e.g. we travel with a stroller. If you added an Extra stop, write its address here."><?php echo esc_textarea( $v( 'notes', $acct['driver_note'] ?? '' ) ); ?></textarea></div>
 					</section>
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-code">

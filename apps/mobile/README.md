@@ -1,12 +1,15 @@
 # Airport Transportation app (iOS and Android)
 
-One Expo (React Native, SDK 52) app for iPhone and Android, on the Airport Transportation API
+One Expo (React Native, SDK 54) app for iPhone and Android, on the Airport Transportation API
 (`/wp-json/atc/api/v1`, see `claude/api-and-apps-plan.md` in the AT project).
 
 After sign-in the app goes to the right home screen for who you are (`GET /me` → `role`):
 
-- **Travelers**: type the email they booked with, open the link we email them (it opens the app, or paste it),
-  see every booking and open its details page. No key: the link's token (`t`) is the sign-in.
+- **Travelers**: sign in or create an account with a 6-digit code sent by email (`POST /auth/traveler-code`, then
+  `POST /auth/traveler {email, code}` → a key of kind `traveler`). The My bookings email link also signs them in
+  (`{t}`). They see their bookings, save their details (`/traveler/me`) and the people who travel with them
+  (`/traveler/people`), and can delete the account in the app. "Book a transfer" opens the website signed in
+  (`POST /traveler/web-link`, works once for 2 minutes), where checkout is filled in.
 - **Transport companies** (provider staff): sign in with the portal email and password (`POST /auth/login`);
   see rides to confirm, the next 24 hours and upcoming rides; confirm, assign driver and vehicle, finish a ride
   with the traveler's code, report a no-show.
@@ -21,7 +24,7 @@ After sign-in the app goes to the right home screen for who you are (`GET /me` �
 
 ## Push notifications
 `src/push.js`, with `expo-notifications`. After sign-in the app asks permission, gets the Expo push token and
-sends it with `POST /push/register {token, platform}` (travelers also send `t`). Sign-out sends
+sends it with `POST /push/register {token, platform}` (version 1.0 travelers send `t`). Sign-out sends
 `POST /push/unregister {token}`. Tapping a notification opens the ride (company, driver) or the booking (traveler).
 
 The server sends through Expo's push service (`https://exp.host/--/api/v2/push/send`), at the same moments as the
