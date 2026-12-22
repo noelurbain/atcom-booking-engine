@@ -54,13 +54,19 @@ o2=urllib.request.build_opener(urllib.request.ProxyHandler({}),N)
 def hit(u):
     try: x=o2.open(u); return x.status,x.headers
     except urllib.error.HTTPError as e: return e.code,e.headers
-s,h=hit(u); ok('app → website signed in',s==302 and 'atc_acct=atk_' in (h['Set-Cookie'] or ''),(s,dict(h))); W={'Cookie':(h['Set-Cookie'] or '').split(';')[0],'X-ATC-Account':'1'}
+s,h=hit(u); ok('open page signs nobody in by itself',s==200 and not h['Set-Cookie'] and h['CDN-Cache-Control']=='no-store',(s,dict(h)))
+S=u.split('s=')[1]; r=c('POST','/auth/traveler-open',{'s':S}); ck2=r[2].get_all('Set-Cookie') or []; W={'Cookie':ck2[0].split(';')[0] if ck2 else '','X-ATC-Account':'1'}; ok('app → website signed in',r[0]==200 and 'atc_acct=atk_' in W['Cookie'],r)
 r=c('GET','/traveler/me',h=W); ok('booking window is signed in',r[0]==200,r)
-s,h=hit(u); ok('that link works once','atc_acct' not in (h['Set-Cookie'] or ''),dict(h))
+r=c('POST','/auth/traveler-open',{'s':S}); ok('that link works once',r[0]==401 and not r[2]['Set-Cookie'],r)
 def page(path,ck=''):
     x=op.open(urllib.request.Request('http://localhost:8080'+path,headers={'Cookie':ck})); return x.read().decode()
-h=page('/my-bookings/',C); ok('page signed in',all(x in h for x in('My details','Luis García','ATTEST01','data-ac-delete')) and 'account.js' in h)
-h=page('/my-bookings/'); ok('page signed out has sign-in','data-ac-signin' in h and 'ATTEST01' not in h)
+h=page('/my-bookings/',C); ok('page html is the same signed in or out',h==page('/my-bookings/') and 'ana@example.com' not in h and 'account.js' in h)
+H={'Cookie':C,'X-ATC-Account':'1'}
+h=c('POST','/traveler/page',{},h=H)[1]['html']; ok('content signed in',all(x in h for x in('My details','Luis García','ATTEST01','data-ac-delete')))
+h=c('POST','/traveler/page',{},h={'Cookie':C})[1]['html']; ok('content needs our header','data-ac-signin' in h and 'ATTEST01' not in h)
+h=c('POST','/traveler/page',{})[1]['html']; ok('content signed out','data-ac-signin' in h and 'ATTEST01' not in h)
+r=c('POST','/traveler/checkout',{},h=H); ok('checkout details',r[1].get('phone_code')=='+44|GB' and r[1]['phone']=='7700900123' and 'Luis' in r[1]['people'],r)
+r=c('POST','/traveler/checkout',{}); ok('checkout details need sign-in',r[0]==401,r)
 r=c('POST','/traveler/sign-out',{},A); r=c('GET','/traveler/me',key=A); ok('signed out key dead',r[0]==401,r); r=c('GET','/traveler/me',h=W); ok('booking window signed out too',r[0]==401,r); r=c('GET','/traveler/me',h={'Cookie':C,'X-ATC-Account':'1'}); ok('own web sign-in stays',r[0]==200,r); ok('push phone forgotten',sql("select count(*) from wp_atc_app_tokens")=='0')
 reset(); 
 for i in range(4): r=c('POST','/auth/traveler-code',{'email':'c@example.com'})

@@ -6,7 +6,6 @@
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.message || 'Something went wrong. Please try again.'); return d; }); });
   }
   function say(box, sel, text) { var el = box && box.querySelector(sel); if (el) { if (text && sel === '[data-ac-error]') el.textContent = text; el.hidden = !text; } }
-  function home() { location.href = A.home; }
   // One request at a time from a button; its error shows in the same box.
   function run(btn, box, p) {
     btn.disabled = true; say(box, '[data-ac-error]', '');
@@ -14,6 +13,21 @@
   }
   function quiet() {}
 
+  // The page is an empty shell (a CDN may store it): the content is asked for with a POST.
+  var box = document.querySelector('[data-ac-page]');
+  function home() {
+    if (location.search) { location.href = A.home; return; } // drop a used email link
+    load().then(function () { window.scrollTo(0, 0); });
+  }
+  function load() {
+    var t = new URLSearchParams(location.search).get('t') || '';
+    return api('POST', 'traveler/page', { t: t }).then(function (d) { box.innerHTML = d.html; wire(); }, function (e) {
+      box.innerHTML = '<div class="ab-alert" role="alert"></div><div class="ab-actions"><button type="button" class="ab-btn is-accent">Try again</button></div>';
+      box.firstChild.textContent = e.message;
+      box.querySelector('button').addEventListener('click', load);
+    });
+  }
+  function wire() {
   var inn = document.querySelector('[data-ac-signin]'), sentTo = '';
   if (inn) inn.addEventListener('submit', function (e) {
     e.preventDefault();
@@ -59,4 +73,6 @@
     var yes = document.querySelector('[data-ac-delete-yes]');
     yes.addEventListener('click', function () { run(yes, ask, api('DELETE', 'traveler/me')).then(home, quiet); });
   }
+  }
+  if (box) load();
 })();

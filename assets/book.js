@@ -517,6 +517,24 @@
       if (dom) dom.addEventListener('change', function () { touched = false; suggestPickup(); });
     }
 
+    // Signed in to a traveler account: their details come from a POST, never in the page (a CDN may store pages).
+    var slot = det.querySelector('[data-ab-acct]');
+    if (slot && slot.hasAttribute('data-fill') && /(?:^|; )atc_in=1/.test(document.cookie)) {
+      fetch(C.api.replace('atc/v1/', 'atc/api/v1/') + 'traveler/checkout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-ATC-Account': '1' }, body: '{}' })
+        .then(function (r) { return r.ok ? r.json() : null; }).then(function (p) {
+          if (!p) return;
+          ['first_name', 'last_name', 'email'].forEach(function (k) { if (!f(k).value) f(k).value = p[k]; }); // never over what they typed
+          if (p.phone && !f('phone').value) {
+            f('phone').value = p.phone; f('phone_code').value = p.phone_code; f('phone_code').dispatchEvent(new Event('change', { bubbles: true }));
+            det.querySelector('[name="whatsapp"]').checked = p.whatsapp;
+          }
+          if (p.driver_note && !f('notes').value) f('notes').value = p.driver_note;
+          slot.innerHTML = p.people;
+          people();
+          f('first_name').dispatchEvent(new Event('change'));
+        }).catch(function () {});
+    }
+    function people() {
     // Signed in: pick a saved person as lead traveler, and add who else is coming to the driver's notes.
     var lead = det.querySelector('[data-ab-lead]');
     if (lead) lead.addEventListener('change', function () {
@@ -538,6 +556,7 @@
         f('notes').value = (rest + (names.length ? (rest ? '\n' : '') + 'Also traveling: ' + names.join(', ') : '')).slice(0, 1000);
       });
     });
+    }
 
     function contact() {
       return { first_name: f('first_name').value.trim(), last_name: f('last_name').value.trim(), email: f('email').value.trim(), phone_code: f('phone_code').value, phone: f('phone').value.trim(), whatsapp: f('whatsapp').checked ? 1 : 0 };

@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
 final class ATC_Traveler {
 
 	const COOKIE      = 'atc_acct';
+	const HINT        = 'atc_in';
 	const OPEN_PATH   = 'account-open';
 	const CODE_TTL    = 15 * MINUTE_IN_SECONDS;
 	const CODE_TRIES  = 5;
@@ -206,6 +207,34 @@ final class ATC_Traveler {
 				'httponly' => true,
 				'samesite' => 'Lax',
 			)
+		);
+		// Tells our scripts somebody is signed in, so they only ask for details then. Holds nothing about the person.
+		setcookie( self::HINT, '' === $value ? '' : '1', array( 'expires' => '' === $value ? time() - DAY_IN_SECONDS : time() + self::IDLE_DAYS * DAY_IN_SECONDS, 'path' => '/', 'secure' => is_ssl(), 'samesite' => 'Lax' ) );
+	}
+
+	/** The My bookings content (html), for account.js. */
+	private static function page( string $t ): array {
+		$me = self::current();
+		if ( $me && empty( $_COOKIE[ self::HINT ] ) && ! ATC_API::request_key() && ! empty( $_COOKIE[ self::COOKIE ] ) ) {
+			self::set_cookie( sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE ] ) ) ); // signed in before the hint existed
+		} elseif ( ! $me && ! empty( $_COOKIE[ self::COOKIE ] ) ) {
+			self::set_cookie( '' ); // signed out elsewhere, or too long unused
+		}
+		return array( 'html' => ATC_Account::content( $t, $me ) );
+	}
+
+	/** What the checkout form fills in for a signed-in traveler. */
+	private static function checkout( array $r ): array {
+		[ $code, $num ] = self::phone_parts( $r );
+		return array(
+			'first_name'  => (string) $r['first_name'],
+			'last_name'   => (string) $r['last_name'],
+			'email'       => (string) $r['email'],
+			'phone_code'  => $code,
+			'phone'       => $num,
+			'whatsapp'    => (bool) (int) $r['whatsapp'],
+			'driver_note' => (string) $r['driver_note'],
+			'people'      => ATC_Account::picker( $r ),
 		);
 	}
 
@@ -419,25 +448,40 @@ final class ATC_Traveler {
 		return array( 'url' => add_query_arg( 's', $s, home_url( '/' . self::OPEN_PATH . '/' ) ) );
 	}
 
+	/**
+	 * The page behind that link. It holds nothing and signs nobody in by itself: its script trades the link for a
+	 * sign-in with a POST, so a stored copy of the page is harmless.
+	 */
 	public static function maybe_open(): void {
 		$path = trim( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ), '/' ); // phpcs:ignore
 		if ( self::OPEN_PATH !== $path ) {
 			return;
 		}
-		nocache_headers();
+		status_header( 200 );
+		ATC_Book::no_store();
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 		header( 'Referrer-Policy: no-referrer', true );
-		$slot  = 'atc_topen_' . hash( 'sha256', (string) ( $_GET['s'] ?? '' ) ); // phpcs:ignore
-		$from  = get_transient( $slot );
-		if ( is_array( $from ) ) {
-			delete_transient( $slot );
-			if ( self::by_email( $from['email'] ) ) { // not deleted since
-				$k = ATC_API::create( 0, 'traveler', self::from_app( (int) $from['key_id'] ), 0, $from['email'] );
-				self::set_cookie( $k['key'] );
-			}
-		}
-		wp_safe_redirect( home_url( '/' ) );
+		header( 'Content-Type: text/html; charset=utf-8' );
+		$home = wp_json_encode( home_url( '/' ) );
+		$api  = wp_json_encode( rest_url( 'atc/api/v1/auth/traveler-open' ) );
+		echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Airport Transportation</title></head>'
+			. '<body style="font-family:system-ui,sans-serif;text-align:center;padding:40px 16px;color:#333"><p>Opening…</p>'
+			. "<script>(function(){var s=new URLSearchParams(location.search).get('s')||'';function go(){location.replace({$home});}" // phpcs:ignore -- JSON-encoded.
+			. "fetch({$api},{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({s:s})}).then(go,go);})();</script>" // phpcs:ignore -- JSON-encoded.
+			. '<noscript><p><a href="' . esc_url( home_url( '/' ) ) . '">Continue</a></p></noscript></body></html>';
 		exit;
+	}
+
+	private static function open_link( string $s ) {
+		$slot = 'atc_topen_' . hash( 'sha256', $s );
+		$from = get_transient( $slot );
+		if ( ! is_array( $from ) || ! self::by_email( $from['email'] ) ) { // used, too old, or the account was deleted
+			return self::err( 'atc_link', 'This link has expired.', 401 );
+		}
+		delete_transient( $slot );
+		$k = ATC_API::create( 0, 'traveler', self::from_app( (int) $from['key_id'] ), 0, $from['email'] );
+		self::set_cookie( $k['key'] );
+		return array( 'ok' => true );
 	}
 
 	/* ---------- API: /wp-json/atc/api/v1/traveler/… ---------- */
@@ -464,6 +508,9 @@ final class ATC_Traveler {
 		};
 		$open( '/auth/traveler-code', static fn( $b ) => self::send_code( (string) ( $b['email'] ?? '' ) ) );
 		$open( '/auth/traveler', static fn( $b ) => self::sign_in( $b, ! empty( $b['web'] ) ) );
+		$open( '/auth/traveler-open', static fn( $b ) => self::open_link( (string) ( $b['s'] ?? '' ) ) );
+		$open( '/traveler/page', static fn( $b ) => self::page( (string) ( $b['t'] ?? '' ) ) );
+		$mine( '/traveler/checkout', 'POST', static fn( $t ) => self::checkout( $t ) );
 		$mine( '/traveler/me', 'GET', static fn( $t ) => self::view( $t ) );
 		$mine( '/traveler/me', 'POST', static fn( $t, $b ) => self::save( $t, $b ) );
 		$mine( '/traveler/me', 'DELETE', static fn( $t ) => self::delete( $t ) );

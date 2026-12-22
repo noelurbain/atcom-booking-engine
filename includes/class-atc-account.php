@@ -155,24 +155,32 @@ final class ATC_Account {
 		global $wp_query;
 		$wp_query->is_404 = false;
 		status_header( 200 );
-		nocache_headers();
+		ATC_Book::no_store();
 		header( 'X-Robots-Tag: noindex, nofollow', true );
 		header( 'Referrer-Policy: no-referrer', true );
 		add_filter( 'pre_get_document_title', static fn() => 'My bookings · Airport Transportation' );
 		add_filter( 'body_class', static fn( $c ) => array_merge( $c, array( 'ab-page' ) ) );
-		$t     = (string) ( $_GET['t'] ?? '' ); // phpcs:ignore
-		$email = self::email_of( $t );
-		$me    = ATC_Traveler::web();
-		if ( '' !== $email && $me && strtolower( $email ) !== $me['email'] ) {
-			$me = null; // a link for another email: show that one
-		}
-		$email = $me ? $me['email'] : $email;
 		wp_enqueue_script( 'atc-account', ATC_URL . 'assets/account.js', array(), ATC_VERSION, true );
 		wp_localize_script( 'atc-account', 'ATCAccount', array( 'api' => esc_url_raw( rest_url( 'atc/api/v1/' ) ), 'home' => esc_url_raw( home_url( '/' . self::PATH . '/' ) ) ) );
 		ATC_Book::assets();
 		get_header();
 		echo '<section class="ab-wrap ab-main"><div class="ab-col" style="max-width:760px">';
-		echo '<h1 class="ab-h1">My bookings</h1>';
+		// Only an empty shell: account.js asks for the content with a POST, so no cache can keep one traveler's page
+		// and show it to another.
+		echo '<h1 class="ab-h1">My bookings</h1><div data-ac-page aria-live="polite"><p class="ab-muted">Loading…</p></div><noscript><p>Please turn on JavaScript to see your bookings.</p></noscript>';
+		echo '</div></section>';
+		get_footer();
+		exit;
+	}
+
+	/** The My bookings content for whoever asks: the account signed in on this browser, or an email link's token. */
+	public static function content( string $t, ?array $me ): string {
+		$email = self::email_of( $t );
+		if ( '' !== $email && $me && strtolower( $email ) !== $me['email'] ) {
+			$me = null; // a link for another email: show that one
+		}
+		$email = $me ? $me['email'] : $email;
+		ob_start();
 		if ( '' === $email ) {
 			echo '<div class="ab-nothing"><h2 class="ab-h3">' . ( '' !== $t ? 'This link has expired' : 'Sign in or create your account' ) . '</h2><p>Type your email and we send you a 6-digit code. No password. Your account keeps your details for your next booking.</p></div>';
 			echo self::sign_in_form(); // phpcs:ignore -- no input in it.
@@ -199,8 +207,6 @@ final class ATC_Account {
 				echo self::details( $me ); // phpcs:ignore -- escaped inside.
 			}
 		}
-		echo '</div></section>';
-		get_footer();
-		exit;
+		return (string) ob_get_clean();
 	}
 }

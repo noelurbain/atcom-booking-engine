@@ -25,17 +25,33 @@ final class ATC_Book {
 	 * Robots open search and checkout links by the tens of thousands a day (they don't run JavaScript), and each one
 	 * runs a full price search on the server. A browser that has not been on the site yet gets a tiny page that sets
 	 * the cookie and reloads itself at once; robots stop there. If cookies are blocked, the reload (jsr=1) goes through.
+	 * The reload uses a new address (_r): the CDN may have stored this tiny page under the first one, and reloading
+	 * that would show it again, forever.
 	 */
+	/**
+	 * Never store this page. Rocket.net's CDN rewrites Cache-Control to "store for 30 days" (seen 21 Dec 2026), so this is
+	 * a request, not a guarantee: a page must also not hold anything that belongs to one visitor, unless its address does.
+	 */
+	public static function no_store(): void {
+		nocache_headers();
+		header( 'CDN-Cache-Control: no-store' );
+		header( 'Cloudflare-CDN-Cache-Control: no-store' );
+		header( 'Surrogate-Control: no-store' );
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+	}
+
 	private static function js_gate(): void {
 		if ( ! empty( $_COOKIE['atc_js'] ) || ! empty( $_GET['jsr'] ) || is_user_logged_in() ) { // phpcs:ignore WordPress.Security.NonceVerification
 			return;
 		}
-		nocache_headers();
+		self::no_store();
 		header( 'X-Robots-Tag: noindex, nofollow' );
 		header( 'Content-Type: text/html; charset=utf-8' );
 		echo '<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Finding your ride · Airport Transportation</title></head>'
 			. '<body style="font-family:system-ui,sans-serif;text-align:center;padding:40px 16px;color:#333"><p>Finding your ride…</p>'
-			. "<script>document.cookie='atc_js=1;path=/;max-age=31536000;SameSite=Lax';var u=new URL(location.href);if(!document.cookie.match(/atc_js=1/)){u.searchParams.set('jsr','1');}location.replace(u.toString());</script>"
+			. "<script>document.cookie='atc_js=1;path=/;max-age=31536000;SameSite=Lax';var u=new URL(location.href);if(!document.cookie.match(/atc_js=1/)){u.searchParams.set('jsr','1');}u.searchParams.set('_r',Date.now().toString(36));location.replace(u.toString());</script>"
 			. '<noscript><p>Please turn on JavaScript to see prices.</p></noscript></body></html>';
 		exit;
 	}
@@ -168,7 +184,7 @@ final class ATC_Book {
 		global $wp_query;
 		$wp_query->is_404 = false;
 		status_header( 200 );
-		nocache_headers();
+		self::no_store();
 		// Search results, checkout, payment and booking pages: never in search engines.
 		header( 'X-Robots-Tag: noindex, follow', true );
 		add_filter( 'wp_robots', static fn() => array( 'noindex' => true, 'follow' => true ), 99 );
@@ -724,13 +740,6 @@ final class ATC_Book {
 		$phone  = $b ? explode( ' ', (string) $b['phone'], 2 ) : array();
 		$pcode  = ( $b['snap']['phone_country'] ?? '' ) ? $phone[0] . '|' . $b['snap']['phone_country'] : self::visitor_phone_code();
 		$pnum   = isset( $phone[1] ) ? $phone[1] : ( $phone[0] ?? '' );
-		// Signed in to a traveler account: their details are filled in (they can change them for this booking).
-		$acct   = ATC_Traveler::web();
-		$fill   = $b ? $b : ( $acct ?? array() );
-		$wa     = $b ? ! empty( $b['snap']['whatsapp'] ) : ( $acct && '' !== $acct['phone'] ? (bool) (int) $acct['whatsapp'] : true );
-		if ( ! $b && $acct && '' !== $acct['phone'] ) {
-			[ $pcode, $pnum ] = ATC_Traveler::phone_parts( $acct );
-		}
 				$total  = $b ? (int) $b['total_cents'] : (int) $offer['retail'];
 		$cfg    = array(
 			'start'   => esc_url_raw( rest_url( 'atc/v1/checkout/start' ) ),
@@ -753,11 +762,12 @@ final class ATC_Book {
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-contact">
 						<h2 id="ab-h-contact">Your contact details</h2>
 						<p class="ab-muted">Your confirmation goes to this email, and your driver uses this number to reach you on the day of your transfer.</p>
-						<?php echo $acct ? ATC_Account::picker( $acct ) : ''; // phpcs:ignore -- escaped inside. ?>
+						<?php // A signed-in traveler's details are filled in by book.js, never here: the CDN may store this page. ?>
+						<div data-ab-acct<?php echo $b ? '' : ' data-fill'; ?>></div>
 						<div class="ab-grid is-two">
-							<div class="ab-field"><label for="ab-first">First name</label><input id="ab-first" name="first_name" autocomplete="given-name" required value="<?php echo esc_attr( $fill['first_name'] ?? '' ); ?>"></div>
-							<div class="ab-field"><label for="ab-last">Last name</label><input id="ab-last" name="last_name" autocomplete="family-name" required value="<?php echo esc_attr( $fill['last_name'] ?? '' ); ?>"></div>
-							<div class="ab-field"><label for="ab-email">Email</label><input id="ab-email" name="email" type="email" autocomplete="email" required value="<?php echo esc_attr( $fill['email'] ?? '' ); ?>"></div>
+							<div class="ab-field"><label for="ab-first">First name</label><input id="ab-first" name="first_name" autocomplete="given-name" required value="<?php echo esc_attr( $b['first_name'] ?? '' ); ?>"></div>
+							<div class="ab-field"><label for="ab-last">Last name</label><input id="ab-last" name="last_name" autocomplete="family-name" required value="<?php echo esc_attr( $b['last_name'] ?? '' ); ?>"></div>
+							<div class="ab-field"><label for="ab-email">Email</label><input id="ab-email" name="email" type="email" autocomplete="email" required value="<?php echo esc_attr( $b['email'] ?? '' ); ?>"></div>
 							<div class="ab-field"><label for="ab-phone">Mobile number</label>
 								<div class="ab-tel">
 									<select name="phone_code" aria-label="Country code" autocomplete="tel-country-code">
@@ -767,7 +777,7 @@ final class ATC_Book {
 								</div>
 							</div>
 						</div>
-						<label class="ab-check"><input type="checkbox" name="whatsapp" value="1" <?php checked( $wa ); ?>> This number has WhatsApp</label>
+						<label class="ab-check"><input type="checkbox" name="whatsapp" value="1" <?php checked( $b ? ! empty( $b['snap']['whatsapp'] ) : true ); ?>> This number has WhatsApp</label>
 					</section>
 
 					<?php if ( 'p2p' === ( $q['mode'] ?? '' ) ) : ?>
@@ -920,7 +930,7 @@ final class ATC_Book {
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-notes">
 						<h2 id="ab-h-notes">Notes for your driver <span class="ab-muted">(optional)</span></h2>
-						<div class="ab-field"><label for="ab-notes" class="screen-reader-text">Notes for your driver</label><textarea id="ab-notes" name="notes" rows="3" maxlength="1000" placeholder="e.g. we travel with a stroller. If you added an Extra stop, write its address here."><?php echo esc_textarea( $v( 'notes', $acct['driver_note'] ?? '' ) ); ?></textarea></div>
+						<div class="ab-field"><label for="ab-notes" class="screen-reader-text">Notes for your driver</label><textarea id="ab-notes" name="notes" rows="3" maxlength="1000" placeholder="e.g. we travel with a stroller. If you added an Extra stop, write its address here."><?php echo esc_textarea( $v( 'notes' ) ); ?></textarea></div>
 					</section>
 
 					<section class="ab-card ab-pad" aria-labelledby="ab-h-code">
