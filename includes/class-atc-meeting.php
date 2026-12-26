@@ -128,4 +128,17 @@ final class ATC_Meeting {
 		}
 		return $out;
 	}
+
+	/** Providers with a live service at an airport (not our Local partner placeholder), for the control panel's list. */
+	public static function at_airport( int $airport_id ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT DISTINCT p.id, p.name FROM ' . ATC_Schema::table( 'services' ) . ' s JOIN ' . ATC_Schema::table( 'parties' ) . " p ON p.id = s.party_id WHERE s.airport_id = %d AND s.status = 'live' AND p.status = 'live' AND p.type = 'provider' AND p.name <> 'Local partner' ORDER BY p.name",
+				$airport_id
+			),
+			ARRAY_A
+		);
+		return array_map( static fn( $r ) => array( 'party_id' => (int) $r['id'], 'name' => (string) $r['name'] ), $rows );
+	}
 }

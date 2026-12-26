@@ -397,11 +397,20 @@ final class ATC_REST_Control {
 			array(
 				'GET'  => static function ( WP_REST_Request $r ) {
 					$aid = (int) $r['airport_id'];
-					return rest_ensure_response( array( 'ours' => ATC_Meeting::sets( $aid, 0 ), 'fallback' => ATC_Meeting::fallback(), 'providers' => ATC_Meeting::providers( $aid ) ) );
+					return rest_ensure_response( array( 'ours' => ATC_Meeting::sets( $aid, 0 ), 'fallback' => ATC_Meeting::fallback(), 'providers' => ATC_Meeting::providers( $aid ), 'at_airport' => ATC_Meeting::at_airport( $aid ) ) );
 				},
 				'POST' => static function ( WP_REST_Request $r ) {
 					$b = self::body( $r );
-					return self::out( ATC_Meeting::save( (int) ( $b['airport_id'] ?? 0 ), 0, (array) ( $b['sets'] ?? array() ) ) );
+					$pid = 0; // 0 = our steps for the airport
+					if ( array_key_exists( 'party_id', $b ) ) {
+						$pid = (int) $b['party_id'];
+						$p   = $pid ? ATC_Catalog::party( $pid ) : null;
+						// Never fall back to our steps: a company's own text (and phone) would show to everyone's travelers.
+						if ( ! $p || 'provider' !== $p['type'] ) {
+							return new WP_Error( 'atc_meeting', 'Pick a provider.', array( 'status' => 400 ) );
+						}
+					}
+					return self::out( ATC_Meeting::save( (int) ( $b['airport_id'] ?? 0 ), $pid, (array) ( $b['sets'] ?? array() ) ) );
 				},
 			)
 		);

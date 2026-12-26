@@ -2624,11 +2624,45 @@
           sets: d.ours, startFrom: d.fallback, saveLabel: 'Save for this airport',
           onSave: function (sets) { return api('POST', '/meeting', { airport_id: state.airportId, sets: sets }).then(function (r) { toast('Saved. Travelers see these steps from now on.'); return r; }).catch(function (e) { fail(e); throw e; }); }
         })));
+      // Every live provider here, plus any (paused…) that has its own steps already.
+      var aid = state.airportId;
+      var list = (d.at_airport || []).map(function (p) { return { party_id: p.party_id, name: p.name, sets: [] }; });
+      d.providers.forEach(function (p) {
+        var hit = list.filter(function (x) { return x.party_id === p.party_id; })[0];
+        if (hit) hit.sets = p.sets; else list.push(p);
+      });
       add(body, h('section', { class: 'card pad' },
-        h('h2', { text: 'Providers with their own steps' }),
-        d.providers.length ? d.providers.map(function (p) { return h('div', null, h('h3', { text: p.name }), window.ATCMeeting.preview(p.sets)); })
-          : h('p', { class: 'small atc-muted', text: 'None yet at this airport.' })));
+        h('h2', { text: 'Steps by provider' }),
+        h('p', { class: 'small atc-muted', text: 'A provider’s own steps replace ours for its travelers only. The provider sees and can change them in its portal.' }),
+        list.length ? list.map(function (p) { return providerSteps(aid, p, d.ours.length ? d.ours : d.fallback); })
+          : h('p', { class: 'small atc-muted', text: 'No live providers at this airport.' })));
     }).catch(fail);
+  }
+
+  /** One provider's own steps at an airport: what travelers see, Edit, and back to ours. */
+  function providerSteps(aid, p, ours) {
+    var box = h('div', { style: 'display:flex;flex-direction:column;gap:10px;padding:14px 0;border-top:1px solid #ECE8E1' });
+    function send(sets) { return api('POST', '/meeting', { airport_id: aid, party_id: p.party_id, sets: sets }); }
+    function show() {
+      clear(box);
+      add(box, h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between' },
+        h('h3', { style: 'margin:0', text: p.name }),
+        h('button', { type: 'button', class: 'btn', 'aria-label': (p.sets.length ? 'Edit steps for ' : 'Write steps for ') + p.name, text: p.sets.length ? 'Edit' : 'Write its own steps', onclick: edit })));
+      add(box, p.sets.length ? window.ATCMeeting.preview(p.sets) : h('p', { class: 'small atc-muted', style: 'margin:0', text: 'Its travelers see our steps for this airport.' }));
+    }
+    function edit() {
+      clear(box);
+      add(box, h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between' },
+        h('h3', { style: 'margin:0', text: p.name }), h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: show })));
+      add(box, window.ATCMeeting.editor({
+        sets: p.sets, startFrom: ours, saveLabel: 'Save for ' + p.name,
+        removeLabel: 'Use our steps',
+        onRemove: p.sets.length ? function () { send([]).then(function () { p.sets = []; toast(p.name + ': travelers see our steps again.'); show(); }).catch(fail); } : null,
+        onSave: function (sets) { return send(sets).then(function (r) { p.sets = r; toast('Saved for ' + p.name + '.'); show(); }).catch(function (e) { fail(e); throw e; }); }
+      }));
+    }
+    show();
+    return box;
   }
 
   /* ---------- Zones and hotels ---------- */
