@@ -487,7 +487,7 @@ final class ATC_Book {
 						$a_line = '<span><i class="ab-dot' . ( $rev ? ' is-to' : '' ) . '"></i>' . esc_html( $res['airport']['name'] ) . '</span>';
 						$p_line = '<span><i class="ab-dot' . ( $rev ? '' : ' is-to' ) . '"></i><span>' . esc_html( $res['destination']['label'] ) . ( $res['destination']['zone'] ? '<small class="ab-muted">Zone: ' . esc_html( $res['destination']['zone'] ) . '</small>' : '' ) . '</span></span>';
 						?>
-						<div class="ab-map" data-ab-map data-airport="<?php echo $rev ? 'to' : 'from'; ?>" data-from="<?php echo esc_attr( $rev ? $p_ll : $a_ll ); ?>" data-to="<?php echo esc_attr( $rev ? $a_ll : $p_ll ); ?>" data-from-label="<?php echo esc_attr( $rev ? $res['destination']['label'] : $res['airport']['label'] ); ?>" data-to-label="<?php echo esc_attr( $rev ? $res['airport']['label'] : $res['destination']['label'] ); ?>"></div>
+						<div class="ab-map is-wait" data-ab-map data-airport="<?php echo $rev ? 'to' : 'from'; ?>" data-from="<?php echo esc_attr( $rev ? $p_ll : $a_ll ); ?>" data-to="<?php echo esc_attr( $rev ? $a_ll : $p_ll ); ?>" data-from-label="<?php echo esc_attr( $rev ? $res['destination']['label'] : $res['airport']['label'] ); ?>" data-to-label="<?php echo esc_attr( $rev ? $res['airport']['label'] : $res['destination']['label'] ); ?>"><button type="button" class="ab-btn is-line" data-ab-showmap>Show map</button></div>
 						<div class="ab-route"><?php echo $rev ? $p_line . $a_line : $a_line . $p_line; // phpcs:ignore -- escaped above. ?></div>
 					</section>
 				<?php endif; ?>

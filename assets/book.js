@@ -312,12 +312,20 @@
     });
   });
 
-  /* ---------- Trip map ---------- */
+  /* ---------- Trip map ----------
+     Google charges for every map and every route drawn, so nothing loads until a person presses "Show map".
+     Bots opening thousands of results pages (27 Dec 2026) each drew one; some fake scrolling, so scroll isn't enough. */
   var mapEl = document.querySelector('[data-ab-map]');
   if (mapEl) {
     var a = mapEl.getAttribute('data-from').split(','), b = mapEl.getAttribute('data-to').split(',');
     var A = { lat: +a[0], lng: +a[1] }, B = { lat: +b[0], lng: +b[1] };
-    loadMaps().then(function () {
+    var showBtn = mapEl.querySelector('[data-ab-showmap]');
+    if (!showBtn) { // a results page cached before 0.98.3
+      showBtn = document.createElement('button');
+      showBtn.type = 'button'; showBtn.className = 'ab-btn is-line'; showBtn.textContent = 'Show map';
+      mapEl.classList.add('is-wait'); mapEl.appendChild(showBtn);
+    }
+    var drawMap = function () { loadMaps().then(function () {
       return Promise.all([google.maps.importLibrary('maps'), google.maps.importLibrary('routes'), google.maps.importLibrary('marker')]);
     }).then(function (libs) {
       var map = new libs[0].Map(mapEl, { center: A, zoom: 10, disableDefaultUI: true, zoomControl: true, gestureHandling: 'cooperative' });
@@ -352,6 +360,13 @@
     }).catch(function () {
       mapEl.classList.add('is-off');
       mapEl.textContent = 'Map not available right now.';
+    }); };
+    showBtn.addEventListener('click', function (e) {
+      if (!e.isTrusted || !mapEl.contains(showBtn)) return; // a script's click() doesn't count
+      mapEl.removeChild(showBtn);
+      mapEl.classList.remove('is-wait');
+      mapEl.tabIndex = -1; mapEl.focus({ preventScroll: true });
+      drawMap();
     });
   }
 
