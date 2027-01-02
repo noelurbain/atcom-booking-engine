@@ -28,6 +28,8 @@ final class ATC_Affiliates {
 
 	public static function init(): void {
 		add_action( 'init', array( __CLASS__, 'track' ), 5 );
+		add_action( 'wp_head', array( __CLASS__, 'visit_script' ), 1 );
+		add_action( 'rest_api_init', array( __CLASS__, 'visit_route' ) );
 		// The theme's application form posts here; we save the application, then let the theme send its email.
 		add_action( 'admin_post_nopriv_atc_form', array( __CLASS__, 'theme_application' ), 0 );
 		add_action( 'admin_post_atc_form', array( __CLASS__, 'theme_application' ), 0 );
@@ -122,33 +124,87 @@ final class ATC_Affiliates {
 		$_COOKIE[ $name ] = $value;
 	}
 
-	/** ?ref=CODE on any page: remember the affiliate for 30 days (last click wins) and count the click. */
+	/**
+	 * ?ref=CODE on search and checkout, which WordPress always builds itself: remember the affiliate for 30 days (last
+	 * click wins) before prices are shown. Every other page can come from the CDN's store, which ignores ?ref: there a
+	 * cookie set here would be skipped, or could be stored with the page and reach other visitors. For those pages,
+	 * and to count the click (once per page opened, never for showing the widget), see visit_script().
+	 */
 	public static function track(): void {
 		// phpcs:disable WordPress.Security.NonceVerification -- public tracking links.
 		if ( is_admin() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
 			return;
 		}
-		if ( ! empty( $_GET['invite'] ) ) {
-			$a = self::by_code( sanitize_text_field( wp_unslash( $_GET['invite'] ) ) );
+		if ( empty( $_GET['ref'] ) && empty( $_GET['invite'] ) ) {
+			return;
+		}
+		$path = self::clean_path( isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/' ); // phpcs:ignore
+		if ( ! in_array( explode( '/', trim( $path, '/' ) )[0], array( 'search', 'checkout' ), true ) ) {
+			return;
+		}
+		self::remember( self::text( $_GET['ref'] ?? '' ), self::text( $_GET['invite'] ?? '' ) ); // phpcs:ignore
+		// phpcs:enable
+	}
+
+	private static function text( $v ): string {
+		return is_scalar( $v ) ? sanitize_text_field( wp_unslash( (string) $v ) ) : '';
+	}
+
+	/** Only the path of an address, with plain characters (it is shown in the affiliate's statistics). */
+	public static function clean_path( string $url ): string {
+		$path = preg_replace( '/[?#].*$/s', '', $url );
+		$path = preg_replace( '/[^A-Za-z0-9\/_.%~-]/', '', $path );
+		return substr( '/' . ltrim( $path, '/' ), 0, 190 );
+	}
+
+	/** Set the 30-day cookies for these codes. Returns the affiliate behind ?ref, if there is one. */
+	private static function remember( string $ref, string $invite ): ?array {
+		if ( '' !== $invite ) {
+			$a = self::by_code( $invite );
 			if ( $a ) {
 				self::set_cookie( self::INVITE, $a['ref_code'] );
 			}
 		}
-		if ( empty( $_GET['ref'] ) || self::is_bot() ) {
-			return;
+		$a = '' === $ref || self::is_bot() ? null : self::by_code( $ref );
+		if ( $a ) {
+			self::set_cookie( self::COOKIE, $a['ref_code'] );
 		}
-		$a = self::by_code( sanitize_text_field( wp_unslash( $_GET['ref'] ) ) );
-		// phpcs:enable
-		if ( ! $a ) {
-			return;
+		return $a;
+	}
+
+	/**
+	 * In the page's head: when the address has ?ref or ?invite, tell the server. The CDN stores pages for days and
+	 * answers without WordPress, so this runs in the browser. The script is the same for everyone (safe to store).
+	 */
+	public static function visit_script(): void {
+		$url = wp_make_link_relative( rest_url( 'atc/v1/visit' ) );
+		echo '<script>(function(){try{var p=new URLSearchParams(location.search),r=p.get("ref"),i=p.get("invite");if(!r&&!i)return;fetch(' . wp_json_encode( $url ) . ',{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({ref:r||"",invite:i||"",path:location.pathname})}).catch(function(){});}catch(e){}})();</script>' . "\n"; // phpcs:ignore -- JSON-encoded address.
+	}
+
+	public static function visit_route(): void {
+		register_rest_route(
+			'atc/v1',
+			'/visit',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => array( __CLASS__, 'visit' ),
+			)
+		);
+	}
+
+	/** The browser opened a page with an affiliate's code: set the cookie and count the click. */
+	public static function visit( WP_REST_Request $r ): WP_REST_Response {
+		$in  = (array) $r->get_json_params();
+		$str = static fn( $k ) => is_string( $in[ $k ] ?? null ) ? sanitize_text_field( $in[ $k ] ) : '';
+		$a   = self::remember( $str( 'ref' ), $str( 'invite' ) );
+		if ( $a && ATC_Partner::rate_ok( 'click_' . $a['id'], 60 ) ) {
+			global $wpdb;
+			$wpdb->query( $wpdb->prepare( 'INSERT INTO ' . self::t( 'clicks' ) . ' (party_id, day, landing, clicks) VALUES (%d, %s, %s, 1) ON DUPLICATE KEY UPDATE clicks = clicks + 1', (int) $a['id'], gmdate( 'Y-m-d' ), self::clean_path( $str( 'path' ) ) ) ); // phpcs:ignore
 		}
-		self::set_cookie( self::COOKIE, $a['ref_code'] );
-		if ( ! ATC_Partner::rate_ok( 'click_' . $a['id'], 60 ) ) {
-			return;
-		}
-		global $wpdb;
-		$path = (string) wp_parse_url( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/', PHP_URL_PATH );
-		$wpdb->query( $wpdb->prepare( 'INSERT INTO ' . self::t( 'clicks' ) . ' (party_id, day, landing, clicks) VALUES (%d, %s, %s, 1) ON DUPLICATE KEY UPDATE clicks = clicks + 1', (int) $a['id'], gmdate( 'Y-m-d' ), mb_substr( $path ?: '/', 0, 190 ) ) ); // phpcs:ignore
+		$res = new WP_REST_Response( null, 204 ); // the same answer for any code, so codes can't be guessed here
+		$res->header( 'Cache-Control', 'no-store' );
+		return $res;
 	}
 
 	/**
